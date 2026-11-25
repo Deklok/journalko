@@ -473,26 +473,73 @@ fn restart_at(lines: &[String], cut: usize, want: &str) {
     }
 }
 
-#[test]
-fn restarting_at_any_line_gives_the_same_journal() {
-    let lines = fixture_lines(A);
-    let (want, rig) = uninterrupted(&lines);
-    assert_eq!(rig.riot.total_calls(), 5);
-    for cut in 0..=lines.len() {
-        restart_at(&lines, cut, &want);
+/// Every restart point of the check below: each line of `A`, and each line of `B` where the machines
+/// say something, plus the line after it.
+fn restart_cuts() -> Vec<(&'static str, usize)> {
+    let mut cuts: Vec<(&'static str, usize)> = (0..=fixture_lines(A).len()).map(|cut| (A, cut)).collect();
+    let mut story = std::collections::BTreeSet::new();
+    for (i, _) in story_lines(&fixture_lines(B)) {
+        story.insert(i);
+        story.insert(i + 1);
     }
+    cuts.extend(story.into_iter().map(|cut| (B, cut)));
+    cuts
+}
 
-    let lines = fixture_lines(B);
-    let (want, rig) = uninterrupted(&lines);
+/// The check runs as this many tests, so the test threads share it.
+const RESTART_SLICES: usize = 4;
+
+/// Every `RESTART_SLICES`-th cut starting at `slice`: interleaved, the slices take about as long each.
+fn restart_slice(cuts: &[(&'static str, usize)], slice: usize) -> Vec<(&'static str, usize)> {
+    cuts.iter().copied().skip(slice).step_by(RESTART_SLICES).collect()
+}
+
+/// Restarting at any line gives the same journal: the cuts of one slice.
+fn restarting_at_the_cuts_of_slice(slice: usize) {
+    let lines_a = fixture_lines(A);
+    let (want_a, rig) = uninterrupted(&lines_a);
+    assert_eq!(rig.riot.total_calls(), 5);
+    let lines_b = fixture_lines(B);
+    let (want_b, rig) = uninterrupted(&lines_b);
     assert_eq!(rig.riot.total_calls(), 22);
-    let mut cuts = std::collections::BTreeSet::new();
-    for (i, _) in story_lines(&lines) {
-        cuts.insert(i);
-        cuts.insert(i + 1);
+    for (part, cut) in restart_slice(&restart_cuts(), slice) {
+        let (lines, want) = if part == A { (&lines_a, &want_a) } else { (&lines_b, &want_b) };
+        restart_at(lines, cut, want);
     }
-    for cut in cuts {
-        restart_at(&lines, cut, &want);
-    }
+}
+
+#[test]
+fn the_restart_slices_cover_every_cut_exactly_once() {
+    assert_eq!(RESTART_SLICES, 4, "one test per slice follows");
+    let cuts = restart_cuts();
+    let mut unique = cuts.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), cuts.len(), "a cut is listed twice");
+    assert_eq!(cuts.iter().filter(|(part, _)| *part == A).count(), fixture_lines(A).len() + 1);
+    let mut covered: Vec<_> = (0..RESTART_SLICES).flat_map(|slice| restart_slice(&cuts, slice)).collect();
+    covered.sort();
+    assert_eq!(covered, unique);
+}
+
+#[test]
+fn restarting_at_any_line_gives_the_same_journal_slice_1_of_4() {
+    restarting_at_the_cuts_of_slice(0);
+}
+
+#[test]
+fn restarting_at_any_line_gives_the_same_journal_slice_2_of_4() {
+    restarting_at_the_cuts_of_slice(1);
+}
+
+#[test]
+fn restarting_at_any_line_gives_the_same_journal_slice_3_of_4() {
+    restarting_at_the_cuts_of_slice(2);
+}
+
+#[test]
+fn restarting_at_any_line_gives_the_same_journal_slice_4_of_4() {
+    restarting_at_the_cuts_of_slice(3);
 }
 
 #[test]

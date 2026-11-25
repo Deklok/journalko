@@ -4,3 +4,41 @@ members = ["crates/core", "crates/store", "crates/sources", "crates/app"]
 
 [workspace.package]
 edition = "2021"
+
+# The dependencies the tests spend their time in are optimized in dev and test builds: bundled
+# SQLite and its bindings, gzip, JSON, snapshots. Only these: optimizing every dependency (Tauri,
+# the Windows crates) makes a clean build about three times slower, and the tests no faster than this.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2
+[profile.dev.package.rusqlite]
+opt-level = 2
+[profile.dev.package.hashlink]
+opt-level = 2
+[profile.dev.package.hashbrown]
+opt-level = 2
+[profile.dev.package.serde_json]
+opt-level = 2
+[profile.dev.package.serde_core]
+opt-level = 2
+[profile.dev.package.zmij]
+opt-level = 2
+[profile.dev.package.itoa]
+opt-level = 2
+[profile.dev.package.memchr]
+opt-level = 2
+[profile.dev.package.flate2]
+opt-level = 2
+[profile.dev.package.zlib-rs]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+[profile.dev.package.crc32fast]
+opt-level = 2
+[profile.dev.package.adler2]
+opt-level = 2
+[profile.dev.package.simd-adler32]
+opt-level = 2
+[profile.dev.package.insta]
+opt-level = 2
+[profile.dev.package.similar]
+opt-level = 2

@@ -1,7 +1,9 @@
 name: release
+# A release is the push of a JournalKO x.y.z commit to main; the version tag is pushed after it.
+# Running on main lets the build caches of one release be restored by the next.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
   workflow_dispatch:
 permissions: {}
 jobs:
@@ -12,11 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - name: The ref is the tag of this version, and a 0.x version
+      - name: The commit is the release commit of this version, on main, and a 0.x version
         shell: pwsh
         run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/main') { throw "releases run from main only, not $env:GITHUB_REF" }
           $version = (Get-Content crates/app/tauri.conf.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "the ref $env:GITHUB_REF_NAME is not the tag v$version" }
+          $subject = git log -1 --format=%s
+          if ($LASTEXITCODE -ne 0) { throw 'the commit subject could not be read' }
+          if ($subject -cne "JournalKO $version") { throw "the commit '$subject' is not the release commit 'JournalKO $version'" }
           if (-not $version.StartsWith('0.')) { throw "this workflow publishes 0.x builds only, not $version" }
   test:
     needs: check
