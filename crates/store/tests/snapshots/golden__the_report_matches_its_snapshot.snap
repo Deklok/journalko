@@ -1,0 +1,191 @@
+---
+source: crates/store/tests/golden.rs
+expression: report
+---
+journal report
+sets: 33  games: 148  recorded: 60  pending: 87  log-only: 0  unreadable: 0
+lab: 11 sessions, 3h 34m active
+anomalies: 0 tracking, 0 cold start, 0 summary, 0 store
+
+2026-11-08 17:02:56  8-8  16 games  after_game  private  38be9dd0
+  G1 W complete recorded
+  G2 W complete recorded
+  G3 W complete recorded
+  G4 L complete recorded
+  G5 W complete recorded
+  G6 L complete recorded
+  G7 L complete recorded
+  G8 L complete recorded
+  G9 W complete recorded
+  G10 L complete recorded
+  G11 L complete recorded
+  G12 W complete recorded
+  G13 L complete recorded
+  G14 W complete recorded
+  G15 W complete recorded
+  G16 L complete recorded
+2026-11-08 16:11:51  6-5  11 games  after_game  private  04aa6bc5
+  G1 L complete recorded
+  G2 W complete recorded
+  G3 W complete recorded
+  G4 W complete recorded
+  G5 W complete recorded
+  G6 W complete recorded
+  G7 L complete recorded
+  G8 W complete recorded
+  G9 L complete recorded
+  G10 L complete recorded
+  G11 L complete recorded
+2026-11-08 15:31:32  3-1  4 games  after_game  casual  d64f49f6
+  G1 W complete recorded
+  G2 L complete recorded
+  G3 W complete recorded
+  G4 W complete recorded
+2026-11-08 15:23:55  2-0  2 games  after_game  casual  e248ef72
+  G1 W complete recorded
+  G2 W complete recorded
+2026-11-08 04:28:35  9-13  22 games  after_game  private  ed8451e9
+  G1 W complete recorded
+  G2 W complete recorded
+  G3 W complete recorded
+  G4 W complete recorded swap
+  G5 W complete recorded
+  G6 L complete recorded
+  G7 L complete recorded
+  G8 L complete recorded
+  G9 L complete recorded
+  G10 L complete recorded
+  G11 L complete recorded
+  G12 L complete recorded
+  G13 W complete recorded
+  G14 L complete recorded
+  G15 L complete recorded
+  G16 L complete recorded
+  G17 L complete recorded
+  G18 W complete recorded
+  G19 W complete recorded
+  G20 L complete recorded
+  G21 W complete recorded
+  G22 L complete recorded
+2026-11-08 01:20:36  5-0  5 games  after_game  casual  a77ea608
+  G1 W complete recorded
+  G2 W complete recorded
+  G3 W complete recorded
+  G4 W complete recorded
+  G5 W complete recorded
+2026-11-07 20:46:05  0-0  5 games  mid_game  -  6306d3e5
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+  G4 - complete pending
+  G5 - disconnect pending
+2026-11-07 20:40:20  0-0  1 games  after_game  -  3977cb47
+  G1 - complete pending
+2026-11-07 03:26:08  0-0  3 games  after_game  -  2e2488d6
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+2026-11-07 03:05:54  0-0  2 games  after_game  -  0cd60c75
+  G1 - complete pending
+  G2 - complete pending
+2026-11-07 02:46:40  0-0  3 games  after_game  -  3fb837ae
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+2026-11-07 02:41:36  0-0  1 games  after_game  -  097ab8c6
+  G1 - complete pending
+2026-11-07 01:59:44  0-0  8 games  after_game  -  67bc1e1e
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+  G4 - complete pending
+  G5 - complete pending
+  G6 - complete pending
+  G7 - complete pending
+  G8 - complete pending
+2026-11-06 02:03:27  0-0  2 games  after_game  -  17d4822b
+  G1 - complete pending
+  G2 - complete pending
+2026-11-06 01:52:10  0-0  2 games  after_game  -  cc106496
+  G1 - complete pending
+  G2 - complete pending
+2026-11-06 01:27:07  0-0  2 games  after_game  -  52d7eac6
+  G1 - complete pending
+  G2 - complete pending
+2026-11-06 01:13:54  0-0  3 games  after_game  -  46d8656f
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+2026-11-06 01:00:44  0-0  2 games  after_game  -  c27e18f2
+  G1 - complete pending
+  G2 - complete pending
+2026-11-05 23:22:12  0-0  5 games  after_game  -  0ff2458f
+  G1 - complete pending
+  G2 - gvs_failure none
+  G3 - complete pending
+  G4 - complete pending
+  G5 - complete pending
+2026-11-05 18:22:29  0-0  5 games  after_game  -  c659a12c
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+  G4 - complete pending
+  G5 - complete pending
+2026-11-05 18:04:24  0-0  4 games  after_game  -  d6a34ea9
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+  G4 - complete pending
+2026-11-05 03:29:17  0-0  11 games  after_game  -  5a0f97d1
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+  G4 - complete pending
+  G5 - complete pending
+  G6 - complete pending
+  G7 - complete pending
+  G8 - complete pending
+  G9 - complete pending
+  G10 - complete pending
+  G11 - complete pending
+2026-11-04 02:54:34  0-0  3 games  after_game  -  e507f5cb
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+2026-11-04 02:38:19  0-0  2 games  after_game  -  7f1412e6
+  G1 - complete pending
+  G2 - complete pending
+2026-11-04 02:28:19  0-0  2 games  after_game  -  610eb63d
+  G1 - complete pending
+  G2 - complete pending
+2026-11-04 02:10:32  0-0  3 games  after_game  -  c396899f
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+2026-11-04 01:01:25  0-0  2 games  after_game  -  dc7b1030
+  G1 - complete pending
+  G2 - complete pending
+2026-11-04 00:37:58  0-0  3 games  after_game  -  ae4b0bd5
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+2026-11-04 00:18:54  0-0  2 games  after_game  -  6bbb46fb
+  G1 - complete pending
+  G2 - complete pending
+2026-11-03 23:27:02  0-0  5 games  mid_game  -  d2671c50
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+  G4 - complete pending
+  G5 - disconnect pending
+2026-11-03 02:45:06  0-0  2 games  after_game  -  608f6475
+  G1 - complete pending
+  G2 - complete pending
+2026-11-03 02:04:17  0-0  2 games  after_game  -  9b6bc65f
+  G1 - complete pending
+  G2 - complete pending
+2026-11-03 01:26:46  0-0  3 games  after_game  -  dfdcd12f
+  G1 - complete pending
+  G2 - complete pending
+  G3 - complete pending
+open fetch jobs: 0

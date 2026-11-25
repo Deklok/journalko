@@ -1,0 +1,102 @@
+{
+  "champions": {
+    "4a60871142142fde901c8aafe3373757": {
+      "slug": "ahri",
+      "name": "Ahri"
+    },
+    "50abe6294943aeb040ed4b8629e14580": {
+      "slug": "akali",
+      "name": "Akali"
+    },
+    "5569521a47749c04a37040be3c1b54e5": {
+      "slug": "blitzcrank",
+      "name": "Blitzcrank"
+    },
+    "508145a941545e1f7dc688a7cec942bc": {
+      "slug": "braum",
+      "name": "Braum"
+    },
+    "d48e4ccf487326b0095161aa9ab51bd4": {
+      "slug": "caitlyn",
+      "name": "Caitlyn"
+    },
+    "688221b94ccc56c7bb5e5d9817117778": {
+      "slug": "darius",
+      "name": "Darius"
+    },
+    "5be1267840fb14506f376ea0687d61e2": {
+      "slug": "ekko",
+      "name": "Ekko"
+    },
+    "3e346196431a8808897aeeb4cab22584": {
+      "slug": "illaoi",
+      "name": "Illaoi"
+    },
+    "6bd1d1944c3bc0a0d6550cabfecff1b6": {
+      "slug": "jinx",
+      "name": "Jinx"
+    },
+    "311b672550b8468bb40e9a33f25323af": {
+      "slug": "lux",
+      "name": "Lux"
+    },
+    "2ac6aaca4e1db42abe91339b0353f702": {
+      "slug": "samira",
+      "name": "Samira"
+    },
+    "38553160428df9ba9b185e833d25e3d7": {
+      "slug": "senna",
+      "name": "Senna"
+    },
+    "e2b4108f7ff94af19eeb337bac08b922": {
+      "slug": "sett",
+      "name": "Sett"
+    },
+    "a44383694fe9c7fb11d748a7eaf60d19": {
+      "slug": "teemo",
+      "name": "Teemo"
+    },
+    "9ef777e6493d836f69d9bd85cd82188c": {
+      "slug": "thresh",
+      "name": "Thresh"
+    },
+    "a3fb3ca547b5b1c12634a69dc3b787fb": {
+      "slug": "vi",
+      "name": "Vi"
+    },
+    "a9c0b329474416df4448d8acc94973b9": {
+      "slug": "warwick",
+      "name": "Warwick"
+    },
+    "df5e70704763f0788892a59e3cf7a843": {
+      "slug": "yasuo",
+      "name": "Yasuo"
+    }
+  },
+  "fuses": {
+    "1d04483f432f0b99f01cc6b5abbfd4fd": {
+      "slug": "double-down",
+      "name": "Double Down"
+    },
+    "c85914c14777b88c7fb7dab2b46bb149": {
+      "slug": "2x-assist",
+      "name": "2X Assist"
+    },
+    "0fd496c649f860821d5d6dbdb84ab27a": {
+      "slug": "freestyle",
+      "name": "Freestyle"
+    },
+    "82748ba94ffef5365766c7a80661709a": {
+      "slug": "juggernaut",
+      "name": "Juggernaut"
+    },
+    "81354d1d461a4e0c9dec088805f6d613": {
+      "slug": "sidekick",
+      "name": "Sidekick"
+    },
+    "163e5c7d4df7b628c8b73e89e9dd3a23": {
+      "slug": "teamfight",
+      "name": "Teamfight"
+    }
+  }
+}

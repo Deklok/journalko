@@ -1,0 +1,19 @@
+---
+source: crates/store/tests/golden.rs
+expression: all
+---
+games:
+  - lux 60
+  - thresh 60
+recent:
+  - lux -
+  - thresh -
+sets:
+  - lux 5
+  - thresh 5
+time:
+  - thresh 2h 16m
+  - lux 2h 03m
+winrate:
+  - lux 55%
+  - thresh 55%

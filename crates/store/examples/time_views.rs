@@ -1,0 +1,117 @@
+//! Times every view on a data folder, to check that every sort, filter or range change answers without a
+//! visible wait: `cargo run -p journal-store --release --example time_views -- <data folder>`.
+//! Each call runs 20 times; the worst time of each is printed. Read only. With `--cold` after the folder, every
+//! call opens a fresh reader first (and the time includes the open), as each command of the app does.
+
+use std::path::Path;
+use std::time::Instant;
+
+use journal_core::ids::LogTime;
+use journal_store::views::{CharSort, HistoryFilter, HomeWindow, Range, Reader, RivalSort, TrainingWindow, LAB_PAGE};
+
+const RUNS: usize = 20;
+const DAY: i64 = 86_400_000;
+
+fn worst(label: &str, mut f: impl FnMut()) -> u128 {
+    let mut worst = 0;
+    for _ in 0..RUNS {
+        let started = Instant::now();
+        f();
+        worst = worst.max(started.elapsed().as_micros());
+    }
+    println!("{label:<40} worst {:>8.2} ms", worst as f64 / 1000.0);
+    worst
+}
+
+fn main() {
+    let dir = std::env::args().nth(1).expect("usage: time_views <data folder> [--cold]");
+    let cold = std::env::args().nth(2).as_deref() == Some("--cold");
+    let path = Path::new(&dir).join("journal.db");
+    let reader = Reader::open(&path).unwrap().expect("a current, complete journal.db");
+    println!("{}", if cold { "cold: a fresh reader per call" } else { "warm: one reader for every call" });
+    let run = |f: &mut dyn FnMut(&Reader)| {
+        if cold {
+            let fresh = Reader::open(&path).unwrap().unwrap();
+            f(&fresh);
+        } else {
+            f(&reader);
+        }
+    };
+    // The newest set's day (UTC) is "today"; its week starts on the Monday before.
+    let newest = reader.history_page(None, 1, LogTime(0), &HistoryFilter::default()).unwrap().rows[0].started_at_ms;
+    let today = newest.div_euclid(DAY) * DAY;
+    // 1970-01-01 was a Thursday: days since a Monday = (days + 3) mod 7.
+    let monday = today - ((today / DAY + 3).rem_euclid(7)) * DAY;
+    let window = HomeWindow { today: (today, today + DAY), week: (0..8).map(|i| monday + i * DAY).collect() };
+    let now = LogTime(today + DAY);
+    let most = reader.characters(CharSort::Games).unwrap().roster[0].face.slug.clone();
+
+    let mut all = Vec::new();
+    all.push(worst("history_page (no filter, 50)", || run(&mut |r| {
+        r.history_page(None, 50, now, &HistoryFilter::default()).unwrap();
+    })));
+    all.push(worst("home", || run(&mut |r| {
+        r.home(&window, None, now).unwrap();
+    })));
+    all.push(worst("team_list", || run(&mut |r| {
+        r.team_list(None).unwrap();
+    })));
+    for (name, sort) in [("games", CharSort::Games), ("sets", CharSort::Sets), ("winrate", CharSort::Winrate), ("time", CharSort::Time), ("recent", CharSort::Recent)] {
+        all.push(worst(&format!("characters ({name})"), || run(&mut |r| {
+            r.characters(sort).unwrap();
+        })));
+    }
+    for (name, range) in [("7d", Range::Days7), ("30d", Range::Days30), ("all", Range::All)] {
+        all.push(worst(&format!("character_detail ({most}, {name})"), || run(&mut |r| {
+            r.character_detail(&most, range, now).unwrap();
+        })));
+    }
+    // Rivals: every sort with the 5-game cut and with everyone, and a search; then a rival's page over each range, for the
+    // top rival (most games) and for an opponent met in one set only.
+    for (name, sort) in [("games", RivalSort::Games), ("sets", RivalSort::Sets), ("winrate", RivalSort::Winrate), ("recent", RivalSort::Recent)] {
+        for (all_name, everyone) in [("cut", false), ("all", true)] {
+            all.push(worst(&format!("rivals ({name}, {all_name})"), || run(&mut |r| {
+                r.rivals(sort, everyone, None).unwrap();
+            })));
+        }
+    }
+    let everyone = reader.rivals(RivalSort::Games, true, None).unwrap().rivals;
+    let top = everyone.first().expect("at least one rival").id.clone();
+    let search = everyone.first().map(|r| r.name.chars().take(4).collect::<String>()).unwrap_or_default();
+    all.push(worst(&format!("rivals (search \"{search}\")"), || run(&mut |r| {
+        r.rivals(RivalSort::Games, false, Some(&search)).unwrap();
+    })));
+    // The opponent with the fewest sets that has at least one.
+    let one_set = everyone.iter().rev().find(|r| r.sets == "1 set").map(|r| r.id.clone()).unwrap_or_else(|| everyone.last().unwrap().id.clone());
+    for (who, id) in [("top", &top), ("one set", &one_set)] {
+        for (name, range) in [("7d", Range::Days7), ("30d", Range::Days30), ("all", Range::All)] {
+            all.push(worst(&format!("rival_detail ({who}, {name})"), || run(&mut |r| {
+                r.rival_detail(id, range, now).unwrap();
+            })));
+        }
+    }
+    // Training: this week, and the 30 days that end with "today".
+    let training_window = TrainingWindow { week: (monday, monday + 7 * DAY), month: (0..=30).map(|i| today - 29 * DAY + i * DAY).collect() };
+    for (name, range) in [("7d", Range::Days7), ("30d", Range::Days30), ("all", Range::All)] {
+        all.push(worst(&format!("training ({name})"), || run(&mut |r| {
+            r.training(range, &training_window, None, now).unwrap();
+        })));
+    }
+    all.push(worst("lab_sessions (first page)", || run(&mut |r| {
+        r.lab_sessions(None, LAB_PAGE).unwrap();
+    })));
+    let oldest_page = {
+        let mut before = None;
+        loop {
+            let page = reader.lab_sessions(before, LAB_PAGE).unwrap();
+            match page.next_before {
+                Some(b) => before = Some(b),
+                None => break before,
+            }
+        }
+    };
+    all.push(worst("lab_sessions (last page)", || run(&mut |r| {
+        r.lab_sessions(oldest_page, LAB_PAGE).unwrap();
+    })));
+    println!("worst of all: {:.2} ms", *all.iter().max().unwrap() as f64 / 1000.0);
+}

@@ -1,0 +1,16 @@
+---
+source: crates/core/tests/golden.rs
+expression: stories_for(&path)
+---
+- at: 1793917348114
+  kind:
+    LabGame:
+      series: 79d86614-421b-5c52-27a0-369dee3316d4
+      game: b43d757c-4d4f-306e-5c00-5a838921f4e8
+      started_at: 1793916702975
+      ended_at: 1793917348114
+      wall_ms: 645139
+      active_ms: 472552
+      point: e2b4108f7ff94af19eeb337bac08b922
+      assist: ~
+      fuse: 1d04483f432f0b99f01cc6b5abbfd4fd

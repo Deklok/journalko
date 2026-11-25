@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 50d869171f2a93efbf42509dbc06ddecb59eacc652941e940e9dc2276652bea7 # shrinks to ended = 0, inputs = [(15000, Tick { now: LogTime(0), client_present: true }), (0, Finished { now: LogTime(0), outcome: NoClient }), (0, Tick { now: LogTime(0), client_present: true })]
+cc 2477016ffc217449e16ae9f4e5a92807150d3594ad0459b2423b242357d2df96 # shrinks to events = [SeriesStarted { kind: Online, series: SeriesId("series-1") }, SeriesStarted { kind: Offline(Training), series: SeriesId("series-1") }, GameStarted { game: GameId("s2-game-0") }, GameEnded { game: GameId("s2-game-0"), result: Complete }]
+cc baefbf7f69f3012d9dc1baad2c68a0a24e58c2b5ef79d701411d313034e8dd3e # shrinks to events = [SeriesStarted { kind: Offline(Training), series: SeriesId("series-0") }, GameStarted { game: GameId("s1-game-2") }, GameEnded { game: GameId("s1-game-0"), result: Complete }, GameStarted { game: GameId("s1-game-2") }, GameEnded { game: GameId("s1-game-0"), result: Complete }]
+cc 43d08fc39391e78c445bd2776485feba41ff3699d78b3587fc910c72568413ef # shrinks to events = [SeriesStarted { kind: Online, series: SeriesId("series-1") }, PhaseChanged(Idle), SeriesStarted { kind: Offline(Training), series: SeriesId("series-1") }, GameStarted { game: GameId("s2-game-0") }, GameEnded { game: GameId("s2-game-0"), result: Complete }]
+cc a93ada77a7933e9929d85e99f5fd7f9cfeb3632353241f7b09329ae7a9b0a86a # shrinks to events = [SeriesStarted { kind: Online, series: SeriesId("series-1") }, GameStarted { game: GameId("s1-game-1") }, GameEnded { game: GameId("s1-game-1"), result: Complete }, GameStarted { game: GameId("s1-game-0") }, PhaseChanged(Pregame), PhaseChanged(Idle), BotController, SeriesStarted { kind: Online, series: SeriesId("series-1") }, GameStarted { game: GameId("s2-game-0") }, GameEnded { game: GameId("s2-game-0"), result: Complete }]

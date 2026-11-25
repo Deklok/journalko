@@ -1,0 +1,40 @@
+:root {
+  --bg: #08090b;
+  --panel: #111318;
+  --panel2: #191c23;
+  --line: #262a33;
+  --txt: #f4f5f7;
+  --dim: #8d94a3;
+  --faint: #5d6472;
+  /* Lime is my side and a win; red is their side and a loss; gold is live and swap. */
+  --lime: #cdf564;
+  --me: #cdf564;
+  --them: #ff4655;
+  --gold: #ffc83d;
+  --private: #b78bff;
+  --casual: #7fd6ff;
+  --ink: #0b0d07;
+  --disp: 'Bahnschrift', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+}
+
+/* Thin, dark scroll bars that only brighten on hover, so the list and the set panel do not get a
+   grey Windows bar each. WebView2 is Chromium: the standard properties are enough. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #343a45 transparent;
+}
+*:hover {
+  scrollbar-color: #4a5160 transparent;
+}
+
+html,
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1.4px);
+  background-size: 7px 7px;
+  color: var(--txt);
+  font-family: var(--font);
+  font-size: 13px;
+}

@@ -1,0 +1,5 @@
+---
+source: crates/core/tests/golden.rs
+expression: stories_for(&path)
+---
+[]

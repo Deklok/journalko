@@ -1,0 +1,123 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: The ref is the tag of this version, and a 0.x version
+        shell: pwsh
+        run: |
+          $version = (Get-Content crates/app/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "the ref $env:GITHUB_REF_NAME is not the tag v$version" }
+          if (-not $version.StartsWith('0.')) { throw "this workflow publishes 0.x builds only, not $version" }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm ci --prefix ui
+      - run: npm --prefix ui run check
+      - run: npm --prefix ui test
+      - run: cargo test --workspace
+  build:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Character art, from the private store named by the ART_REPO variable
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ vars.ART_REPO }}
+          token: ${{ secrets.ART_TOKEN }}
+          path: art-store
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ui/public | Out-Null
+          Copy-Item -Recurse art-store/faces ui/public/faces
+          Copy-Item -Recurse art-store/fuses ui/public/fuses
+          python .github/check_art.py
+      - name: Build settings for this release
+        env: { TESTER_FEED_URL: '${{ vars.TESTER_FEED_URL }}' }
+        run: python .github/tester_feed.py build-config --conf crates/app/tauri.conf.json --out release.conf.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm ci --prefix ui
+      - run: npm run tauri -- build --config release.conf.json
+      - name: Sign the installer
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $exe = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
+          if ($exe.Count -ne 1) { throw "expected one installer, found $($exe.Count)" }
+          $version = (Get-Content crates/app/tauri.conf.json -Raw | ConvertFrom-Json).version
+          npm run tauri -- signer sign --app-version $version $exe[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'signing failed' }
+          Get-FileHash $exe[0].FullName -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: |
+            target/release/bundle/nsis/*-setup.exe
+            target/release/bundle/nsis/*-setup.exe.sig
+          if-no-files-found: error
+          retention-days: 30
+  feed:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: read }
+    concurrency: { group: tester-feed, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: installer, path: installer }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      # Wrangler gets its own folder, installed in a step that holds no secret; its install scripts
+      # only place platform binaries that npm already installs, and a static site deploy needs neither.
+      - name: Wrangler, in its own folder
+        run: npm install --prefix wrangler-bin --no-fund --no-audit --ignore-scripts wrangler@4.159.0
+      # The live feed answers 200 with its latest.json, or 404 before the first deploy; anything else
+      # stops the deploy. curl runs without -S here and below: its error lines can name the host.
+      - id: site
+        env: { TESTER_FEED_URL: '${{ vars.TESTER_FEED_URL }}' }
+        run: |
+          code=$(curl -s -o live.json -w '%{http_code}' "$TESTER_FEED_URL/latest.json") || true
+          live=()
+          case "$code" in
+            200) live=(--live live.json) ;;
+            404) rm -f live.json ;;
+            *) echo "the live feed answered with status $code"; exit 1 ;;
+          esac
+          python3 .github/tester_feed.py site --conf crates/app/tauri.conf.json --from installer --out site \
+            "${live[@]}" >> "$GITHUB_OUTPUT"
+      # With workingDirectory set, the action finds this exact Wrangler version there and installs nothing.
+      - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.159.0'
+          workingDirectory: wrangler-bin
+          command: pages deploy ../site --project-name=${{ vars.TESTER_FEED_PROJECT }} --branch=${{ vars.TESTER_FEED_BRANCH }}
+      - name: The feed answers with this version
+        env: { TESTER_FEED_URL: '${{ vars.TESTER_FEED_URL }}', VERSION: '${{ steps.site.outputs.version }}' }
+        run: |
+          for i in $(seq 1 20); do
+            got=$(curl -fs "$TESTER_FEED_URL/latest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])') && [ "$got" = "$VERSION" ] && exit 0
+            sleep 6
+          done
+          echo "the feed does not answer with $VERSION"; exit 1

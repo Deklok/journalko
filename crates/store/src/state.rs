@@ -1,0 +1,480 @@
+//! `state.db`: fetch jobs with their attempt counts, the player's own ids, and a few settings.
+//! The attempt count lives here and nowhere else. This file is never deleted by a rebuild.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use journal_core::ids::{GameId, LogTime};
+use journal_core::machine::fetch::{FetchState, GiveUp};
+use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+
+use crate::{Result, StoreError};
+
+const SCHEMA_VERSION: i64 = 1;
+
+const SCHEMA_V1: &str = "
+CREATE TABLE fetch_jobs(
+  game_id  TEXT PRIMARY KEY,
+  ended_at INTEGER NOT NULL,
+  state    TEXT NOT NULL,
+  requests INTEGER NOT NULL,
+  due      INTEGER,
+  detail   TEXT
+);
+CREATE TABLE identity(puuid TEXT PRIMARY KEY, first_seen INTEGER NOT NULL);
+";
+
+/// Added after version 1 shipped. Created at every open, so a `state.db` from before gains it
+/// without a version change (an older build simply ignores the table).
+const SETTINGS: &str = "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);";
+
+const JOB_COLUMNS: &str = "game_id, ended_at, state, requests, due, detail";
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        StoreError::Db(e.to_string())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Job {
+    pub game: GameId,
+    pub ended_at: LogTime,
+    pub state: FetchState,
+}
+
+pub struct StateDb {
+    conn: Connection,
+}
+
+/// The columns a state is stored in. `requests` is `None` for states that carry no count
+/// (the row keeps the value it already has).
+struct Columns {
+    state: &'static str,
+    requests: Option<u8>,
+    due: Option<i64>,
+    detail: Option<String>,
+}
+
+fn to_columns(state: &FetchState) -> Columns {
+    match state {
+        FetchState::Scheduled { requests, due } => {
+            Columns { state: "scheduled", requests: Some(*requests), due: Some(due.0), detail: None }
+        }
+        FetchState::WaitingForClient { requests } => {
+            Columns { state: "waiting", requests: Some(*requests), due: None, detail: None }
+        }
+        FetchState::InFlight { requests } => {
+            Columns { state: "in_flight", requests: Some(*requests), due: None, detail: None }
+        }
+        FetchState::Done => Columns { state: "done", requests: None, due: None, detail: None },
+        FetchState::GaveUp(why) => {
+            let detail = match why {
+                GiveUp::TooOld => "too_old".to_string(),
+                GiveUp::OutOfAttempts => "out_of_attempts".to_string(),
+                GiveUp::Rejected(code) => format!("rejected:{code}"),
+                GiveUp::Region => "region".to_string(),
+            };
+            Columns { state: "gave_up", requests: None, due: None, detail: Some(detail) }
+        }
+    }
+}
+
+fn corrupt(what: &str, game: &str) -> StoreError {
+    StoreError::Other(format!("state.db: bad {what} in job {game}"))
+}
+
+fn job_from_row(row: &Row<'_>) -> Result<Job> {
+    let game: String = row.get(0)?;
+    let ended_at: i64 = row.get(1)?;
+    let state: String = row.get(2)?;
+    let requests: i64 = row.get(3)?;
+    let due: Option<i64> = row.get(4)?;
+    let detail: Option<String> = row.get(5)?;
+    let count = u8::try_from(requests).map_err(|_| corrupt("requests", &game))?;
+    let state = match state.as_str() {
+        "scheduled" => FetchState::Scheduled {
+            requests: count,
+            due: LogTime(due.ok_or_else(|| corrupt("due", &game))?),
+        },
+        "waiting" => FetchState::WaitingForClient { requests: count },
+        "in_flight" => FetchState::InFlight { requests: count },
+        "done" => FetchState::Done,
+        "gave_up" => FetchState::GaveUp(match detail.as_deref() {
+            Some("too_old") => GiveUp::TooOld,
+            Some("out_of_attempts") => GiveUp::OutOfAttempts,
+            Some("region") => GiveUp::Region,
+            Some(d) => match d.strip_prefix("rejected:").and_then(|c| c.parse::<u16>().ok()) {
+                Some(code) => GiveUp::Rejected(code),
+                None => return Err(corrupt("detail", &game)),
+            },
+            None => return Err(corrupt("detail", &game)),
+        }),
+        _ => return Err(corrupt("state", &game)),
+    };
+    Ok(Job { game: GameId(game), ended_at: LogTime(ended_at), state })
+}
+
+/// How long any `state.db` lock is waited for.
+const LOCK_WAIT: Duration = Duration::from_millis(2000);
+
+/// Two threads may open a new file at once (the watcher and the start-with-Windows check). Turning
+/// a new file to WAL needs it to itself, and SQLite then answers "busy" at once instead of waiting,
+/// so this waits here, two seconds in all, like every other lock.
+fn set_wal(conn: &Connection) -> Result<()> {
+    let deadline = Instant::now() + LOCK_WAIT;
+    let result = loop {
+        // An attempt may itself wait in SQLite's busy handler: never past the deadline.
+        conn.busy_timeout(deadline.saturating_duration_since(Instant::now()))?;
+        match conn.pragma_update(None, "journal_mode", "WAL") {
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::DatabaseBusy && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            other => break other,
+        }
+    };
+    conn.busy_timeout(LOCK_WAIT)?;
+    Ok(result?)
+}
+
+impl StateDb {
+    pub fn open(path: &Path) -> Result<StateDb> {
+        let mut conn = Connection::open(path)?;
+        set_wal(&conn)?;
+        // A counted attempt must survive a power cut: it is saved before the request goes out.
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        conn.pragma_update(None, "cache_size", -crate::PAGE_CACHE_KIB)?;
+        let mut version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version == 0 {
+            // Another thread may be creating the tables right now: the write lock is taken first
+            // and the version read again under it.
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            version = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+            if version == 0 {
+                tx.execute_batch(SCHEMA_V1)?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+                version = SCHEMA_VERSION;
+            }
+            tx.commit()?;
+        }
+        if version != SCHEMA_VERSION {
+            return Err(StoreError::Other(format!(
+                "state.db has schema version {version}, this build knows up to {SCHEMA_VERSION}"
+            )));
+        }
+        conn.execute_batch(SETTINGS)?;
+        Ok(StateDb { conn })
+    }
+
+    /// Adds a job. Returns false, touching nothing, when a job for this game already exists.
+    pub fn add_job(&mut self, game: &GameId, ended_at: LogTime, state: &FetchState) -> Result<bool> {
+        let c = to_columns(state);
+        let n = self.conn.execute(
+            "INSERT OR IGNORE INTO fetch_jobs(game_id, ended_at, state, requests, due, detail) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![game.0, ended_at.0, c.state, i64::from(c.requests.unwrap_or(0)), c.due, c.detail],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Saves a new state for an existing job. `Done` and `GaveUp` keep the stored request count.
+    pub fn save_job(&mut self, game: &GameId, state: &FetchState) -> Result<()> {
+        let c = to_columns(state);
+        let n = self.conn.execute(
+            "UPDATE fetch_jobs SET state = ?2, requests = COALESCE(?3, requests), due = ?4, detail = ?5 \
+             WHERE game_id = ?1",
+            params![game.0, c.state, c.requests.map(i64::from), c.due, c.detail],
+        )?;
+        if n == 0 {
+            return Err(StoreError::Other(format!("state.db: no job for game {}", game.0)));
+        }
+        Ok(())
+    }
+
+    /// Removes the jobs of `games` that are not `Done` (a set that turned out to be cabinet training).
+    /// Returns how many went.
+    pub fn drop_open_jobs(&mut self, games: &[GameId]) -> Result<u32> {
+        let mut stmt = self.conn.prepare_cached("DELETE FROM fetch_jobs WHERE game_id = ?1 AND state <> 'done'")?;
+        let mut n = 0;
+        for game in games {
+            n += stmt.execute([&game.0])?;
+        }
+        Ok(u32::try_from(n).unwrap_or(u32::MAX))
+    }
+
+    pub fn job(&self, game: &GameId) -> Result<Option<Job>> {
+        let sql = format!("SELECT {JOB_COLUMNS} FROM fetch_jobs WHERE game_id = ?1");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let row = stmt.query_row(params![game.0], |r| Ok(job_from_row(r))).optional()?;
+        row.transpose()
+    }
+
+    /// Jobs that are not `Done` and not `GaveUp`, ordered by game end then game id.
+    pub fn open_jobs(&self) -> Result<Vec<Job>> {
+        self.jobs("WHERE state NOT IN ('done', 'gave_up') ORDER BY ended_at, game_id")
+    }
+
+    pub fn all_jobs(&self) -> Result<Vec<Job>> {
+        self.jobs("ORDER BY ended_at, game_id")
+    }
+
+    fn jobs(&self, tail: &str) -> Result<Vec<Job>> {
+        let sql = format!("SELECT {JOB_COLUMNS} FROM fetch_jobs {tail}");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |r| Ok(job_from_row(r)))?;
+        rows.map(|r| r?).collect()
+    }
+
+    /// Remembers a player id. The first `seen_at` is kept.
+    pub fn add_identity(&mut self, puuid: &str, seen_at: LogTime) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO identity(puuid, first_seen) VALUES (?1, ?2)",
+            params![puuid, seen_at.0],
+        )?;
+        Ok(())
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        let value = self.conn.query_row("SELECT value FROM settings WHERE key = ?1", params![key], |r| r.get(0)).optional()?;
+        Ok(value)
+    }
+
+    /// Saves a setting, replacing the value it had.
+    pub fn set_setting(&mut self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    /// Player ids, oldest first.
+    pub fn identities(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare("SELECT puuid FROM identity ORDER BY first_seen, puuid")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn g(s: &str) -> GameId {
+        GameId(s.to_string())
+    }
+
+    fn open_tmp() -> (tempfile::TempDir, StateDb) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = StateDb::open(&dir.path().join("state.db")).unwrap();
+        (dir, db)
+    }
+
+    #[test]
+    fn state_db_has_a_bounded_page_cache() {
+        let (_dir, db) = open_tmp();
+        let cache: i64 = db.conn.pragma_query_value(None, "cache_size", |r| r.get(0)).unwrap();
+        assert_eq!(cache, -crate::PAGE_CACHE_KIB);
+    }
+
+    #[test]
+    fn state_db_is_durable_and_waits_for_locks() {
+        let (_d, db) = open_tmp();
+        let mode: String = db.conn.pragma_query_value(None, "journal_mode", |r| r.get(0)).unwrap();
+        let sync: i64 = db.conn.pragma_query_value(None, "synchronous", |r| r.get(0)).unwrap();
+        let busy: i64 = db.conn.pragma_query_value(None, "busy_timeout", |r| r.get(0)).unwrap();
+        assert_eq!((mode.as_str(), sync, busy), ("wal", 2, 2000));
+    }
+
+    #[test]
+    fn every_fetch_state_round_trips() {
+        let (_d, mut db) = open_tmp();
+        let states = [
+            FetchState::Scheduled { requests: 2, due: LogTime(9_000) },
+            FetchState::WaitingForClient { requests: 1 },
+            FetchState::InFlight { requests: 4 },
+            FetchState::Done,
+            FetchState::GaveUp(GiveUp::TooOld),
+            FetchState::GaveUp(GiveUp::OutOfAttempts),
+            FetchState::GaveUp(GiveUp::Rejected(403)),
+            FetchState::GaveUp(GiveUp::Rejected(0)),
+            FetchState::GaveUp(GiveUp::Region),
+        ];
+        let game = g("game-1");
+        db.add_job(&game, LogTime(100), &FetchState::Scheduled { requests: 0, due: LogTime(1) }).unwrap();
+        for s in states {
+            db.save_job(&game, &s).unwrap();
+            let job = db.job(&game).unwrap().unwrap();
+            assert_eq!(job.state, s);
+            assert_eq!(job.ended_at, LogTime(100));
+            assert_eq!(job.game, game);
+        }
+        assert_eq!(db.job(&g("nope")).unwrap(), None);
+    }
+
+    #[test]
+    fn drop_open_jobs_removes_only_unfinished_jobs_of_those_games() {
+        let (_d, mut db) = open_tmp();
+        let sched = FetchState::Scheduled { requests: 0, due: LogTime(0) };
+        db.add_job(&g("a"), LogTime(1), &sched).unwrap();
+        db.add_job(&g("b"), LogTime(2), &FetchState::Done).unwrap();
+        db.add_job(&g("c"), LogTime(3), &FetchState::WaitingForClient { requests: 1 }).unwrap();
+        db.add_job(&g("other"), LogTime(4), &sched).unwrap();
+        assert_eq!(db.drop_open_jobs(&[g("a"), g("b"), g("c"), g("missing")]).unwrap(), 2);
+        let left: Vec<String> = db.all_jobs().unwrap().into_iter().map(|j| j.game.0).collect();
+        assert_eq!(left, ["b", "other"]);
+        assert_eq!(db.drop_open_jobs(&[]).unwrap(), 0);
+    }
+
+    #[test]
+    fn add_job_never_replaces_an_existing_job() {
+        let (_d, mut db) = open_tmp();
+        let game = g("game-1");
+        let first = FetchState::Scheduled { requests: 0, due: LogTime(5) };
+        assert!(db.add_job(&game, LogTime(1), &first).unwrap());
+        db.save_job(&game, &FetchState::InFlight { requests: 2 }).unwrap();
+        assert!(!db.add_job(&game, LogTime(99), &first).unwrap());
+        let job = db.job(&game).unwrap().unwrap();
+        assert_eq!(job.state, FetchState::InFlight { requests: 2 });
+        assert_eq!(job.ended_at, LogTime(1));
+    }
+
+    #[test]
+    fn jobs_survive_reopening_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        {
+            let mut db = StateDb::open(&path).unwrap();
+            db.add_job(&g("a"), LogTime(10), &FetchState::InFlight { requests: 3 }).unwrap();
+            db.add_identity("p1", LogTime(5)).unwrap();
+        }
+        let db = StateDb::open(&path).unwrap();
+        let job = db.job(&g("a")).unwrap().unwrap();
+        assert_eq!(job.state, FetchState::InFlight { requests: 3 });
+        assert_eq!(db.identities().unwrap(), vec!["p1".to_string()]);
+    }
+
+    #[test]
+    fn a_newer_schema_version_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        drop(StateDb::open(&path).unwrap());
+        rusqlite::Connection::open(&path).unwrap().pragma_update(None, "user_version", 2).unwrap();
+        assert!(matches!(StateDb::open(&path), Err(crate::StoreError::Other(_))));
+    }
+
+    #[test]
+    fn the_request_count_is_kept_when_a_job_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        let mut db = StateDb::open(&path).unwrap();
+        let game = g("a");
+        db.add_job(&game, LogTime(1), &FetchState::Scheduled { requests: 0, due: LogTime(2) }).unwrap();
+        db.save_job(&game, &FetchState::InFlight { requests: 3 }).unwrap();
+        db.save_job(&game, &FetchState::Done).unwrap();
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        let n: i64 = raw.query_row("SELECT requests FROM fetch_jobs WHERE game_id='a'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 3);
+        db.save_job(&game, &FetchState::GaveUp(GiveUp::Region)).unwrap();
+        let n: i64 = raw.query_row("SELECT requests FROM fetch_jobs WHERE game_id='a'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 3);
+    }
+
+    #[test]
+    fn open_jobs_skips_finished_ones_and_orders_by_game_end() {
+        let (_d, mut db) = open_tmp();
+        let sched = FetchState::Scheduled { requests: 0, due: LogTime(0) };
+        db.add_job(&g("c"), LogTime(30), &sched).unwrap();
+        db.add_job(&g("b"), LogTime(10), &sched).unwrap();
+        db.add_job(&g("a"), LogTime(10), &sched).unwrap();
+        db.add_job(&g("d"), LogTime(5), &FetchState::Done).unwrap();
+        db.add_job(&g("e"), LogTime(6), &FetchState::GaveUp(GiveUp::TooOld)).unwrap();
+        db.add_job(&g("f"), LogTime(20), &FetchState::WaitingForClient { requests: 1 }).unwrap();
+        let open: Vec<String> = db.open_jobs().unwrap().into_iter().map(|j| j.game.0).collect();
+        assert_eq!(open, ["a", "b", "f", "c"]);
+        assert_eq!(db.all_jobs().unwrap().len(), 6);
+    }
+
+    #[test]
+    fn identities_are_kept_once_oldest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        let mut db = StateDb::open(&path).unwrap();
+        db.add_identity("late", LogTime(200)).unwrap();
+        db.add_identity("early", LogTime(100)).unwrap();
+        db.add_identity("late", LogTime(1)).unwrap();
+        assert_eq!(db.identities().unwrap(), ["early", "late"]);
+        let n: i64 = rusqlite::Connection::open(&path).unwrap().query_row("SELECT first_seen FROM identity WHERE puuid='late'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 200);
+    }
+
+    #[test]
+    fn settings_survive_a_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        {
+            let mut db = StateDb::open(&path).unwrap();
+            assert_eq!(db.setting("startup_offered").unwrap(), None);
+            db.set_setting("startup_offered", "0").unwrap();
+            db.set_setting("startup_offered", "1").unwrap();
+        }
+        let db = StateDb::open(&path).unwrap();
+        assert_eq!(db.setting("startup_offered").unwrap().as_deref(), Some("1"));
+        assert_eq!(db.setting("other").unwrap(), None);
+    }
+
+    #[test]
+    fn an_old_state_db_gains_the_settings_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        // A state.db as the builds before the settings table wrote it.
+        {
+            let old = rusqlite::Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V1).unwrap();
+            old.pragma_update(None, "user_version", 1).unwrap();
+            old.execute("INSERT INTO identity(puuid, first_seen) VALUES ('p1', 5)", []).unwrap();
+        }
+        let mut db = StateDb::open(&path).unwrap();
+        db.set_setting("startup_offered", "1").unwrap();
+        assert_eq!(db.setting("startup_offered").unwrap().as_deref(), Some("1"));
+        assert_eq!(db.identities().unwrap(), ["p1"]);
+    }
+
+    #[test]
+    fn a_new_file_opened_by_two_threads_at_once_works_for_both() {
+        for _ in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("state.db");
+            let barrier = std::sync::Barrier::new(4);
+            std::thread::scope(|s| {
+                let opens: Vec<_> = (0..4)
+                    .map(|_| {
+                        s.spawn(|| {
+                            barrier.wait();
+                            StateDb::open(&path).map(drop)
+                        })
+                    })
+                    .collect();
+                for open in opens {
+                    open.join().unwrap().unwrap();
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_lock_held_on_a_new_file_fails_the_open_within_the_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        let holder = rusqlite::Connection::open(&path).unwrap();
+        holder.execute_batch("BEGIN EXCLUSIVE; CREATE TABLE t(x);").unwrap();
+        let started = std::time::Instant::now();
+        assert!(StateDb::open(&path).is_err());
+        // SQLite counts its two seconds in requested sleeps, which Windows rounds up: measured
+        // about 3.2 s. A retry counted in attempts could wait that long up to 100 times.
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(1500) && waited < Duration::from_millis(5000), "{waited:?}");
+    }
+}

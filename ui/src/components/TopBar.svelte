@@ -1,0 +1,147 @@
+<script lang="ts">
+  import { tooltip } from '../lib/tooltip.svelte';
+  import type { Tab } from '../lib/screen';
+  import { TABS } from '../lib/screen';
+  import type { ShellView } from '../lib/types';
+  import { sinceLabel } from '../lib/when';
+
+  let { shell, tab, ontab }: { shell: ShellView | null; tab: Tab; ontab: (tab: Tab) => void } = $props();
+
+  const NAMES: Record<Tab, string> = { home: 'Home', history: 'History', characters: 'Characters', training: 'Training', rivals: 'Rivals' };
+
+  let status = $derived(shell?.status ?? 'Watching');
+  let busy = $derived(status === 'Game running' || status === 'Fetching results');
+  let problem = $derived(status.startsWith('Problem'));
+</script>
+
+<header class="bar">
+  <div class="brand">JOURNAL<b>KO</b></div>
+  {#if TABS.length > 1}
+    <nav class="tabs" aria-label="Tabs">
+      {#each TABS as t (t)}
+        <button class:on={t === tab} aria-current={t === tab ? 'page' : undefined} onclick={() => ontab(t)}
+          ><span>{NAMES[t]}</span></button
+        >
+      {/each}
+    </nav>
+  {/if}
+  <div class="who">
+    {#if shell?.player || shell?.sinceMs}
+      <div class="id">
+        {#if shell?.player}<b>{shell.player}</b>{/if}
+        {#if shell?.sinceMs}<small>Tracking since {sinceLabel(shell.sinceMs)}</small>{/if}
+      </div>
+    {/if}
+    <div class="status" class:busy class:problem use:tooltip={status}><i></i><span>{status}</span></div>
+  </div>
+</header>
+
+<style>
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 10px 16px;
+    min-height: 48px;
+    box-sizing: border-box;
+  }
+  .brand {
+    flex: none;
+    font: italic 700 24px var(--disp);
+    font-stretch: 75%;
+    letter-spacing: 0.02em;
+  }
+  .brand b {
+    color: var(--lime);
+    font-weight: inherit;
+  }
+  .tabs {
+    display: flex;
+    transform: skewX(-10deg);
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .tabs button {
+    all: unset;
+    cursor: pointer;
+    padding: 6px 16px;
+    font: italic 700 12px var(--disp);
+    font-stretch: 75%;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--dim);
+    white-space: nowrap;
+  }
+  .tabs button span {
+    display: block;
+    transform: skewX(10deg);
+  }
+  .tabs button.on {
+    background: var(--lime);
+    color: var(--ink);
+  }
+  .tabs button:focus-visible {
+    outline: 1px solid var(--txt);
+    outline-offset: -2px;
+  }
+  .who {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    min-width: 0;
+  }
+  .id {
+    text-align: right;
+    line-height: 1.2;
+    min-width: 0;
+  }
+  .id b {
+    display: block;
+    font: italic 700 14px var(--disp);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .id small {
+    color: var(--dim);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 280px;
+    color: var(--dim);
+    font: italic 700 11px var(--disp);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .status span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .status i {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--dim);
+  }
+  .status.busy {
+    color: var(--gold);
+  }
+  .status.busy i {
+    background: var(--gold);
+  }
+  .status.problem {
+    color: var(--them);
+  }
+  .status.problem i {
+    background: var(--them);
+  }
+</style>

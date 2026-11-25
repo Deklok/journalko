@@ -1,0 +1,8 @@
+---
+source: crates/core/tests/golden.rs
+expression: stories_for(&path)
+---
+- at: 1794100387637
+  kind:
+    SetAbandoned:
+      series: c6875c84-5313-48be-93fd-a1a363316ee7

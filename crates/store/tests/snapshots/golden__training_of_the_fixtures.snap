@@ -1,0 +1,418 @@
+---
+source: crates/store/tests/golden.rs
+expression: all
+---
+30d:
+  cards:
+    - team: lux+thresh
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: thresh
+          name: Thresh
+      fuse: 2X Assist
+      main: true
+      lab: 2h 31m
+      matches: 4h 08m
+      sessions: "8"
+      lastMs: 1794153491141
+      note: Main · played 1.6× more than labbed
+    - team: blitzcrank+jinx
+      faces:
+        - slug: blitzcrank
+          name: Blitzcrank
+        - slug: jinx
+          name: Jinx
+      fuse: Double Down
+      main: false
+      lab: 41m
+      matches: 0m
+      sessions: "1"
+      lastMs: 1793924890232
+      note: never taken into a match
+  rows:
+    - team: lux+yasuo
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: yasuo
+          name: Yasuo
+      fuse: Double Down
+      main: false
+      sessions: "1"
+      lastMs: 1794110739735
+      lab: 14m
+      matches: 0m
+    - team: "?+sett"
+      faces:
+        - slug: unknown
+          name: Unknown fighter
+        - slug: sett
+          name: Sett
+      fuse: Double Down
+      main: false
+      sessions: "1"
+      lastMs: 1793916702975
+      lab: 7m
+      matches: 0m
+  latest:
+    - key: e2a6aec5-45b5-1eba-e82c-46921f40e6c5/lux+thresh
+      startedAtMs: 1794153491141
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: thresh
+          name: Thresh
+      fuse: 2X Assist
+      active: 1m
+    - key: 0a416c73-426a-5d07-dfd6-87b979752c44/lux+thresh
+      startedAtMs: 1794149479148
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: thresh
+          name: Thresh
+      fuse: 2X Assist
+      active: 25m
+  sessionsTotal: 11
+  calendar:
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: 36m
+      level: 2
+    - active: 40m
+      level: 2
+    - active: 36m
+      level: 2
+    - active: 12m
+      level: 1
+    - active: 47m
+      level: 3
+    - active: 41m
+      level: 2
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+  week: 3h 34m
+  month: 3h 34m
+  allTime: 3h 34m
+  empty: false
+7d:
+  cards:
+    - team: lux+thresh
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: thresh
+          name: Thresh
+      fuse: 2X Assist
+      main: true
+      lab: 2h 31m
+      matches: 4h 08m
+      sessions: "8"
+      lastMs: 1794153491141
+      note: Main · played 1.6× more than labbed
+    - team: blitzcrank+jinx
+      faces:
+        - slug: blitzcrank
+          name: Blitzcrank
+        - slug: jinx
+          name: Jinx
+      fuse: Double Down
+      main: false
+      lab: 41m
+      matches: 0m
+      sessions: "1"
+      lastMs: 1793924890232
+      note: never taken into a match
+  rows:
+    - team: lux+yasuo
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: yasuo
+          name: Yasuo
+      fuse: Double Down
+      main: false
+      sessions: "1"
+      lastMs: 1794110739735
+      lab: 14m
+      matches: 0m
+    - team: "?+sett"
+      faces:
+        - slug: unknown
+          name: Unknown fighter
+        - slug: sett
+          name: Sett
+      fuse: Double Down
+      main: false
+      sessions: "1"
+      lastMs: 1793916702975
+      lab: 7m
+      matches: 0m
+  latest:
+    - key: e2a6aec5-45b5-1eba-e82c-46921f40e6c5/lux+thresh
+      startedAtMs: 1794153491141
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: thresh
+          name: Thresh
+      fuse: 2X Assist
+      active: 1m
+    - key: 0a416c73-426a-5d07-dfd6-87b979752c44/lux+thresh
+      startedAtMs: 1794149479148
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: thresh
+          name: Thresh
+      fuse: 2X Assist
+      active: 25m
+  sessionsTotal: 11
+  calendar:
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: 36m
+      level: 2
+    - active: 40m
+      level: 2
+    - active: 36m
+      level: 2
+    - active: 12m
+      level: 1
+    - active: 47m
+      level: 3
+    - active: 41m
+      level: 2
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+  week: 3h 34m
+  month: 3h 34m
+  allTime: 3h 34m
+  empty: false
+all:
+  cards:
+    - team: lux+thresh
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: thresh
+          name: Thresh
+      fuse: 2X Assist
+      main: true
+      lab: 2h 31m
+      matches: 4h 08m
+      sessions: "8"
+      lastMs: 1794153491141
+      note: Main · played 1.6× more than labbed
+    - team: blitzcrank+jinx
+      faces:
+        - slug: blitzcrank
+          name: Blitzcrank
+        - slug: jinx
+          name: Jinx
+      fuse: Double Down
+      main: false
+      lab: 41m
+      matches: 0m
+      sessions: "1"
+      lastMs: 1793924890232
+      note: never taken into a match
+  rows:
+    - team: lux+yasuo
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: yasuo
+          name: Yasuo
+      fuse: Double Down
+      main: false
+      sessions: "1"
+      lastMs: 1794110739735
+      lab: 14m
+      matches: 0m
+    - team: "?+sett"
+      faces:
+        - slug: unknown
+          name: Unknown fighter
+        - slug: sett
+          name: Sett
+      fuse: Double Down
+      main: false
+      sessions: "1"
+      lastMs: 1793916702975
+      lab: 7m
+      matches: 0m
+  latest:
+    - key: e2a6aec5-45b5-1eba-e82c-46921f40e6c5/lux+thresh
+      startedAtMs: 1794153491141
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: thresh
+          name: Thresh
+      fuse: 2X Assist
+      active: 1m
+    - key: 0a416c73-426a-5d07-dfd6-87b979752c44/lux+thresh
+      startedAtMs: 1794149479148
+      faces:
+        - slug: lux
+          name: Lux
+        - slug: thresh
+          name: Thresh
+      fuse: 2X Assist
+      active: 25m
+  sessionsTotal: 11
+  calendar:
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: 36m
+      level: 2
+    - active: 40m
+      level: 2
+    - active: 36m
+      level: 2
+    - active: 12m
+      level: 1
+    - active: 47m
+      level: 3
+    - active: 41m
+      level: 2
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+    - active: ~
+      level: 0
+  week: 3h 34m
+  month: 3h 34m
+  allTime: 3h 34m
+  empty: false

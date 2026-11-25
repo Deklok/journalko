@@ -1,0 +1,792 @@
+---
+source: crates/core/tests/golden.rs
+expression: stories_for(&path)
+---
+- at: 1793748422414
+  kind:
+    GameStarted:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      game: 34cd0f88-12d3-4043-877c-320029089d25
+      index: 1
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793748614916
+  kind:
+    GameEnded:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      game: 34cd0f88-12d3-4043-877c-320029089d25
+      result: Complete
+- at: 1793748614916
+  kind:
+    FetchWanted:
+      game: 34cd0f88-12d3-4043-877c-320029089d25
+- at: 1793748622411
+  kind:
+    GameStarted:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      game: 91d94af1-f18d-49ca-bcae-05af7c2e8be9
+      index: 2
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793748746564
+  kind:
+    GameEnded:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      game: 91d94af1-f18d-49ca-bcae-05af7c2e8be9
+      result: Complete
+- at: 1793748746564
+  kind:
+    FetchWanted:
+      game: 91d94af1-f18d-49ca-bcae-05af7c2e8be9
+- at: 1793748749043
+  kind:
+    GameStarted:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      game: 89595af3-f5b1-4e52-a979-0ae03f4d390f
+      index: 3
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793748877139
+  kind:
+    GameEnded:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      game: 89595af3-f5b1-4e52-a979-0ae03f4d390f
+      result: Complete
+- at: 1793748877139
+  kind:
+    FetchWanted:
+      game: 89595af3-f5b1-4e52-a979-0ae03f4d390f
+- at: 1793748880011
+  kind:
+    GameStarted:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      game: f64bb6e2-8259-4567-8e37-a7a69b144f16
+      index: 4
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793749030162
+  kind:
+    GameEnded:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      game: f64bb6e2-8259-4567-8e37-a7a69b144f16
+      result: Complete
+- at: 1793749030162
+  kind:
+    FetchWanted:
+      game: f64bb6e2-8259-4567-8e37-a7a69b144f16
+- at: 1793749033111
+  kind:
+    GameStarted:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      game: b893a80f-824a-4c57-87c1-4e1559eaa0fd
+      index: 5
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793749242346
+  kind:
+    GameEnded:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      game: b893a80f-824a-4c57-87c1-4e1559eaa0fd
+      result: Disconnect
+- at: 1793749242346
+  kind:
+    FetchWanted:
+      game: b893a80f-824a-4c57-87c1-4e1559eaa0fd
+- at: 1793749246225
+  kind:
+    SetClosed:
+      series: d2671c50-8d26-45b3-9338-5e55161e5170
+      end: MidGame
+      games:
+        - game: 34cd0f88-12d3-4043-877c-320029089d25
+          index: 1
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: 91d94af1-f18d-49ca-bcae-05af7c2e8be9
+          index: 2
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: 89595af3-f5b1-4e52-a979-0ae03f4d390f
+          index: 3
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: f64bb6e2-8259-4567-8e37-a7a69b144f16
+          index: 4
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: b893a80f-824a-4c57-87c1-4e1559eaa0fd
+          index: 5
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Disconnect
+          options_changed_before: false
+- at: 1793750941407
+  kind:
+    LabGame:
+      series: e60e266d-4250-76dc-382e-aaa58435f97c
+      game: fb233e55-4a3f-aa7f-1d9e-66a78c06db14
+      started_at: 1793749551456
+      ended_at: 1793750941407
+      wall_ms: 1389951
+      active_ms: 1378099
+      point: 311b672550b8468bb40e9a33f25323af
+      assist: 9ef777e6493d836f69d9bd85cd82188c
+      fuse: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793751534075
+  kind:
+    GameStarted:
+      series: 6bbb46fb-a592-40dd-90f3-c72e01b38731
+      game: 88fea80f-1ae1-4042-9a03-a34235617cdc
+      index: 1
+      picks:
+        champions:
+          RightPoint: 311b672550b8468bb40e9a33f25323af
+          RightAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          RightPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793751698534
+  kind:
+    GameEnded:
+      series: 6bbb46fb-a592-40dd-90f3-c72e01b38731
+      game: 88fea80f-1ae1-4042-9a03-a34235617cdc
+      result: Complete
+- at: 1793751698534
+  kind:
+    FetchWanted:
+      game: 88fea80f-1ae1-4042-9a03-a34235617cdc
+- at: 1793751706260
+  kind:
+    GameStarted:
+      series: 6bbb46fb-a592-40dd-90f3-c72e01b38731
+      game: c60460d3-6ee6-4aef-85ae-93c69c13f2fe
+      index: 2
+      picks:
+        champions:
+          RightPoint: 311b672550b8468bb40e9a33f25323af
+          RightAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          RightPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793751861843
+  kind:
+    GameEnded:
+      series: 6bbb46fb-a592-40dd-90f3-c72e01b38731
+      game: c60460d3-6ee6-4aef-85ae-93c69c13f2fe
+      result: Complete
+- at: 1793751861843
+  kind:
+    FetchWanted:
+      game: c60460d3-6ee6-4aef-85ae-93c69c13f2fe
+- at: 1793751863656
+  kind:
+    SetClosed:
+      series: 6bbb46fb-a592-40dd-90f3-c72e01b38731
+      end: AfterGame
+      games:
+        - game: 88fea80f-1ae1-4042-9a03-a34235617cdc
+          index: 1
+          picks:
+            champions:
+              RightPoint: 311b672550b8468bb40e9a33f25323af
+              RightAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              RightPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: c60460d3-6ee6-4aef-85ae-93c69c13f2fe
+          index: 2
+          picks:
+            champions:
+              RightPoint: 311b672550b8468bb40e9a33f25323af
+              RightAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              RightPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+- at: 1793752678316
+  kind:
+    GameStarted:
+      series: ae4b0bd5-9954-442e-a57d-efe729d9ff9f
+      game: 307bb3ec-bc45-42c1-9c2a-50879d4bed93
+      index: 1
+      picks:
+        champions:
+          RightPoint: 311b672550b8468bb40e9a33f25323af
+          RightAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          RightPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793752924321
+  kind:
+    GameEnded:
+      series: ae4b0bd5-9954-442e-a57d-efe729d9ff9f
+      game: 307bb3ec-bc45-42c1-9c2a-50879d4bed93
+      result: Complete
+- at: 1793752924321
+  kind:
+    FetchWanted:
+      game: 307bb3ec-bc45-42c1-9c2a-50879d4bed93
+- at: 1793752932337
+  kind:
+    GameStarted:
+      series: ae4b0bd5-9954-442e-a57d-efe729d9ff9f
+      game: 763fc28f-fdd4-4075-ae6f-c14bef2b4643
+      index: 2
+      picks:
+        champions:
+          RightPoint: 311b672550b8468bb40e9a33f25323af
+          RightAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          RightPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793753196428
+  kind:
+    GameEnded:
+      series: ae4b0bd5-9954-442e-a57d-efe729d9ff9f
+      game: 763fc28f-fdd4-4075-ae6f-c14bef2b4643
+      result: Complete
+- at: 1793753196428
+  kind:
+    FetchWanted:
+      game: 763fc28f-fdd4-4075-ae6f-c14bef2b4643
+- at: 1793753199436
+  kind:
+    GameStarted:
+      series: ae4b0bd5-9954-442e-a57d-efe729d9ff9f
+      game: e786d830-1c18-4843-b249-abc0db9ace67
+      index: 3
+      picks:
+        champions:
+          RightPoint: 311b672550b8468bb40e9a33f25323af
+          RightAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          RightPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793753554213
+  kind:
+    GameEnded:
+      series: ae4b0bd5-9954-442e-a57d-efe729d9ff9f
+      game: e786d830-1c18-4843-b249-abc0db9ace67
+      result: Complete
+- at: 1793753554213
+  kind:
+    FetchWanted:
+      game: e786d830-1c18-4843-b249-abc0db9ace67
+- at: 1793753555955
+  kind:
+    SetClosed:
+      series: ae4b0bd5-9954-442e-a57d-efe729d9ff9f
+      end: AfterGame
+      games:
+        - game: 307bb3ec-bc45-42c1-9c2a-50879d4bed93
+          index: 1
+          picks:
+            champions:
+              RightPoint: 311b672550b8468bb40e9a33f25323af
+              RightAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              RightPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: 763fc28f-fdd4-4075-ae6f-c14bef2b4643
+          index: 2
+          picks:
+            champions:
+              RightPoint: 311b672550b8468bb40e9a33f25323af
+              RightAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              RightPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: e786d830-1c18-4843-b249-abc0db9ace67
+          index: 3
+          picks:
+            champions:
+              RightPoint: 311b672550b8468bb40e9a33f25323af
+              RightAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              RightPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+- at: 1793754085611
+  kind:
+    GameStarted:
+      series: dc7b1030-5afc-4437-96b1-84bb070e55e4
+      game: d08ed895-7f8f-401b-9f18-47b25cf5b116
+      index: 1
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793754238722
+  kind:
+    GameEnded:
+      series: dc7b1030-5afc-4437-96b1-84bb070e55e4
+      game: d08ed895-7f8f-401b-9f18-47b25cf5b116
+      result: Complete
+- at: 1793754238722
+  kind:
+    FetchWanted:
+      game: d08ed895-7f8f-401b-9f18-47b25cf5b116
+- at: 1793754247433
+  kind:
+    GameStarted:
+      series: dc7b1030-5afc-4437-96b1-84bb070e55e4
+      game: e30cf056-62c6-4c63-a05c-0a6499d4d30d
+      index: 2
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793754552268
+  kind:
+    GameEnded:
+      series: dc7b1030-5afc-4437-96b1-84bb070e55e4
+      game: e30cf056-62c6-4c63-a05c-0a6499d4d30d
+      result: Complete
+- at: 1793754552268
+  kind:
+    FetchWanted:
+      game: e30cf056-62c6-4c63-a05c-0a6499d4d30d
+- at: 1793754554314
+  kind:
+    SetClosed:
+      series: dc7b1030-5afc-4437-96b1-84bb070e55e4
+      end: AfterGame
+      games:
+        - game: d08ed895-7f8f-401b-9f18-47b25cf5b116
+          index: 1
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: e30cf056-62c6-4c63-a05c-0a6499d4d30d
+          index: 2
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+- at: 1793755229970
+  kind:
+    LabGame:
+      series: eccc1984-461f-f524-b465-3b97d2094b0d
+      game: 42f7d260-45e3-0a2c-7cca-a1912a21e88d
+      started_at: 1793754780726
+      ended_at: 1793755229970
+      wall_ms: 449244
+      active_ms: 441729
+      point: 311b672550b8468bb40e9a33f25323af
+      assist: 9ef777e6493d836f69d9bd85cd82188c
+      fuse: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793757589286
+  kind:
+    LabGame:
+      series: eccc1984-461f-f524-b465-3b97d2094b0d
+      game: 221f7d15-4a82-9f12-e66b-069021de3ffd
+      started_at: 1793755237766
+      ended_at: 1793757589286
+      wall_ms: 2351520
+      active_ms: 1981027
+      point: 311b672550b8468bb40e9a33f25323af
+      assist: 9ef777e6493d836f69d9bd85cd82188c
+      fuse: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793758232275
+  kind:
+    GameStarted:
+      series: c396899f-70d5-46d7-83b6-717511aed9e9
+      game: 72d8ad34-dca4-4b00-91c9-01ae94df06da
+      index: 1
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793758439698
+  kind:
+    GameEnded:
+      series: c396899f-70d5-46d7-83b6-717511aed9e9
+      game: 72d8ad34-dca4-4b00-91c9-01ae94df06da
+      result: Complete
+- at: 1793758439698
+  kind:
+    FetchWanted:
+      game: 72d8ad34-dca4-4b00-91c9-01ae94df06da
+- at: 1793758449395
+  kind:
+    GameStarted:
+      series: c396899f-70d5-46d7-83b6-717511aed9e9
+      game: 1550da92-49f8-458d-90e2-d197d701a7ce
+      index: 2
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793758816466
+  kind:
+    GameEnded:
+      series: c396899f-70d5-46d7-83b6-717511aed9e9
+      game: 1550da92-49f8-458d-90e2-d197d701a7ce
+      result: Complete
+- at: 1793758816466
+  kind:
+    FetchWanted:
+      game: 1550da92-49f8-458d-90e2-d197d701a7ce
+- at: 1793758818462
+  kind:
+    GameStarted:
+      series: c396899f-70d5-46d7-83b6-717511aed9e9
+      game: 221a0c3d-46cf-42dc-bfb5-6f36bdad12ea
+      index: 3
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793759188604
+  kind:
+    GameEnded:
+      series: c396899f-70d5-46d7-83b6-717511aed9e9
+      game: 221a0c3d-46cf-42dc-bfb5-6f36bdad12ea
+      result: Complete
+- at: 1793759188604
+  kind:
+    FetchWanted:
+      game: 221a0c3d-46cf-42dc-bfb5-6f36bdad12ea
+- at: 1793759191047
+  kind:
+    SetClosed:
+      series: c396899f-70d5-46d7-83b6-717511aed9e9
+      end: AfterGame
+      games:
+        - game: 72d8ad34-dca4-4b00-91c9-01ae94df06da
+          index: 1
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: 1550da92-49f8-458d-90e2-d197d701a7ce
+          index: 2
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: 221a0c3d-46cf-42dc-bfb5-6f36bdad12ea
+          index: 3
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+- at: 1793759299615
+  kind:
+    GameStarted:
+      series: 610eb63d-397d-44a7-afb1-c8d8e0c0ec46
+      game: 9c7c2ef7-65fe-44b0-8f59-23e89efb1a91
+      index: 1
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793759461923
+  kind:
+    GameEnded:
+      series: 610eb63d-397d-44a7-afb1-c8d8e0c0ec46
+      game: 9c7c2ef7-65fe-44b0-8f59-23e89efb1a91
+      result: Complete
+- at: 1793759461923
+  kind:
+    FetchWanted:
+      game: 9c7c2ef7-65fe-44b0-8f59-23e89efb1a91
+- at: 1793759469817
+  kind:
+    GameStarted:
+      series: 610eb63d-397d-44a7-afb1-c8d8e0c0ec46
+      game: 5fa8bbee-44fa-42d2-bdfc-c98e4f080fe1
+      index: 2
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793759673500
+  kind:
+    GameEnded:
+      series: 610eb63d-397d-44a7-afb1-c8d8e0c0ec46
+      game: 5fa8bbee-44fa-42d2-bdfc-c98e4f080fe1
+      result: Complete
+- at: 1793759673500
+  kind:
+    FetchWanted:
+      game: 5fa8bbee-44fa-42d2-bdfc-c98e4f080fe1
+- at: 1793759674876
+  kind:
+    SetClosed:
+      series: 610eb63d-397d-44a7-afb1-c8d8e0c0ec46
+      end: AfterGame
+      games:
+        - game: 9c7c2ef7-65fe-44b0-8f59-23e89efb1a91
+          index: 1
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: 5fa8bbee-44fa-42d2-bdfc-c98e4f080fe1
+          index: 2
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+- at: 1793759899901
+  kind:
+    GameStarted:
+      series: 7f1412e6-57aa-4514-866e-fc2d5c047317
+      game: 0b3821a9-2cef-4c2e-93fa-ed25900e5d66
+      index: 1
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793760041106
+  kind:
+    GameEnded:
+      series: 7f1412e6-57aa-4514-866e-fc2d5c047317
+      game: 0b3821a9-2cef-4c2e-93fa-ed25900e5d66
+      result: Complete
+- at: 1793760041106
+  kind:
+    FetchWanted:
+      game: 0b3821a9-2cef-4c2e-93fa-ed25900e5d66
+- at: 1793760050594
+  kind:
+    GameStarted:
+      series: 7f1412e6-57aa-4514-866e-fc2d5c047317
+      game: 1f265a15-24f5-44f0-8e0b-c29d70ad3c80
+      index: 2
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793760333514
+  kind:
+    GameEnded:
+      series: 7f1412e6-57aa-4514-866e-fc2d5c047317
+      game: 1f265a15-24f5-44f0-8e0b-c29d70ad3c80
+      result: Complete
+- at: 1793760333514
+  kind:
+    FetchWanted:
+      game: 1f265a15-24f5-44f0-8e0b-c29d70ad3c80
+- at: 1793760335523
+  kind:
+    SetClosed:
+      series: 7f1412e6-57aa-4514-866e-fc2d5c047317
+      end: AfterGame
+      games:
+        - game: 0b3821a9-2cef-4c2e-93fa-ed25900e5d66
+          index: 1
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: 1f265a15-24f5-44f0-8e0b-c29d70ad3c80
+          index: 2
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+- at: 1793760874153
+  kind:
+    GameStarted:
+      series: e507f5cb-9e20-48a6-ac9c-15643e997e2c
+      game: ea8d9324-915e-4c22-99e6-71d961b488d4
+      index: 1
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793761045431
+  kind:
+    GameEnded:
+      series: e507f5cb-9e20-48a6-ac9c-15643e997e2c
+      game: ea8d9324-915e-4c22-99e6-71d961b488d4
+      result: Complete
+- at: 1793761045431
+  kind:
+    FetchWanted:
+      game: ea8d9324-915e-4c22-99e6-71d961b488d4
+- at: 1793761052645
+  kind:
+    GameStarted:
+      series: e507f5cb-9e20-48a6-ac9c-15643e997e2c
+      game: 4ff0bfea-2e53-4dd3-9e7c-28e33af0346b
+      index: 2
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793761228950
+  kind:
+    GameEnded:
+      series: e507f5cb-9e20-48a6-ac9c-15643e997e2c
+      game: 4ff0bfea-2e53-4dd3-9e7c-28e33af0346b
+      result: Complete
+- at: 1793761228950
+  kind:
+    FetchWanted:
+      game: 4ff0bfea-2e53-4dd3-9e7c-28e33af0346b
+- at: 1793761232006
+  kind:
+    GameStarted:
+      series: e507f5cb-9e20-48a6-ac9c-15643e997e2c
+      game: 121491f9-6c76-4e21-986f-19b28b958999
+      index: 3
+      picks:
+        champions:
+          LeftPoint: 311b672550b8468bb40e9a33f25323af
+          LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+        modifiers:
+          LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+- at: 1793761394228
+  kind:
+    GameEnded:
+      series: e507f5cb-9e20-48a6-ac9c-15643e997e2c
+      game: 121491f9-6c76-4e21-986f-19b28b958999
+      result: Complete
+- at: 1793761394228
+  kind:
+    FetchWanted:
+      game: 121491f9-6c76-4e21-986f-19b28b958999
+- at: 1793761395957
+  kind:
+    SetClosed:
+      series: e507f5cb-9e20-48a6-ac9c-15643e997e2c
+      end: AfterGame
+      games:
+        - game: ea8d9324-915e-4c22-99e6-71d961b488d4
+          index: 1
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: 4ff0bfea-2e53-4dd3-9e7c-28e33af0346b
+          index: 2
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false
+        - game: 121491f9-6c76-4e21-986f-19b28b958999
+          index: 3
+          picks:
+            champions:
+              LeftPoint: 311b672550b8468bb40e9a33f25323af
+              LeftAssist: 9ef777e6493d836f69d9bd85cd82188c
+            modifiers:
+              LeftPoint: c85914c14777b88c7fb7dab2b46bb149
+          result: Complete
+          options_changed_before: false

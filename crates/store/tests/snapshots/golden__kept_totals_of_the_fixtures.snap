@@ -1,0 +1,166 @@
+---
+source: crates/store/tests/golden.rs
+expression: kept
+---
+teams:
+  - team: lux+thresh
+    sets_won: 4
+    sets_lost: 1
+    games_won: 33
+    games_lost: 27
+    length_s: 14915
+    last_at: 1794160848307
+team_fuses:
+  - team: lux+thresh
+    fuse: 2x-assist
+    games: 60
+chars:
+  - champ: lux
+    sets_won: 4
+    sets_lost: 1
+    games_won: 33
+    games_lost: 27
+    seconds: 7417
+    damage: 115213
+    clean_hits: 4114
+    punish_hits: 124
+    throws: 40
+    saves: 52
+    best_combo: 34
+    length_s: 14915
+    last_at: 1794160848307
+  - champ: thresh
+    sets_won: 4
+    sets_lost: 1
+    games_won: 33
+    games_lost: 27
+    seconds: 8179
+    damage: 126636
+    clean_hits: 5081
+    punish_hits: 196
+    throws: 32
+    saves: 76
+    best_combo: 34
+    length_s: 14915
+    last_at: 1794160848307
+specials:
+  - champ: lux
+    name: geysersuccess
+    total: 158
+    games: 60
+  - champ: lux
+    name: minisparksuccess
+    total: 26
+    games: 54
+  - champ: thresh
+    name: hooksuccess
+    total: 267
+    games: 60
+  - champ: thresh
+    name: teleportsuccess
+    total: 161
+    games: 60
+partners:
+  - champ: lux
+    partner: thresh
+    games_won: 33
+    games_lost: 27
+  - champ: thresh
+    partner: lux
+    games_won: 33
+    games_lost: 27
+versus:
+  - champ: lux
+    their_champ: akali
+    games_won: 17
+    games_lost: 13
+  - champ: lux
+    their_champ: blitzcrank
+    games_won: 5
+    games_lost: 0
+  - champ: lux
+    their_champ: caitlyn
+    games_won: 7
+    games_lost: 0
+  - champ: lux
+    their_champ: ekko
+    games_won: 23
+    games_lost: 27
+  - champ: lux
+    their_champ: jinx
+    games_won: 6
+    games_lost: 13
+  - champ: lux
+    their_champ: lux
+    games_won: 2
+    games_lost: 0
+  - champ: lux
+    their_champ: senna
+    games_won: 3
+    games_lost: 0
+  - champ: lux
+    their_champ: sett
+    games_won: 3
+    games_lost: 1
+  - champ: thresh
+    their_champ: akali
+    games_won: 17
+    games_lost: 13
+  - champ: thresh
+    their_champ: blitzcrank
+    games_won: 5
+    games_lost: 0
+  - champ: thresh
+    their_champ: caitlyn
+    games_won: 7
+    games_lost: 0
+  - champ: thresh
+    their_champ: ekko
+    games_won: 23
+    games_lost: 27
+  - champ: thresh
+    their_champ: jinx
+    games_won: 6
+    games_lost: 13
+  - champ: thresh
+    their_champ: lux
+    games_won: 2
+    games_lost: 0
+  - champ: thresh
+    their_champ: senna
+    games_won: 3
+    games_lost: 0
+  - champ: thresh
+    their_champ: sett
+    games_won: 3
+    games_lost: 1
+lab_teams:
+  - team: "?+sett"
+    active_ms: 472552
+    sessions: 1
+    last_at: 1793916702975
+  - team: blitzcrank+jinx
+    active_ms: 2475016
+    sessions: 1
+    last_at: 1793924890232
+  - team: lux+thresh
+    active_ms: 9066522
+    sessions: 8
+    last_at: 1794153491141
+  - team: lux+yasuo
+    active_ms: 846018
+    sessions: 1
+    last_at: 1794110739735
+lab_fuses:
+  - team: "?+sett"
+    fuse: double-down
+    sessions: 1
+  - team: blitzcrank+jinx
+    fuse: double-down
+    sessions: 1
+  - team: lux+thresh
+    fuse: 2x-assist
+    sessions: 8
+  - team: lux+yasuo
+    fuse: double-down
+    sessions: 1

@@ -1,0 +1,346 @@
+//! What the two screens show, already added up and written out as display text.
+//! The UI mirrors these shapes in `ui/src/lib/types.ts`: field names are camelCase and enums are
+//! lower-case words, so renaming anything here is a change to the UI contract.
+mod board;
+pub mod characters;
+pub mod home;
+pub mod rivals;
+pub mod text;
+pub mod training;
+pub mod build;
+mod read;
+
+use crate::journal::SummaryState;
+use journal_core::machine::series::Picks;
+use journal_core::summary::GameRecord;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+pub use build::{history_row, set_detail};
+pub use characters::{CharSort, CharacterDetail, CharactersView, PartnerRow, Range, RosterEntry, Stat, VersusRow};
+pub use home::{HomeView, HomeWindow, MainCard, SetChip, TeamRow, Today, Week, WeekDay};
+pub use read::Reader;
+pub use rivals::{RivalDetail, RivalEntry, RivalSort, RivalStep, RivalsView, TeamVsRow, RIVAL_LINE_MAX, RIVAL_MIN_GAMES, RIVAL_SETS_SHOWN};
+pub use training::{CalendarDay, LabSession, LabSessionsPage, LabTeamCard, LabTeamRow, TrainingView, TrainingWindow, LAB_PAGE};
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Face {
+    pub slug: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    Win,
+    Loss,
+    Even,
+    Open,
+    /// The set is closed and no game of it has a score.
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TileState {
+    Running,
+    Pending,
+    Recorded,
+    LogOnly,
+    Unreadable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lead {
+    Me,
+    Them,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryRow {
+    pub series_id: String,
+    pub started_at_ms: i64,
+    /// `None` when no game is scored.
+    pub score: Option<(u32, u32)>,
+    pub outcome: Outcome,
+    pub live: bool,
+    pub games: u32,
+    pub unscored: u32,
+    /// "Casual" or "Private".
+    pub lobby: Option<String>,
+    pub their_faces: Vec<Face>,
+    pub their_names: Vec<String>,
+    /// Player ids of `their_names`, same order and length, lower case.
+    pub their_ids: Vec<String>,
+    /// The player's own champions only.
+    pub my_faces: Vec<Face>,
+    /// Our own duo only; an enemy duo sets nothing.
+    pub duo_partner: Option<String>,
+    pub swap: bool,
+    /// One letter per game, in order: `w` won, `l` lost, `n` no known winner (pending, log only,
+    /// unreadable, running).
+    pub line: String,
+}
+
+/// What the history list is narrowed to. Every field is optional; an empty filter is no filter.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HistoryFilter {
+    /// Plain text, case-insensitive, part of an opponent's last-seen name. Blank means no filter.
+    pub opponent: Option<String>,
+    /// One opponent's player id (any case). When set it replaces `opponent`. The UI also sends
+    /// `opponentName` for its chip; it is not read here.
+    pub opponent_id: Option<String>,
+    pub result: Option<ResultFilter>,
+    /// `casual` or `private`, as stored in `sets.lobby`.
+    pub lobby: Option<String>,
+    /// A roster slug, on either side.
+    pub character: Option<String>,
+    /// With `character`: only sets where the player played it (set_tags kind `mine`).
+    pub mine: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResultFilter {
+    /// Closed and more wins than losses.
+    Win,
+    /// Closed and more losses than wins.
+    Loss,
+}
+
+/// What the top bar and the filters need, whatever the tab.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellFacts {
+    /// The player's last-seen name, from the newest recorded game. `None` until one is known.
+    pub player: Option<String>,
+    /// When the first tracked set started.
+    pub since_ms: Option<i64>,
+    pub sets: u32,
+    /// Every champion of the roster, sorted by name.
+    pub roster: Vec<Face>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Banner {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryPage {
+    pub rows: Vec<HistoryRow>,
+    pub next_before: Option<i64>,
+    pub banner: Option<Banner>,
+    pub rebuilding: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tile {
+    /// "G1".
+    pub label: String,
+    pub state: TileState,
+    pub won: Option<bool>,
+    /// "2-1".
+    pub rounds: Option<String>,
+    pub swap: bool,
+    pub my_faces: Vec<Face>,
+    pub their_faces: Vec<Face>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeaderPlayer {
+    pub name: String,
+    /// The player id, lower case; on the opposing side only.
+    pub id: Option<String>,
+    /// On the first player of each side only.
+    pub fuse: Option<String>,
+    pub faces: Vec<Face>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cell {
+    pub text: String,
+    pub best: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Card {
+    pub face: Face,
+    /// Only when that team is a duo.
+    pub player: Option<String>,
+    /// "G1-3" or "G2 G5-7": the whole-set board only, and only when the champion
+    /// was not in every game.
+    pub games: Option<String>,
+    /// One per stat row, same order as `Board::rows`.
+    pub cells: Vec<Cell>,
+    /// Label and value.
+    pub special: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatRow {
+    pub label: String,
+    pub mine: String,
+    pub theirs: String,
+    pub lead: Lead,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Board {
+    pub score: (u32, u32),
+    pub meta: String,
+    pub me: Vec<HeaderPlayer>,
+    pub them: Vec<HeaderPlayer>,
+    /// "TOTAL" for one player, "TEAM" for a duo.
+    pub my_total_label: String,
+    pub their_total_label: String,
+    /// Our side in reverse order, so our point champion sits next to the totals.
+    pub left: Vec<Card>,
+    pub right: Vec<Card>,
+    pub rows: Vec<StatRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetDetail {
+    pub series_id: String,
+    pub started_at_ms: i64,
+    pub live: bool,
+    pub tiles: Vec<Tile>,
+    /// Index 0 is the whole set, index n is game n; `None` where there is nothing to show.
+    pub boards: Vec<Option<Board>>,
+    /// Same indexes: the message shown when the board is `None`.
+    pub notes: Vec<Option<String>>,
+}
+
+/// One game of a set, as the journal knows it.
+#[derive(Debug, Clone)]
+pub struct GameFacts {
+    pub idx: u32,
+    pub state: SummaryState,
+    pub ended: bool,
+    pub swap: bool,
+    pub picks: Picks,
+    pub record: Option<GameRecord>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SetFacts {
+    pub series_id: String,
+    pub started_at_ms: i64,
+    pub closed: bool,
+    pub games: Vec<GameFacts>,
+}
+
+/// Player id to display name.
+pub type Names = HashMap<String, String>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_filter_reads_the_ui_shape() {
+        let f: HistoryFilter =
+            serde_json::from_str(r#"{"opponent":"x","result":"loss","lobby":"private","character":"lux"}"#).unwrap();
+        assert_eq!(f.opponent.as_deref(), Some("x"));
+        assert_eq!(f.result, Some(ResultFilter::Loss));
+        assert_eq!(f.lobby.as_deref(), Some("private"));
+        assert_eq!(f.character.as_deref(), Some("lux"));
+        let empty: HistoryFilter = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty, HistoryFilter::default());
+        let win: HistoryFilter = serde_json::from_str(r#"{"result":"win"}"#).unwrap();
+        assert_eq!(win.result, Some(ResultFilter::Win));
+    }
+
+    #[test]
+    fn the_filter_takes_an_id_and_ignores_the_chip_name() {
+        let f: HistoryFilter = serde_json::from_str(r#"{"opponentId":"Abc","opponentName":"Rival0001"}"#).unwrap();
+        assert_eq!(f.opponent_id.as_deref(), Some("Abc"));
+        assert_eq!(f.opponent, None);
+    }
+
+    #[test]
+    fn the_shell_facts_reach_the_ui_in_camel_case() {
+        let facts = ShellFacts { player: None, since_ms: Some(3), sets: 2, roster: vec![] };
+        let v = serde_json::to_value(&facts).unwrap();
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["player", "roster", "sets", "sinceMs"]);
+    }
+
+    #[test]
+    fn the_json_shape_is_the_ui_contract() {
+        let row = HistoryRow {
+            series_id: "s".into(),
+            started_at_ms: 5,
+            score: Some((2, 1)),
+            outcome: Outcome::Even,
+            live: false,
+            games: 3,
+            unscored: 0,
+            lobby: Some("Casual".into()),
+            their_faces: vec![Face { slug: "lux".into(), name: "Lux".into() }],
+            their_names: vec!["A".into()],
+            their_ids: vec!["a-id".into()],
+            my_faces: vec![],
+            duo_partner: Some("B".into()),
+            swap: true,
+            line: "wlw".into(),
+        };
+        let v = serde_json::to_value(&row).unwrap();
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "duoPartner", "games", "line", "live", "lobby", "myFaces", "outcome", "score", "seriesId",
+                "startedAtMs", "swap", "theirFaces", "theirIds", "theirNames", "unscored"
+            ]
+        );
+        assert_eq!(v["outcome"], "even");
+        assert_eq!(v["line"], "wlw");
+        assert_eq!(v["score"], serde_json::json!([2, 1]));
+        assert_eq!(v["theirFaces"][0]["slug"], "lux");
+
+        let tile = Tile {
+            label: "G1".into(),
+            state: TileState::LogOnly,
+            won: None,
+            rounds: None,
+            swap: false,
+            my_faces: vec![],
+            their_faces: vec![],
+        };
+        let v = serde_json::to_value(&tile).unwrap();
+        assert_eq!(v["state"], "logonly");
+        assert!(v.get("myFaces").is_some() && v.get("theirFaces").is_some());
+        for (state, word) in [
+            (TileState::Running, "running"),
+            (TileState::Pending, "pending"),
+            (TileState::Recorded, "recorded"),
+            (TileState::Unreadable, "unreadable"),
+        ] {
+            assert_eq!(serde_json::to_value(state).unwrap(), word);
+        }
+        for (lead, word) in [(Lead::Me, "me"), (Lead::Them, "them"), (Lead::None, "none")] {
+            assert_eq!(serde_json::to_value(lead).unwrap(), word);
+        }
+        for (o, word) in [(Outcome::Win, "win"), (Outcome::Loss, "loss"), (Outcome::Open, "open"), (Outcome::None, "none")] {
+            assert_eq!(serde_json::to_value(o).unwrap(), word);
+        }
+    }
+}

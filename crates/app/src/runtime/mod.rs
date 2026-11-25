@@ -1,0 +1,469 @@
+//! The runtime: the one place where effects happen.
+//!
+//! A wake comes in. New log lines are stored and synced, then fed to the core state machines, then
+//! the resulting stories are applied. Fetch jobs are scheduled and their results handled. There are
+//! no Tauri types and no threads here: a caller owns the threads and passes wakes in.
+//!
+//! Correctness rests on one order (store the line and sync it, then feed it) and one recovery
+//! path: when anything on disk or in a database fails, `handle` returns `Err`, the caller drops this
+//! `Runtime`, and a new `Runtime::start` on the same folders is always correct. Start-up replays the
+//! open run file through a fresh `Pipeline` and builds the `Tailer` from the run file's stored
+//! position. There is no undo code, and a `Runtime` whose `handle` returned `Err` is never used again.
+
+mod fetching;
+mod names;
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use journal_core::ids::{GameId, LogTime};
+use journal_core::log::line_time;
+use journal_core::machine::fetch::{new_job, step, FetchInput, FetchState, Outcome};
+use journal_core::machine::tracker::{Story, StoryKind};
+use journal_core::roster::Roster;
+use journal_sources::riot::{FetchResult, Riot};
+use journal_sources::tail::{Following, TailEvent, Tailer, ACTIVE_POLL_MS, ACTIVE_WINDOW_MS, IDLE_POLL_MS};
+use journal_store::journal::Journal;
+use journal_store::paths::DataDir;
+use journal_store::pipeline::{job_summary_state, settle_jobs, Pipeline};
+use journal_store::rawfiles::clean_tmp;
+use journal_store::rebuild::rebuild;
+use journal_store::runlog::{Record, RunHeader, RunLog, RunReader, RunSink};
+use journal_store::state::StateDb;
+use journal_store::{Result, StoreError};
+
+use names::Captures;
+
+/// The time source. Tests drive a manual one.
+pub trait Clock: Send {
+    fn now(&self) -> LogTime;
+}
+
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> LogTime {
+        let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        LogTime(i64::try_from(ms).unwrap_or(i64::MAX))
+    }
+}
+
+pub enum Wake {
+    Log,
+    Lockfile,
+    Timer,
+    FetchDone { game: GameId, result: FetchResult },
+    Rebuild,
+}
+
+/// `FetchResult` carries a player id and a whole response body, so it is never printed.
+impl fmt::Debug for Wake {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Wake::Log => f.write_str("Log"),
+            Wake::Lockfile => f.write_str("Lockfile"),
+            Wake::Timer => f.write_str("Timer"),
+            Wake::FetchDone { game, result } => write!(f, "FetchDone({}, {:?})", game.0, result.outcome),
+            Wake::Rebuild => f.write_str("Rebuild"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Status {
+    Watching,
+    GameRunning,
+    Fetching,
+    Problem(String),
+}
+
+/// Something that happened during a turn that the caller may want to log. Ids and counts only:
+/// never line text, names, player ids or URLs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    RunStarted,
+    Rotated { drained: bool },
+    SetClosed { series: String, games: usize },
+    /// A set turned out to be cabinet training and was removed with its unfinished fetches.
+    SetDropped { series: String, games: usize },
+    FetchFinished { game: GameId, outcome: Outcome, requests: u8, download_host: Option<String> },
+    NamesCaptured { game: GameId, names: usize },
+    Rebuilt { runs: usize, ms: u64 },
+    FetchAnomaly { game: GameId, state: &'static str, input: String },
+    /// A log line batch or a rotation arrived with no run open, and was ignored.
+    Ignored(&'static str),
+    /// The game log could not be read for `BLOCKED_AFTER_MS` in a row. Sent once per such stretch.
+    LogUnreadable,
+    /// Oversized log lines dropped so far (sent whenever the total grows).
+    LinesDropped { total: u64 },
+    /// Old run files that could not be repaired at start and were left as they were.
+    RunFilesSkipped { count: u32 },
+    /// Folders of `raw/` whose leftover temporary file could not be removed at start.
+    LeftoversKept { count: u32 },
+}
+
+#[derive(Debug)]
+pub struct Turn {
+    /// The caller runs `riot.fetch_summary` for this game and later passes `Wake::FetchDone`.
+    pub start_fetch: Option<GameId>,
+    pub next_wake: LogTime,
+    pub status: Status,
+    /// What happened in this turn, in order.
+    pub events: Vec<Event>,
+    /// This turn wrote to `journal.db`: a screen showing it is out of date.
+    pub changed: bool,
+}
+
+/// Where everything lives.
+#[derive(Debug, Clone)]
+pub struct Places {
+    pub data: DataDir,
+    pub log_dir: PathBuf,
+    /// `...\Lion\Saved\Replays\lastgame.lurf`
+    pub replay_file: PathBuf,
+}
+
+/// A log that could not be read on every poll for this long makes the status a problem.
+pub const BLOCKED_AFTER_MS: i64 = 60_000;
+
+/// True when every poll since `since` was blocked and that has lasted `BLOCKED_AFTER_MS`.
+pub(crate) fn blocked_long_enough(since: Option<LogTime>, now: LogTime) -> bool {
+    since.is_some_and(|t| now.0 - t.0 >= BLOCKED_AFTER_MS)
+}
+
+/// A game that ended this long ago or less may still have its names captured.
+pub const NAMES_MAX_AGE_MS: i64 = 600_000;
+/// The replay file is read this long after the game ended, so the game has written it.
+pub const NAMES_DELAY_MS: i64 = 5_000;
+
+/// The run being stored right now and the machines fed from it.
+struct OpenRun {
+    pipeline: Pipeline,
+    opened_at: LogTime,
+    /// Where the run ends if the log rotates now: just after its last stored line.
+    end: LogTime,
+}
+
+impl OpenRun {
+    fn stored(&mut self, text: &str) {
+        self.end = line_time(text).map_or(self.opened_at, |t| LogTime(t.0 + 1));
+    }
+}
+
+pub struct Runtime {
+    places: Places,
+    clock: Box<dyn Clock>,
+    riot: Arc<dyn Riot>,
+    state: StateDb,
+    /// `None` only while a rebuild replaces the file.
+    journal: Option<Journal>,
+    sink: Box<dyn RunSink>,
+    tailer: Tailer,
+    run: Option<OpenRun>,
+    roster: Roster,
+    names: Captures,
+    last_bytes: Option<LogTime>,
+    /// Since when every poll has been blocked by an io error.
+    blocked_since: Option<LogTime>,
+    blocked_reported: bool,
+    /// The tailer's dropped-line total already reported.
+    dropped_seen: u64,
+    /// After an attempt ended `NoClient`: no attempt starts before this time.
+    client_silent_until: Option<LogTime>,
+    /// Collected during a turn and handed out in its `Turn`.
+    events: Vec<Event>,
+    /// Set whenever the runtime writes to `journal.db`; handed out and cleared by `handle`.
+    changed: bool,
+}
+
+fn journal_of(journal: &mut Option<Journal>) -> Result<&mut Journal> {
+    journal.as_mut().ok_or_else(|| StoreError::Other("journal.db is not open".into()))
+}
+
+impl Runtime {
+    pub fn start_with_sink(
+        places: Places,
+        clock: Box<dyn Clock>,
+        riot: Arc<dyn Riot>,
+        wrap: impl FnOnce(RunLog) -> Box<dyn RunSink>,
+    ) -> Result<(Runtime, Turn)> {
+        let data = &places.data;
+        data.create()?;
+        // A leftover that cannot be removed (something holds it open) must not stop the start. The
+        // run log folder is cleaned by `RunLog::open`, which counts what it could not remove.
+        let kept_tmp = u32::from(clean_tmp(&data.summaries_dir()).is_err()) + u32::from(clean_tmp(&data.names_dir()).is_err());
+        let state = StateDb::open(&data.state_db())?;
+        let run_log = RunLog::open(&data.logs())?;
+        let skipped = run_log.skipped();
+        // An old run closed by repair holds lines the live journal never saw: derive it afresh.
+        let repaired = run_log.repaired_old_runs() > 0;
+        let sink = wrap(run_log);
+        let journal = match Journal::open(&data.journal_db())? {
+            Some(journal) if !repaired => journal,
+            other => {
+                // The old file must be closed before it is replaced.
+                drop(other);
+                rebuild(data, &state)?
+            }
+        };
+        let following = sink.position().map(|p| Following { file_id: p.file_id, pos: p.pos });
+        let tailer = Tailer::new(places.log_dir.clone(), following);
+        let mut rt = Runtime {
+            places,
+            clock,
+            riot,
+            state,
+            journal: Some(journal),
+            sink,
+            tailer,
+            run: None,
+            roster: Roster::bundled(),
+            names: Captures::default(),
+            last_bytes: None,
+            blocked_since: None,
+            blocked_reported: false,
+            dropped_seen: 0,
+            client_silent_until: None,
+            events: Vec::new(),
+            // The first turn always reads as changed: a window opened before it may be stale.
+            changed: true,
+        };
+        if skipped > 0 {
+            rt.events.push(Event::RunFilesSkipped { count: skipped });
+        }
+        if kept_tmp > 0 {
+            rt.events.push(Event::LeftoversKept { count: kept_tmp });
+        }
+        let now = rt.clock.now();
+        rt.replay_open_run(now)?;
+        rt.restart_jobs(now)?;
+        rt.reapply_recent_names();
+        let turn = rt.handle(Wake::Timer)?;
+        Ok((rt, turn))
+    }
+
+    /// Err = a disk or database error: drop this Runtime and start a new one.
+    pub fn handle(&mut self, wake: Wake) -> Result<Turn> {
+        let now = self.clock.now();
+        let mut wakes = Vec::new();
+        match wake {
+            Wake::FetchDone { game, result } => self.finish_fetch(&game, result, now, &mut wakes)?,
+            Wake::Rebuild => {
+                // The old file must be closed before it is replaced.
+                self.journal = None;
+                let started = std::time::Instant::now();
+                let runs = journal_store::runlog::run_files(&self.places.data.logs())?.len();
+                self.journal = Some(rebuild(&self.places.data, &self.state)?);
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                self.events.push(Event::Rebuilt { runs, ms });
+                self.mark_changed();
+            }
+            Wake::Log | Wake::Lockfile | Wake::Timer => {}
+        }
+        self.read_log(now)?;
+        self.capture_names(now)?;
+        let start_fetch = self.schedule(now, &mut wakes)?;
+        let next_wake = self.next_wake(now, &wakes)?;
+        let status = self.status(now)?;
+        Ok(Turn {
+            start_fetch,
+            next_wake,
+            status,
+            events: std::mem::take(&mut self.events),
+            changed: std::mem::take(&mut self.changed),
+        })
+    }
+
+    /// Called wherever the runtime writes to `journal.db`.
+    fn mark_changed(&mut self) {
+        self.changed = true;
+    }
+
+    /// Feeds the open run's stored lines through a fresh `Pipeline`. Everything it writes is keyed,
+    /// so lines that were already applied change nothing.
+    fn replay_open_run(&mut self, now: LogTime) -> Result<()> {
+        let Some(key) = self.sink.open_run() else { return Ok(()) };
+        let mut reader = RunReader::open(&self.places.data.logs().join(format!("{key}.log")))?;
+        let header = reader.header().clone();
+        let mut run = OpenRun { pipeline: Pipeline::new(&key, &header), opened_at: header.opened_at, end: header.opened_at };
+        let stories = journal_of(&mut self.journal)?.batch(|j| {
+            let mut stories = Vec::new();
+            for record in reader.by_ref() {
+                if let Record::Line { end, text } = record {
+                    stories.extend(run.pipeline.line(j, end, &text)?);
+                    run.stored(&text);
+                }
+            }
+            Ok(stories)
+        })?;
+        self.run = Some(run);
+        self.mark_changed();
+        self.apply_stories(&stories, now)
+    }
+
+    /// Reads whatever the tailer finds, stores and syncs it, then feeds it.
+    fn read_log(&mut self, now: LogTime) -> Result<()> {
+        let polled = self.tailer.poll();
+        if polled.bytes > 0 {
+            self.last_bytes = Some(now);
+        }
+        if polled.blocked {
+            let since = *self.blocked_since.get_or_insert(now);
+            if !self.blocked_reported && blocked_long_enough(Some(since), now) {
+                self.blocked_reported = true;
+                self.events.push(Event::LogUnreadable);
+            }
+        } else {
+            self.blocked_since = None;
+            self.blocked_reported = false;
+        }
+        let dropped = self.tailer.dropped_lines();
+        if dropped > self.dropped_seen {
+            self.dropped_seen = dropped;
+            self.events.push(Event::LinesDropped { total: dropped });
+        }
+        for event in polled.events {
+            match event {
+                TailEvent::RunStarted { file_id, start } => {
+                    let header = RunHeader { file_id, start, opened_at: now };
+                    self.sink.start(header.clone())?;
+                    let key = self.sink.open_run().ok_or_else(|| StoreError::Other("no run is open after start".into()))?;
+                    self.run = Some(OpenRun { pipeline: Pipeline::new(&key, &header), opened_at: now, end: now });
+                    self.events.push(Event::RunStarted);
+                }
+                TailEvent::Lines(lines) => {
+                    let Some(run) = self.run.as_mut() else {
+                        self.events.push(Event::Ignored("log lines arrived with no run open"));
+                        continue;
+                    };
+                    let mut kept = Vec::new();
+                    for line in lines {
+                        if self.sink.append(line.end, &line.text)? {
+                            run.stored(&line.text);
+                            kept.push(line);
+                        }
+                    }
+                    self.sink.sync()?;
+                    let stories = journal_of(&mut self.journal)?.batch(|j| {
+                        let mut stories = Vec::new();
+                        for line in &kept {
+                            stories.extend(run.pipeline.line(j, line.end, &line.text)?);
+                        }
+                        Ok(stories)
+                    })?;
+                    if !kept.is_empty() {
+                        self.mark_changed();
+                    }
+                    self.apply_stories(&stories, now)?;
+                }
+                TailEvent::Rotated { drained } => {
+                    let Some(mut run) = self.run.take() else {
+                        self.events.push(Event::Ignored("the log rotated with no run open"));
+                        continue;
+                    };
+                    // The set closes first. A run that is closed on disk is never replayed, so the
+                    // other order could lose the set's end for good.
+                    let at = run.end;
+                    self.mark_changed();
+                    let stories = run.pipeline.closed(journal_of(&mut self.journal)?, at)?;
+                    self.apply_stories(&stories, now)?;
+                    self.sink.close(at, drained)?;
+                    self.events.push(Event::Rotated { drained });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The only side effects of a story outside `journal.db`.
+    fn apply_stories(&mut self, stories: &[Story], now: LogTime) -> Result<()> {
+        for story in stories {
+            match &story.kind {
+                StoryKind::FetchWanted { game } => {
+                    let state = new_job(story.at);
+                    if self.state.add_job(game, story.at, &state)? {
+                        self.mark_changed();
+                        journal_of(&mut self.journal)?.set_summary_state(game, job_summary_state(&state))?;
+                    }
+                }
+                StoryKind::SetClosed(set) => {
+                    self.events.push(Event::SetClosed { series: set.series.0.clone(), games: set.games.len() });
+                }
+                StoryKind::GameEnded { game, .. } => self.names.game_ended(&self.places.data, game, story.at, now),
+                StoryKind::SetDropped { series, games } => {
+                    if self.state.drop_open_jobs(games)? > 0 {
+                        self.mark_changed();
+                    }
+                    self.names.forget(games);
+                    self.events.push(Event::SetDropped { series: series.0.clone(), games: games.len() });
+                }
+                StoryKind::GameStarted { .. }
+                | StoryKind::SetAbandoned { .. }
+                | StoryKind::LabGame(_)
+                | StoryKind::Anomaly { .. } => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The earliest moment something needs doing, never in the past.
+    fn next_wake(&mut self, now: LogTime, wakes: &[LogTime]) -> Result<LogTime> {
+        let active = self.is_active(now);
+        let poll = now.0 + if active { ACTIVE_POLL_MS } else { IDLE_POLL_MS };
+        let mut next = poll;
+        let mut consider = |t: LogTime| {
+            if t.0 > now.0 {
+                next = next.min(t.0);
+            }
+        };
+        wakes.iter().copied().for_each(&mut consider);
+        self.names.due_times().for_each(&mut consider);
+        for job in self.state.open_jobs()? {
+            if let FetchState::Scheduled { due, .. } = job.state {
+                consider(due);
+            }
+        }
+        Ok(LogTime(next))
+    }
+
+    fn is_active(&self, now: LogTime) -> bool {
+        self.last_bytes.is_some_and(|t| now.0 - t.0 < ACTIVE_WINDOW_MS)
+    }
+
+    fn status(&mut self, now: LogTime) -> Result<Status> {
+        if blocked_long_enough(self.blocked_since, now) {
+            return Ok(Status::Problem("can't read the game log".into()));
+        }
+        if let Some(run) = self.sink.open_run() {
+            if journal_of(&mut self.journal)?.tracking_anomalies(&run)? > 0 {
+                return Ok(Status::Problem("tracking may be broken".into()));
+            }
+        }
+        if self.fetch_in_flight()? {
+            return Ok(Status::Fetching);
+        }
+        Ok(if self.is_active(now) { Status::GameRunning } else { Status::Watching })
+    }
+
+    /// After a restart an attempt that was in flight is counted and rescheduled, unless its bytes
+    /// are already in `raw/`: then it is finished, with no second request. Then every game's state
+    /// is settled against its job (a job saved as `Done` may never have had its summary applied).
+    fn restart_jobs(&mut self, now: LogTime) -> Result<()> {
+        for job in self.state.open_jobs()? {
+            let held = matches!(job.state, FetchState::InFlight { .. }) && self.places.data.summary(&job.game).exists();
+            let input = if held { FetchInput::Finished { now, outcome: Outcome::Saved } } else { FetchInput::Restarted };
+            let (state, _) = step(job.state.clone(), job.ended_at, input);
+            if state != job.state {
+                self.state.save_job(&job.game, &state)?;
+            }
+        }
+        let identities = self.state.identities()?;
+        let jobs = self.state.all_jobs()?;
+        self.mark_changed();
+        settle_jobs(journal_of(&mut self.journal)?, &self.places.data, &jobs, &identities, &self.roster)
+    }
+}

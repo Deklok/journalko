@@ -1,0 +1,336 @@
+---
+source: crates/store/tests/golden.rs
+expression: home
+---
+live: ~
+main:
+  row:
+    team: lux+thresh
+    faces:
+      - slug: lux
+        name: Lux
+      - slug: thresh
+        name: Thresh
+    fuse: 2X Assist
+    main: true
+    sets: 4-1
+    setsPct: 80%
+    games: "60"
+    gamesRecord: 33-27
+    gamesPct: 55%
+    setsWin: 80
+    gamesWin: 55
+    played: 4h 08m
+    lab: 2h 31m
+  share: 60 of your 60 games
+today:
+  chips:
+    - seriesId: a77ea608-c773-4bc5-bf1e-d70f5e8262ed
+      outcome: win
+      score:
+        - 5
+        - 0
+      theirFaces:
+        - slug: caitlyn
+          name: Caitlyn
+        - slug: blitzcrank
+          name: Blitzcrank
+    - seriesId: ed8451e9-6889-4f14-8469-26190665bbe1
+      outcome: loss
+      score:
+        - 9
+        - 13
+      theirFaces:
+        - slug: ekko
+          name: Ekko
+        - slug: jinx
+          name: Jinx
+    - seriesId: e248ef72-f362-4f66-8621-2769e35a3178
+      outcome: win
+      score:
+        - 2
+        - 0
+      theirFaces:
+        - slug: caitlyn
+          name: Caitlyn
+        - slug: lux
+          name: Lux
+    - seriesId: d64f49f6-801b-4673-a6c9-6315b986b676
+      outcome: win
+      score:
+        - 3
+        - 1
+      theirFaces:
+        - slug: sett
+          name: Sett
+        - slug: ekko
+          name: Ekko
+    - seriesId: 04aa6bc5-12e1-4260-921d-0937ada68023
+      outcome: win
+      score:
+        - 6
+        - 5
+      theirFaces:
+        - slug: akali
+          name: Akali
+        - slug: ekko
+          name: Ekko
+    - seriesId: 38be9dd0-2b46-473e-b4e8-73b444d7ffea
+      outcome: even
+      score:
+        - 8
+        - 8
+      theirFaces:
+        - slug: akali
+          name: Akali
+        - slug: ekko
+          name: Ekko
+  more: 0
+  line: 4-1 sets · 4h 08m matches · 41m lab
+week:
+  days:
+    - outcomes: []
+      more: 0
+      record: ~
+      lab: ~
+    - outcomes:
+        - none
+        - none
+        - none
+        - none
+      more: 0
+      record: 0-0
+      lab: 36m
+    - outcomes:
+        - none
+        - none
+        - none
+        - none
+        - none
+        - none
+        - none
+      more: 0
+      record: 0-0
+      lab: 40m
+    - outcomes:
+        - none
+        - none
+        - none
+        - none
+      more: 0
+      record: 0-0
+      lab: 36m
+    - outcomes:
+        - none
+        - none
+        - none
+        - none
+        - none
+      more: 0
+      record: 0-0
+      lab: 12m
+    - outcomes:
+        - none
+        - none
+        - none
+        - none
+        - none
+        - none
+        - none
+      more: 0
+      record: 0-0
+      lab: 47m
+    - outcomes:
+        - win
+        - loss
+        - win
+        - win
+        - win
+        - even
+      more: 0
+      record: 4-1
+      lab: 41m
+  line: 4-1 sets · 4h 08m matches · 3h 34m lab
+teams:
+  - team: lux+thresh
+    faces:
+      - slug: lux
+        name: Lux
+      - slug: thresh
+        name: Thresh
+    fuse: 2X Assist
+    main: true
+    sets: 4-1
+    setsPct: 80%
+    games: "60"
+    gamesRecord: 33-27
+    gamesPct: 55%
+    setsWin: 80
+    gamesWin: 55
+    played: 4h 08m
+    lab: 2h 31m
+teamsTotal: 1
+recent:
+  - seriesId: 38be9dd0-2b46-473e-b4e8-73b444d7ffea
+    startedAtMs: 1794157376851
+    score:
+      - 8
+      - 8
+    outcome: even
+    live: false
+    games: 16
+    unscored: 0
+    lobby: Private
+    theirFaces:
+      - slug: akali
+        name: Akali
+      - slug: ekko
+        name: Ekko
+    theirNames:
+      - Unknown
+    theirIds:
+      - 00000000-0000-5000-8000-000000000105
+    myFaces:
+      - slug: lux
+        name: Lux
+      - slug: thresh
+        name: Thresh
+    duoPartner: ~
+    swap: false
+    line: wwwlwlllwllwlwwl
+  - seriesId: 04aa6bc5-12e1-4260-921d-0937ada68023
+    startedAtMs: 1794154311174
+    score:
+      - 6
+      - 5
+    outcome: win
+    live: false
+    games: 11
+    unscored: 0
+    lobby: Private
+    theirFaces:
+      - slug: akali
+        name: Akali
+      - slug: ekko
+        name: Ekko
+    theirNames:
+      - Unknown
+    theirIds:
+      - 00000000-0000-5000-8000-000000000105
+    myFaces:
+      - slug: lux
+        name: Lux
+      - slug: thresh
+        name: Thresh
+    duoPartner: ~
+    swap: false
+    line: lwwwwwlwlll
+  - seriesId: d64f49f6-801b-4673-a6c9-6315b986b676
+    startedAtMs: 1794151892653
+    score:
+      - 3
+      - 1
+    outcome: win
+    live: false
+    games: 4
+    unscored: 0
+    lobby: Casual
+    theirFaces:
+      - slug: sett
+        name: Sett
+      - slug: ekko
+        name: Ekko
+    theirNames:
+      - Unknown
+    theirIds:
+      - 00000000-0000-5000-8000-000000000104
+    myFaces:
+      - slug: lux
+        name: Lux
+      - slug: thresh
+        name: Thresh
+    duoPartner: ~
+    swap: false
+    line: wlww
+  - seriesId: e248ef72-f362-4f66-8621-2769e35a3178
+    startedAtMs: 1794151435888
+    score:
+      - 2
+      - 0
+    outcome: win
+    live: false
+    games: 2
+    unscored: 0
+    lobby: Casual
+    theirFaces:
+      - slug: caitlyn
+        name: Caitlyn
+      - slug: lux
+        name: Lux
+    theirNames:
+      - Unknown
+    theirIds:
+      - 00000000-0000-5000-8000-000000000103
+    myFaces:
+      - slug: lux
+        name: Lux
+      - slug: thresh
+        name: Thresh
+    duoPartner: ~
+    swap: false
+    line: ww
+  - seriesId: ed8451e9-6889-4f14-8469-26190665bbe1
+    startedAtMs: 1794112115622
+    score:
+      - 9
+      - 13
+    outcome: loss
+    live: false
+    games: 22
+    unscored: 0
+    lobby: Private
+    theirFaces:
+      - slug: ekko
+        name: Ekko
+      - slug: jinx
+        name: Jinx
+    theirNames:
+      - Unknown
+    theirIds:
+      - 00000000-0000-5000-8000-000000000102
+    myFaces:
+      - slug: lux
+        name: Lux
+      - slug: thresh
+        name: Thresh
+    duoPartner: ~
+    swap: true
+    line: wwwwwlllllllwllllwwlwl
+  - seriesId: a77ea608-c773-4bc5-bf1e-d70f5e8262ed
+    startedAtMs: 1794100836138
+    score:
+      - 5
+      - 0
+    outcome: win
+    live: false
+    games: 5
+    unscored: 0
+    lobby: Casual
+    theirFaces:
+      - slug: caitlyn
+        name: Caitlyn
+      - slug: blitzcrank
+        name: Blitzcrank
+    theirNames:
+      - Unknown
+    theirIds:
+      - 00000000-0000-5000-8000-000000000101
+    myFaces:
+      - slug: lux
+        name: Lux
+      - slug: thresh
+        name: Thresh
+    duoPartner: ~
+    swap: false
+    line: wwwww
+setsTotal: 33
