@@ -73,7 +73,7 @@ fn pause_change(rest: &str) -> Option<bool> {
 // ---- timestamp -------------------------------------------------------------------------
 
 /// Splits `[YYYY.MM.DD-HH.MM.SS:mmm][frame]rest` into the time and `rest`.
-fn split_timestamp(line: &str) -> Option<(LogTime, &str)> {
+pub(super) fn split_timestamp(line: &str) -> Option<(LogTime, &str)> {
     let inner = line.strip_prefix('[')?;
     let (stamp, after) = inner.split_once(']')?;
     let at = parse_stamp(stamp)?;
@@ -296,6 +296,11 @@ mod tests {
 
     fn kind(line: &str) -> LogEventKind { parse_line(line).expect(line).kind }
     const T: &str = "[2026.11.08-06.02.58:231][398]";
+
+    #[test]
+    fn the_region_line_is_not_a_tracker_event() {
+        assert_eq!(parse_line(&format!(r#"{T}LogLionOnlinePlatformSubsystem: Warning: Looking For Affinity "am" in client config"#)), None);
+    }
 
     #[test]
     fn timestamp_is_utc_milliseconds() {

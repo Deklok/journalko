@@ -1,5 +1,6 @@
 //! On-disk stores for the journal: the data folder, raw files and the run log.
 
+mod accounts;
 pub mod journal;
 pub mod paths;
 pub mod pipeline;

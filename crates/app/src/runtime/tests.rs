@@ -4,6 +4,8 @@ use std::sync::{Arc, OnceLock};
 
 use journal_core::ids::{GameId, LogTime};
 use journal_core::machine::fetch::{FetchState, GiveUp};
+use journal_core::machine::run::RunRegion;
+use journal_core::region::RegionKey;
 use journal_core::machine::tracker::{Story, StoryKind};
 use journal_store::journal::Journal;
 use journal_store::pipeline::Pipeline;
@@ -152,7 +154,7 @@ fn no_riot_client_uses_no_attempt_and_resumes_when_it_returns() {
 
     rig.riot.set_client(true);
     let turn = rig.rt().handle(Wake::Lockfile).unwrap();
-    assert_eq!(turn.start_fetch.as_ref(), Some(&jobs[0].game));
+    assert_eq!(turn.start_fetch.as_ref().map(|o| &o.game), Some(&jobs[0].game));
     rig.set_turn(turn);
     rig.drive_for(0);
     assert_eq!(rig.riot.total_calls(), 1);
@@ -174,8 +176,8 @@ fn a_client_that_is_present_but_not_answering_is_retried_once_a_minute() {
     let mut turn = rig.rt().handle(Wake::Timer).unwrap();
     loop {
         events.extend(std::mem::take(&mut turn.events));
-        if let Some(game) = turn.start_fetch.take() {
-            let result = rig.riot.fetch_summary(&game);
+        if let Some(FetchOrder { game, region }) = turn.start_fetch.take() {
+            let result = rig.riot.fetch_summary(&game, region.as_ref());
             turn = rig.rt().handle(Wake::FetchDone { game, result }).unwrap();
             // The attempt was given back and is not retried in this same turn.
             assert_ne!(turn.status, Status::Fetching);
@@ -202,8 +204,8 @@ fn a_client_that_is_present_but_not_answering_is_retried_once_a_minute() {
     turn = rig.rt().handle(Wake::Timer).unwrap();
     loop {
         events.extend(std::mem::take(&mut turn.events));
-        if let Some(game) = turn.start_fetch.take() {
-            let result = rig.riot.fetch_summary(&game);
+        if let Some(FetchOrder { game, region }) = turn.start_fetch.take() {
+            let result = rig.riot.fetch_summary(&game, region.as_ref());
             turn = rig.rt().handle(Wake::FetchDone { game, result }).unwrap();
         } else {
             break;
@@ -311,7 +313,7 @@ fn an_attempt_in_flight_during_a_crash_is_counted() {
     rig.drive_until(LogTime(job.ended_at.0 + 14_999));
     rig.clock.set(LogTime(job.ended_at.0 + 15_000));
     let turn = rig.rt().handle(Wake::Timer).unwrap();
-    assert_eq!(turn.start_fetch.as_ref(), Some(&job.game));
+    assert_eq!(turn.start_fetch.as_ref().map(|o| &o.game), Some(&job.game));
     assert_eq!(rig.jobs()[0].state, FetchState::InFlight { requests: 1 });
 
     rig.kill();
@@ -329,7 +331,7 @@ fn only_one_fetch_runs_at_a_time() {
     rig.game.append(&lines);
     rig.clock.set(last_time(&lines));
     let first = rig.rt().handle(Wake::Log).unwrap();
-    let game = first.start_fetch.clone().expect("the first game is due");
+    let game = first.start_fetch.clone().expect("the first game is due").game;
     assert_eq!(first.status, Status::Fetching);
 
     for wake in [Wake::Timer, Wake::Log, Wake::Lockfile] {
@@ -337,9 +339,9 @@ fn only_one_fetch_runs_at_a_time() {
         assert_eq!(turn.start_fetch, None, "a second fetch started while one is in flight");
         assert_eq!(turn.status, Status::Fetching);
     }
-    let result = rig.riot.fetch_summary(&game);
+    let result = rig.riot.fetch_summary(&game, None);
     let next = rig.rt().handle(Wake::FetchDone { game: game.clone(), result }).unwrap();
-    let second = next.start_fetch.expect("the next game starts after the first finished");
+    let second = next.start_fetch.expect("the next game starts after the first finished").game;
     assert_ne!(second, game);
 }
 
@@ -671,7 +673,7 @@ fn rig_with_attempt_in_flight(lines: &[String]) -> (Rig, GameId, usize) {
     rig.drive_until(LogTime(job.ended_at.0 + 14_999));
     rig.clock.set(LogTime(job.ended_at.0 + 15_000));
     let turn = rig.rt().handle(Wake::Timer).unwrap();
-    assert_eq!(turn.start_fetch.as_ref(), Some(&job.game));
+    assert_eq!(turn.start_fetch.as_ref().map(|o| &o.game), Some(&job.game));
     (rig, job.game, upto)
 }
 
@@ -807,10 +809,8 @@ fn a_fetch_result_without_an_attempt_in_flight_is_ignored() {
     let stray = GameId("00000000-0000-4000-8000-0000000000ff".into());
     for game in [stray, job.game.clone()] {
         let result = FetchResult {
-            outcome: journal_core::machine::fetch::Outcome::Saved,
             body: Some(b"not a summary".to_vec()),
-            self_puuid: None,
-            download_host: None,
+            ..FetchResult::of(journal_core::machine::fetch::Outcome::Saved)
         };
         rig.rt().handle(Wake::FetchDone { game, result }).unwrap();
     }
@@ -854,8 +854,8 @@ fn status_follows_what_is_happening() {
     rig.clock.set(LogTime(job.ended_at.0 + 15_000));
     let turn = rig.rt().handle(Wake::Timer).unwrap();
     assert_eq!(turn.status, Status::Fetching);
-    let game = turn.start_fetch.clone().unwrap();
-    let result = rig.riot.fetch_summary(&game);
+    let game = turn.start_fetch.clone().unwrap().game;
+    let result = rig.riot.fetch_summary(&game, None);
     let turn = rig.rt().handle(Wake::FetchDone { game, result }).unwrap();
     assert_eq!(turn.status, Status::GameRunning);
 
@@ -888,10 +888,9 @@ fn restamp_moves_every_line_by_the_same_amount() {
 #[test]
 fn a_wake_never_prints_a_result() {
     let result = FetchResult {
-        outcome: journal_core::machine::fetch::Outcome::Saved,
         body: Some(b"secret body".to_vec()),
         self_puuid: Some("secret player".into()),
-        download_host: None,
+        ..FetchResult::of(journal_core::machine::fetch::Outcome::Saved)
     };
     let text = format!("{:?}", Wake::FetchDone { game: GameId("g1".into()), result });
     assert_eq!(text, "FetchDone(g1, Saved)");
@@ -1106,3 +1105,240 @@ fn a_dropped_set_makes_no_request() {
     assert!(report.contains("sets: 0  games: 0"), "{report}");
     assert!(report.contains("anomalies: 0 tracking"), "{report}");
 }
+
+// ---- regions ---------------------------------------------------------------------------------
+
+fn region_key(s: &str) -> RegionKey {
+    RegionKey::parse(s).unwrap()
+}
+
+/// Fixture A up to and including the first line that wants a fetch: one online game.
+fn one_game() -> Vec<String> {
+    let lines = fixture_lines(A);
+    let upto = first_line_with(&lines, is_fetch_wanted);
+    lines[..=upto].to_vec()
+}
+
+/// `one_game()` with a region line in front, as a run the app saw from its first line.
+fn with_region(key: &str) -> Vec<String> {
+    let game = one_game();
+    let mut lines = vec![region_line(key, &game[0])];
+    lines.extend(game);
+    lines
+}
+
+fn regions_asked(rig: &Rig) -> Vec<Option<String>> {
+    let jobs = rig.jobs();
+    assert_eq!(jobs.len(), 1, "one game, one job");
+    rig.riot.regions_for(&jobs[0].game)
+}
+
+#[test]
+fn a_europe_run_fetches_with_region_eu() {
+    let mut rig = Rig::new(served());
+    rig.play_all(&with_region("eu"));
+    let jobs = rig.jobs();
+    assert_eq!(jobs[0].region, Some(region_key("eu")));
+    assert_eq!(jobs[0].state, FetchState::Done);
+    assert_eq!(regions_asked(&rig), vec![Some("eu".to_string())]);
+}
+
+#[test]
+fn a_run_without_a_region_line_fetches_with_none() {
+    let mut rig = Rig::new(served());
+    rig.play_all(&one_game());
+    assert_eq!(rig.jobs()[0].region, None);
+    assert_eq!(regions_asked(&rig), vec![None]);
+}
+
+#[test]
+fn a_run_joined_late_fetches_the_way_0_9_0_does() {
+    let game = one_game();
+    let mut rig = Rig::unstarted(served());
+    // The game is already running when the app starts: its first look at the log starts at the
+    // end, so it never reads the region line.
+    rig.game.append(&[region_line("eu", &game[0])]);
+    rig.restart();
+    rig.play_all(&game);
+    assert_eq!(rig.jobs()[0].region, None);
+    assert_eq!(regions_asked(&rig), vec![None]);
+}
+
+#[test]
+fn a_pending_fetch_keeps_its_region_when_the_game_is_reopened_elsewhere() {
+    let mut rig = Rig::new(served());
+    rig.riot.set_client(false);
+    let first = with_region("eu");
+    rig.play(&first, first.len());
+    let game = rig.jobs().remove(0).game;
+    assert_eq!(rig.riot.calls_for(&game), 0, "no client, no attempt yet");
+
+    // The game is closed and opened again on an Americas account before the result was fetched.
+    rig.game.relaunch();
+    let elsewhere = restamp(&[region_line("am", &first[0])], LogTime(last_time(&first).0 + 60_000));
+    rig.play(&elsewhere, 1);
+    rig.riot.set_client(true);
+    rig.drive_for(3_600_000);
+
+    assert_eq!(rig.jobs()[0].state, FetchState::Done);
+    assert_eq!(rig.riot.regions_for(&game), vec![Some("eu".to_string())]);
+}
+
+#[test]
+fn a_restart_in_the_middle_of_a_run_keeps_the_region() {
+    let lines = with_region("eu");
+    let (head, last) = lines.split_at(lines.len() - 1);
+    let mut rig = Rig::new(served());
+    rig.play(head, head.len());
+    assert!(rig.jobs().is_empty(), "the game has not ended yet");
+    rig.restart();
+    rig.play_all(last);
+    assert_eq!(rig.jobs()[0].region, Some(region_key("eu")));
+    assert_eq!(regions_asked(&rig), vec![Some("eu".to_string())]);
+}
+
+#[test]
+fn two_region_lines_that_disagree_mean_none() {
+    let game = one_game();
+    let mut lines = vec![region_line("am", &game[0]), region_line("eu", &game[0])];
+    lines.extend(game);
+    let mut rig = Rig::new(served());
+    rig.play_all(&lines);
+    assert_eq!(rig.jobs()[0].region, None);
+    assert_eq!(regions_asked(&rig), vec![None]);
+}
+
+/// Writes `lines` in one go and drives the runtime by hand, collecting every event.
+fn events_of(rig: &mut Rig, lines: &[String]) -> Vec<Event> {
+    rig.clock.advance_to(last_time(lines));
+    rig.game.append(lines);
+    let end = last_time(lines).0 + 1_000_000;
+    let mut events = Vec::new();
+    let mut turn = rig.rt().handle(Wake::Log).unwrap();
+    loop {
+        events.extend(std::mem::take(&mut turn.events));
+        if let Some(FetchOrder { game, region }) = turn.start_fetch.take() {
+            let result = rig.riot.fetch_summary(&game, region.as_ref());
+            turn = rig.rt().handle(Wake::FetchDone { game, result }).unwrap();
+        } else if turn.next_wake.0 <= end {
+            rig.clock.advance_to(turn.next_wake);
+            turn = rig.rt().handle(Wake::Timer).unwrap();
+        } else {
+            return events;
+        }
+    }
+}
+
+fn run_regions(events: &[Event]) -> Vec<RunRegion> {
+    events.iter().filter_map(|e| if let Event::RunRegion(r) = e { Some(r.clone()) } else { None }).collect()
+}
+
+#[test]
+fn the_run_and_the_fetch_report_their_region() {
+    let mut rig = Rig::new(served());
+    let events = events_of(&mut rig, &with_region("eu"));
+    assert_eq!(run_regions(&events), vec![RunRegion::Known(region_key("eu"))]);
+    let fetched: Vec<&Event> = events.iter().filter(|e| matches!(e, Event::FetchFinished { .. })).collect();
+    assert_eq!(fetched.len(), 1);
+    assert!(
+        matches!(fetched[0], Event::FetchFinished { region: Some(r), outcome: Outcome::Saved, .. } if *r == region_key("eu")),
+        "{:?}",
+        fetched[0]
+    );
+}
+
+#[test]
+fn a_run_with_no_region_says_so_once_when_it_ends() {
+    let mut rig = Rig::new(served());
+    let lines = one_game();
+    let mut events = events_of(&mut rig, &lines);
+    assert_eq!(run_regions(&events), vec![], "nothing is said while the run may still show its region");
+    rig.game.relaunch();
+    events.extend(rig.rt().handle(Wake::Log).unwrap().events);
+    assert_eq!(run_regions(&events), vec![RunRegion::Unknown]);
+    assert!(events.iter().any(|e| matches!(e, Event::FetchFinished { region: None, .. })));
+}
+
+#[test]
+fn a_run_with_two_regions_reports_the_conflict() {
+    let game = one_game();
+    let mut lines = vec![region_line("am", &game[0]), region_line("eu", &game[0])];
+    lines.extend(game);
+    let mut rig = Rig::new(served());
+    let events = events_of(&mut rig, &lines);
+    assert_eq!(run_regions(&events).last(), Some(&RunRegion::Conflicted));
+}
+
+// ---- accounts --------------------------------------------------------------------------------
+
+const OTHER_PLAYER: &str = "00000000-0000-5000-8000-0000000000aa";
+
+/// The icon generator's line that carries a player id, with the `[stamp][frame]` of `like`.
+fn player_line(id: &str, like: &str) -> String {
+    let prefix = region_line("x", like);
+    let prefix = &prefix[..prefix.find("LogLionOnlinePlatformSubsystem").unwrap()];
+    format!("{prefix}LionRGIFriendsPlayerIconGenerator: RGIFriends Icon Generator taking photo [{id}X=150.000 Y=150.000]")
+}
+
+/// The account of every run the journal knows, oldest first.
+fn run_accounts(rig: &Rig) -> Vec<String> {
+    let journal = Journal::open(&rig.places.data.journal_db()).unwrap().expect("journal.db is usable");
+    journal_store::runlog::run_files(&rig.places.data.logs())
+        .unwrap()
+        .iter()
+        .map(|path| journal_store::runlog::RunReader::open(path).unwrap().name().to_string())
+        .map(|run| journal.run_account(&run).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_player_line_names_the_runs_account_and_never_adds_an_identity() {
+    let game = one_game();
+    let mut rig = Rig::new(served());
+    rig.riot.set_client(false);
+    // The run's first player line, then a friend's: only the first counts, and only it is stored.
+    let lines = vec![player_line(OTHER_PLAYER, &game[0]), player_line(FIXTURE_SELF, &game[0])];
+    rig.play(&lines, lines.len());
+    assert_eq!(run_accounts(&rig), [OTHER_PLAYER]);
+    assert_eq!(StateDb::open(&rig.places.data.state_db()).unwrap().identities().unwrap(), Vec::<String>::new());
+    let stored = std::fs::read_dir(rig.places.data.logs())
+        .unwrap()
+        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+        .collect::<String>();
+    assert!(stored.contains(OTHER_PLAYER) && !stored.contains(FIXTURE_SELF), "only the first player line is on disk");
+}
+
+#[test]
+fn a_fetched_summary_outranks_the_player_line() {
+    let game = one_game();
+    let mut lines = vec![player_line(OTHER_PLAYER, &game[0])];
+    lines.extend(game);
+    let mut rig = Rig::new(served());
+    rig.play_all(&lines);
+    assert_eq!(rig.jobs()[0].state, FetchState::Done);
+    // The summary was read as the fixture player: the run, its set and its game are that account's.
+    // The summary was read as the fixture player: the run is that account's, and the line's
+    // other answer is counted as one disagreement.
+    assert_eq!(run_accounts(&rig), [FIXTURE_SELF]);
+    assert!(rig.report().contains("0 store, 1 account"), "{}", rig.report());
+}
+
+/// "Rebuild journal" while a run is open that has stored nothing yet: the rebuild finds no line of
+/// it, and the run must still be known to the new journal, or everything played in it afterwards
+/// would belong to no account.
+#[test]
+fn a_rebuild_under_a_run_with_no_lines_keeps_the_run() {
+    let game = one_game();
+    let mut rig = Rig::new(served());
+    rig.riot.set_client(false);
+    // The game starts: its log exists and holds nothing the journal keeps.
+    rig.game.relaunch();
+    rig.rt().handle(Wake::Log).unwrap();
+    assert_eq!(run_accounts(&rig), [""]);
+    rig.rt().handle(Wake::Rebuild).unwrap();
+    // Then the run shows who is playing.
+    let line = vec![player_line(OTHER_PLAYER, &game[0])];
+    rig.play(&line, 1);
+    assert_eq!(run_accounts(&rig), [OTHER_PLAYER]);
+}
+

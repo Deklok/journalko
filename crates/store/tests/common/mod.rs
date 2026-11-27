@@ -11,6 +11,8 @@ use journal_store::runlog::{RunHeader, RunLog, RunSink};
 use tempfile::TempDir;
 
 pub const FIXTURE_SELF: &str = "00000000-0000-5000-8000-000000000001";
+/// A second made-up own player id, for journals that hold two accounts.
+pub const FIXTURE_SECOND: &str = "00000000-0000-5000-8000-0000000000aa";
 
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
@@ -34,6 +36,31 @@ fn read_gz(path: &Path) -> String {
     text
 }
 
+thread_local! {
+    /// For the test on this thread: the player id whose line opens fixture run `i`, if any. Empty
+    /// (the default) leaves every run as recorded: the fixture logs hold no player line.
+    pub static PLAYER_LINES: std::cell::RefCell<Vec<Option<&'static str>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The kept lines of fixture log `index`, with the player line the test on this thread asked for in
+/// front (carrying the `[stamp][frame]` of the log's first line).
+pub fn run_lines(index: usize, path: &Path) -> Vec<String> {
+    let text = read_gz(path);
+    let mut lines: Vec<String> = text.split('\n').filter(|l| !l.is_empty()).map(str::to_string).collect();
+    let player = PLAYER_LINES.with(|p| p.borrow().get(index).copied().flatten());
+    if let Some(id) = player {
+        let first = &lines[0];
+        let stamp_end = first.find(']').unwrap() + 1;
+        let frame_end = stamp_end + first[stamp_end..].find(']').unwrap() + 1;
+        let line = format!(
+            "{}LionRGIFriendsPlayerIconGenerator: RGIFriends Icon Generator taking photo [{id}X=150.000 Y=150.000]",
+            &first[..frame_end]
+        );
+        lines.insert(0, line);
+    }
+    lines
+}
+
 /// A temp data folder holding every fixture log as a closed run file and every fixture summary
 /// as a raw summary. Line `i` of a file ends at offset `(i + 1) * 100`.
 pub fn fixture_data_dir() -> (TempDir, DataDir) {
@@ -41,10 +68,9 @@ pub fn fixture_data_dir() -> (TempDir, DataDir) {
     let data = DataDir::at(tmp.path());
     data.create().unwrap();
     for (index, path) in log_files().iter().enumerate() {
-        let text = read_gz(path);
-        let lines: Vec<&str> = text.split('\n').filter(|l| !l.is_empty()).collect();
-        let first = line_time(lines[0]).unwrap();
-        let last = line_time(lines[lines.len() - 1]).unwrap();
+        let lines = run_lines(index, path);
+        let first = line_time(&lines[0]).unwrap();
+        let last = line_time(&lines[lines.len() - 1]).unwrap();
         let mut log = RunLog::open(&data.logs()).unwrap();
         log.start(RunHeader { file_id: index as u64 + 1, start: 0, opened_at: first }).unwrap();
         for (i, line) in lines.iter().enumerate() {
@@ -59,5 +85,26 @@ pub fn fixture_data_dir() -> (TempDir, DataDir) {
         let id = path.file_stem().unwrap().to_string_lossy().into_owned();
         std::fs::copy(&path, data.summaries_dir().join(format!("{id}.summary"))).unwrap();
     }
+    (tmp, data)
+}
+
+/// `fixture_data_dir()` as two accounts would have left it: the games of the last fixture log were
+/// played by `FIXTURE_SECOND`, everything else by `FIXTURE_SELF`.
+pub fn two_account_data_dir() -> (TempDir, DataDir) {
+    let (tmp, data) = fixture_data_dir();
+    let last = log_files().pop().expect("there are fixture logs");
+    let text = read_gz(&last);
+    let mut rewritten = 0;
+    for entry in std::fs::read_dir(data.summaries_dir()).unwrap() {
+        let path = entry.unwrap().path();
+        let game = path.file_stem().unwrap().to_string_lossy().into_owned();
+        if text.contains(&game) {
+            let summary = std::fs::read_to_string(&path).unwrap();
+            assert!(summary.contains(FIXTURE_SELF), "the fixture summary names the fixture player");
+            std::fs::write(&path, summary.replace(FIXTURE_SELF, FIXTURE_SECOND)).unwrap();
+            rewritten += 1;
+        }
+    }
+    assert!(rewritten > 0, "the last fixture log has summaries");
     (tmp, data)
 }

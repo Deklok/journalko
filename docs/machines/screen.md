@@ -34,3 +34,35 @@ Escape or Backspace send `back`.
 | any | rival `r` | tab `rivals`, rival `r`, no set, no preset |
 | rival `r` | tab `t`, `t` in `TABS` | tab `t`, rival `r` kept, no set, no preset |
 | any | history with filter `{ opponentId: r }` | tab `history`, preset with that filter, rival unchanged |
+| any | account | same tab, no set, no preset, no rival |
+
+## The account on screen
+
+A journal can hold more than one account (an account is one of the player's own player ids). The window shows one
+at a time. Code: `ui/src/lib/account.ts`, one test per row in `ui/src/lib/account.test.ts`.
+
+The rules behind the table:
+
+- The window opens on the account that played last. It learns which one that is from its first answer about the
+  top bar, and stays on it.
+- It never moves by itself. If the other account plays while the window is open, its row in the picker moves to
+  the top and nothing else happens.
+- It moves when the player picks another account in the top bar, and when the account it was on is no longer in
+  the journal (then it goes to the one that played last).
+- Every move to another account counts as a switch. On a switch the screens are built again, so no filter, search or place in a list
+  carries over, and the screen machine above gets an `account` event: the tab stays, the picked set, preset and
+  rival go.
+- Nothing is stored. A window that is closed and opened again starts over on the account that played last.
+
+With one account in the journal the top bar shows no picker, and none of this is visible.
+
+| State | Event | Result |
+|---|---|---|
+| no account yet | answer for `a` | on `a` |
+| on `a` | answer for `a` | unchanged |
+| on `a` | answer for `b`, `a` still in the journal | unchanged |
+| on `a` | answer for `b`, `a` gone from the journal | on `b`, one more switch |
+| on `a` | pick `b` | on `b`, one more switch |
+| on `a` | pick `a` | unchanged |
+| on the account with no id | answer for `a` | on `a`, no switch: the journal learned whose its rows are, and they are the same rows |
+| on `a` | an answer that lists no accounts (the journal is being rebuilt) | unchanged |

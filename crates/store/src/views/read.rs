@@ -10,7 +10,7 @@ use journal_core::ids::LogTime;
 use journal_core::machine::series::Picks;
 use journal_core::roster::Roster;
 use journal_core::summary::GameRecord;
-use rusqlite::{named_params, params, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{named_params, Connection, OpenFlags, OptionalExtension};
 
 use super::{
     history_row, set_detail, Banner, Face, GameFacts, HistoryFilter, HistoryPage, Names, ResultFilter, SetDetail, SetFacts,
@@ -36,11 +36,6 @@ const FILTER: &str = "\
     AND (:lobby IS NULL OR lobby = :lobby) \
     AND (:champ IS NULL OR EXISTS(SELECT 1 FROM set_tags t WHERE t.series_id = sets.series_id \
         AND t.kind = (CASE WHEN :mine THEN 'mine' ELSE 'champ' END) AND t.value = :champ))";
-
-/// The record of the newest recorded game: where the player's name is read from. It runs on every
-/// change the window hears of, so it must walk an index from the newest game, never sort them all.
-const NEWEST_RECORD: &str = "SELECT record FROM games WHERE summary = 'recorded' AND record IS NOT NULL \
-    ORDER BY started_at DESC, game_id DESC LIMIT 1";
 
 /// A filter's values, ready to bind. `opp` is a JSON list of the player ids whose name matches.
 struct Bound {
@@ -91,7 +86,10 @@ impl Reader {
             return Ok(None);
         }
         conn.pragma_update(None, "cache_size", -crate::PAGE_CACHE_KIB)?;
-        Ok(Some(Reader { conn, roster: Roster::bundled(), bad_rows: Cell::new(0) }))
+        let reader = Reader { conn, roster: Roster::bundled(), bad_rows: Cell::new(0) };
+        // From here on the reader shows one account: the one that played last, until told otherwise.
+        reader.scope()?;
+        Ok(Some(reader))
     }
 
     /// How many stored values were unreadable so far (a game record, picks or summary state that
@@ -174,35 +172,18 @@ impl Reader {
         Ok(Bound { opp, result, lobby: given(&filter.lobby), champ: given(&filter.character), mine: filter.mine })
     }
 
-    /// The player's name, since when the app tracks, how many sets, and the roster.
+    /// For the account the reader is on: its name, since when the app tracks it (its first set),
+    /// how many sets it has; and the roster.
     pub fn shell_facts(&self) -> Result<ShellFacts> {
         let (sets, since_ms): (i64, Option<i64>) =
             self.conn.query_row("SELECT count(*), min(started_at) FROM sets", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        let newest: Option<String> = self.conn.query_row(NEWEST_RECORD, [], |r| r.get(0)).optional()?;
-        let me = match newest.map(|json| serde_json::from_str::<GameRecord>(&json)) {
-            Some(Ok(record)) => record.me.players.into_iter().find(|p| p.is_self).map(|p| p.puuid),
-            Some(Err(_)) => {
-                self.bad_rows.set(self.bad_rows.get().saturating_add(1));
-                None
-            }
-            None => None,
-        };
-        let player = match me {
-            Some(puuid) => self
-                .conn
-                .query_row(
-                    "SELECT name FROM names WHERE puuid = ?1 OR puuid = ?2 ORDER BY puuid = ?1 DESC LIMIT 1",
-                    params![puuid, puuid.to_lowercase()],
-                    |r| r.get(0),
-                )
-                .optional()?,
-            None => None,
-        };
+        let player = self.account_name(&self.account()?)?;
         let roster = self.roster.champions().into_iter().map(|(slug, name)| Face { slug, name }).collect();
         Ok(ShellFacts { player, since_ms, sets: u32::try_from(sets).unwrap_or(u32::MAX), roster })
     }
 
-    pub fn set_detail(&self, series_id: &str) -> Result<Option<SetDetail>> {
+    /// A set of the account the reader is on.
+    fn set_detail_here(&self, series_id: &str) -> Result<Option<SetDetail>> {
         let found: Option<(String, i64, bool)> = self
             .conn
             .query_row(
@@ -215,6 +196,17 @@ impl Reader {
         let sets = self.facts(&[found])?;
         let names = self.names_of(&sets)?;
         Ok(sets.first().map(|s| set_detail(s, &names, &self.roster)))
+    }
+
+    /// One set, whatever account the reader is on: a set is opened under its own account, and the
+    /// detail says which that is. The reader stays on the account it was on.
+    pub fn set_detail(&self, series_id: &str) -> Result<Option<SetDetail>> {
+        let Some(account) = self.account_of_set(series_id)? else { return Ok(None) };
+        let on = self.account()?;
+        self.use_account(&account)?;
+        let detail = self.set_detail_here(series_id);
+        self.use_account(&on)?;
+        Ok(detail?.map(|d| SetDetail { account, ..d }))
     }
 
     /// The games of all `found` sets in one query.
@@ -339,17 +331,5 @@ mod tests {
         let reader = Reader::open(&path).unwrap().unwrap();
         let cache: i64 = reader.conn.pragma_query_value(None, "cache_size", |r| r.get(0)).unwrap();
         assert_eq!(cache, -crate::PAGE_CACHE_KIB);
-    }
-
-    #[test]
-    fn the_owners_newest_game_is_found_through_an_index() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("journal.db");
-        drop(Journal::create(&path).unwrap());
-        let reader = Reader::open(&path).unwrap().unwrap();
-        let mut stmt = reader.conn.prepare(&format!("EXPLAIN QUERY PLAN {NEWEST_RECORD}")).unwrap();
-        let plan: Vec<String> = stmt.query_map([], |r| r.get::<_, String>(3)).unwrap().map(|r| r.unwrap()).collect();
-        assert!(plan.iter().any(|d| d.contains("games_by_summary_start")), "{plan:?}");
-        assert!(!plan.iter().any(|d| d.contains("TEMP B-TREE")), "no sort of every game: {plan:?}");
     }
 }

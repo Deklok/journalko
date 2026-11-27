@@ -172,4 +172,20 @@ describe('the preview mock', () => {
     expect(shell.player).toBe('Owner');
     expect(typeof shell.status).toBe('string');
   });
+
+  it('gives two accounts, so the picker shows in the preview', async () => {
+    const shell = await shellView();
+    expect(shell.accounts.length).toBe(2);
+    for (const row of shell.accounts) {
+      expect(Object.keys(row).sort()).toEqual(['id', 'label', 'lastPlayedMs', 'name', 'tag']);
+    }
+    // Last played first, and with no account asked for the shell is on that one.
+    expect(shell.accounts[0].lastPlayedMs).toBeGreaterThan(shell.accounts[1].lastPlayedMs);
+    expect(shell.account).toBe(shell.accounts[0].id);
+    // One of them has no name: its label is its region.
+    expect(shell.accounts[1].name).toBeNull();
+    expect(shell.accounts[1].label).toBe('EU account');
+    expect((await shellView(shell.accounts[1].id)).account).toBe(shell.accounts[1].id);
+    expect((await shellView('nobody')).account).toBe(shell.accounts[0].id);
+  });
 });

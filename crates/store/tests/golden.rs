@@ -109,7 +109,7 @@ fn jobs_decide_between_pending_and_log_only() {
     };
     assert_eq!(pending.len(), 2);
     for game in &pending {
-        state.add_job(&GameId(game.clone()), LogTime(0), &FetchState::GaveUp(GiveUp::OutOfAttempts)).unwrap();
+        state.add_job(&GameId(game.clone()), LogTime(0), &FetchState::GaveUp(GiveUp::OutOfAttempts), None).unwrap();
     }
     drop(rebuild(&data, &state).unwrap());
     let conn = Connection::open(data.journal_db()).unwrap();
@@ -680,6 +680,7 @@ fn kept_totals_of_the_fixtures() {
     let conn = Connection::open(data.journal_db()).unwrap();
     let kept = read_kept(&conn).unwrap();
     assert_eq!(kept, recompute_from_rows(&conn).unwrap());
+    let kept = journal_store::totals::single(&kept);
 
     // Every recorded game is in exactly one team, or it is a duo game.
     let team_games: i64 = kept.teams.iter().map(|t| t.games_won + t.games_lost).sum();
@@ -831,9 +832,11 @@ fn a_replayed_run_adds_no_lab_time() {
     assert_eq!(lab_rows(&data), once);
     let conn = Connection::open(data.journal_db()).unwrap();
     let twice_kept = journal_store::totals::read_kept(&conn).unwrap();
+    assert_eq!(twice_kept, journal_store::totals::recompute_from_rows(&conn).unwrap());
+    // Whatever account each journal put them under, the lab totals are the same.
+    let (twice_kept, once_kept) = (journal_store::totals::single(&twice_kept), journal_store::totals::single(&once_kept));
     assert_eq!(twice_kept.lab_teams, once_kept.lab_teams);
     assert_eq!(twice_kept.lab_fuses, once_kept.lab_fuses);
-    assert_eq!(twice_kept, journal_store::totals::recompute_from_rows(&conn).unwrap());
 }
 
 #[test]

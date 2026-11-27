@@ -1,3 +1,5 @@
+use super::facts::run_fact;
+
 const KEPT: [&str; 4] = [
     "LogLionSeriesManager",
     "LogLionSeries",
@@ -5,11 +7,18 @@ const KEPT: [&str; 4] = [
     "LogLionPauseManager",
 ];
 
-/// True for the log lines that carry series/game lifecycle state.
+/// True for the log lines the raw copy keeps: the lines that carry series/game lifecycle state,
+/// and the lines that state a fact about the whole run.
 ///
-/// The category is the text between the second `]` and the first `:` after it
-/// (`[timestamp][frame]Category: message`); the message body is never searched.
+/// Lifecycle lines are decided by category alone: the category is the text between the second `]`
+/// and the first `:` after it (`[timestamp][frame]Category: message`), and their message body is
+/// never searched. A run fact is the one case where the message is read, and there the whole line
+/// must match (`run_fact`), so nothing else of its category is kept.
 pub fn is_kept(line: &str) -> bool {
+    in_kept_category(line) || run_fact(line).is_some()
+}
+
+fn in_kept_category(line: &str) -> bool {
     let Some(first) = line.find(']') else { return false };
     let rest = &line[first + 1..];
     let Some(second) = rest.find(']') else { return false };
@@ -30,6 +39,18 @@ mod tests {
             "[2026.11.08-06.06.09:373][785]LogLionGameMode: Completed ProcessEndOfGame for 11111111-2222-4333-8444-555555555555: Result:ELionMegaPacketOutcomeResult::complete",
             "[2026.11.08-04.10.00:000][ 47]LogLionPauseManager: Pause state changed event: PAUSE [current-frame:4655 target-frame:4655 player-index:0 menu-tag:None]",
         ] { assert!(is_kept(line), "{line}"); }
+    }
+    #[test]
+    fn keeps_the_region_line() {
+        assert!(is_kept(r#"[2026.11.07-19.43.20:064][127]LogLionOnlinePlatformSubsystem: Warning: Looking For Affinity "eu" in client config"#));
+    }
+    #[test]
+    fn drops_the_rest_of_that_category() {
+        for line in [
+            r#"[2026.11.07-19.43.20:064][127]LogLionOnlinePlatformSubsystem: Warning: Something else "am" in client config"#,
+            "[2026.11.07-19.43.20:064][127]LogLionOnlinePlatformSubsystem: Display: Logged in",
+            r#"[2026.11.07-19.43.20:064][127]LogLionOnlinePlatformSubsystem: Warning: Looking For Affinity "am" in client config and more"#,
+        ] { assert!(!is_kept(line), "{line}"); }
     }
     #[test]
     fn drops_everything_else() {

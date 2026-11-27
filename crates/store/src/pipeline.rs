@@ -7,8 +7,9 @@ use std::io::Read;
 use flate2::read::GzDecoder;
 use journal_core::derive::{score, swaps};
 use journal_core::ids::{GameId, LogTime};
-use journal_core::log::{parse_line, LogEventKind};
+use journal_core::log::{parse_line, run_fact, LogEventKind};
 use journal_core::machine::fetch::FetchState;
+use journal_core::machine::run::{self, RunFacts};
 use journal_core::machine::tracker::{Story, Tracker};
 use journal_core::roster::Roster;
 use journal_core::summary::{normalize_summary, GameRecord, Lobby, NormalizeError};
@@ -24,11 +25,25 @@ pub struct Pipeline {
     run: String,
     start: u64,
     series_seen: bool,
+    /// What the run's own lines have said about the run as a whole (its region, its player).
+    facts: RunFacts,
+    opened_at: LogTime,
+    /// The run's row is in the journal.
+    run_put: bool,
 }
 
 impl Pipeline {
     pub fn new(run: &str, header: &RunHeader) -> Pipeline {
-        Pipeline { tracker: Tracker::new(), run: run.to_string(), start: header.start, series_seen: false }
+        Pipeline {
+            tracker: Tracker::new(),
+            run: run.to_string(),
+            start: header.start,
+            series_seen: false,
+            // A run that does not start at the top of the game's log was joined late.
+            facts: RunFacts::new(header.start > 0),
+            opened_at: header.opened_at,
+            run_put: false,
+        }
     }
 
     /// Anomalies of a run that began mid-log, before its first series start, are expected noise.
@@ -40,9 +55,43 @@ impl Pipeline {
         }
     }
 
+    /// What is known about the run as a whole so far.
+    pub fn facts(&self) -> &RunFacts {
+        &self.facts
+    }
+
+    /// Records the run in the journal the first time anything of it is applied, so every row a run
+    /// writes finds its run, live and in a rebuild alike.
+    fn ensure_run(&mut self, journal: &mut Journal) -> Result<()> {
+        if !self.run_put {
+            journal.put_run(&self.run, self.opened_at, self.start > 0)?;
+            self.run_put = true;
+        }
+        Ok(())
+    }
+
     /// Parses and feeds one stored line (`end` is where it ended in the game's log) and writes the
-    /// stories it produced. A line that is not an event produces none.
+    /// stories it produced. A line that is not an event produces none. A line that states a fact
+    /// about the run is taken into `facts`, produces no story and writes nothing.
     pub fn line(&mut self, journal: &mut Journal, end: u64, text: &str) -> Result<Vec<Story>> {
+        self.ensure_run(journal)?;
+        if let Some(fact) = run_fact(text) {
+            let facts = run::step(self.facts.clone(), fact);
+            if facts != self.facts {
+                let player_taken = facts.player() != self.facts.player();
+                journal.batch(|j| {
+                    j.set_run_facts(&self.run, facts.region().map(|k| k.as_str()), facts.player())?;
+                    if player_taken {
+                        // The run now says who played it: it and the runs that follow it may change account.
+                        j.settle_accounts()?;
+                    }
+                    Ok(())
+                })?;
+                // Only after the write, as for a tracked line.
+                self.facts = facts;
+            }
+            return Ok(Vec::new());
+        }
         let Some(event) = parse_line(text) else { return Ok(Vec::new()) };
         let starts_series = matches!(event.kind, LogEventKind::SeriesStarted { .. });
         let (tracker, stories) = self.tracker.clone().feed(event);
@@ -57,6 +106,7 @@ impl Pipeline {
 
     /// The run ended (the game's log rotated): the open set, if any, closes at `at`.
     pub fn closed(&mut self, journal: &mut Journal, at: LogTime) -> Result<Vec<Story>> {
+        self.ensure_run(journal)?;
         let (tracker, stories) = self.tracker.clone().rotated(at);
         let class = self.class(false);
         self.write(journal, -1, class, &stories)?;
@@ -78,8 +128,14 @@ impl Pipeline {
 }
 
 /// Decodes one raw summary: gunzips it when it starts with `1f 8b`, then normalizes it as each
-/// identity in turn. The error is text for the anomaly row.
-fn decode(bytes: &[u8], game: &GameId, identities: &[String], roster: &Roster) -> std::result::Result<GameRecord, String> {
+/// identity in turn. Returns the record and the identity it was read as. The error is text for the
+/// anomaly row.
+fn decode(
+    bytes: &[u8],
+    game: &GameId,
+    identities: &[String],
+    roster: &Roster,
+) -> std::result::Result<(GameRecord, String), String> {
     let mut plain = Vec::new();
     let json: &[u8] = if bytes.starts_with(&[0x1f, 0x8b]) {
         GzDecoder::new(bytes).read_to_end(&mut plain).map_err(|e| format!("summary does not gunzip: {e}"))?;
@@ -92,7 +148,7 @@ fn decode(bytes: &[u8], game: &GameId, identities: &[String], roster: &Roster) -
     let mut seen_real_error = false;
     for identity in identities {
         match normalize_summary(json, identity, roster) {
-            Ok(record) if record.game == *game => return Ok(record),
+            Ok(record) if record.game == *game => return Ok((record, identity.clone())),
             Ok(_) => return Err("summary names another game".to_string()),
             Err(NormalizeError::SelfNotInGame) => {
                 if !seen_real_error {
@@ -148,8 +204,13 @@ pub fn apply_summary(
                 )?;
                 j.set_summary_state(game, SummaryState::Unreadable)?;
             }
-            Ok(record) => {
-                j.mark_recorded(game, &record)?;
+            Ok((record, self_id)) => {
+                j.mark_recorded(game, &record, &self_id)?;
+                // A summary read as another player than the run's account changes whose run it is.
+                // Checked first, so the settling runs once per run and not once per game.
+                if j.game_run_account(game)? != self_id.to_ascii_lowercase() {
+                    j.settle_accounts()?;
+                }
                 j.put_tags(&row.series, &record)?;
                 refresh_set(j, data, &row.series, identities, roster)?;
             }
@@ -185,7 +246,7 @@ fn refresh_set(
     for id in journal.recorded_games(series)? {
         // A file that read once reads again; one that no longer does simply drops out of the set.
         if let Ok(bytes) = std::fs::read(data.summary(&id)) {
-            if let Ok(record) = decode(&bytes, &id, identities, roster) {
+            if let Ok((record, _self_id)) = decode(&bytes, &id, identities, roster) {
                 records.push(record);
             }
         }
@@ -265,7 +326,7 @@ mod tests {
     use std::io::Write;
     use std::path::Path;
 
-    use rusqlite::Connection;
+    use rusqlite::{Connection, OptionalExtension};
     use tempfile::TempDir;
 
     const SELF_ID: &str = "00000000-0000-5000-8000-000000000001";
@@ -296,6 +357,79 @@ mod tests {
 
     fn header(start: u64) -> RunHeader {
         RunHeader { file_id: 1, start, opened_at: LogTime(1) }
+    }
+
+    #[test]
+    fn a_run_fact_line_sets_the_region_and_writes_nothing() {
+        let tmp = TempDir::new().unwrap();
+        let mut journal = Journal::create(&tmp.path().join("journal.db")).unwrap();
+        let mut pipeline = Pipeline::new(RUN, &header(0));
+        assert_eq!(pipeline.facts().region(), None);
+        let line = r#"[2026.11.08-15.20.00:000][ 12]LogLionOnlinePlatformSubsystem: Warning: Looking For Affinity "eu" in client config"#;
+        let stories = pipeline.line(&mut journal, 100, line).unwrap();
+        assert!(stories.is_empty());
+        assert_eq!(pipeline.facts().region().map(|k| k.as_str()), Some("eu"));
+        assert_eq!(journal.tracking_anomalies(RUN).unwrap(), 0);
+        // The run's lifecycle lines are tracked as before.
+        let mut all = Vec::new();
+        for (i, text) in SET_LINES.iter().enumerate() {
+            all.extend(pipeline.line(&mut journal, 200 + i as u64 * 100, text).unwrap());
+        }
+        assert!(all.iter().any(|s| matches!(s.kind, journal_core::machine::tracker::StoryKind::FetchWanted { .. })));
+        assert_eq!(pipeline.facts().region().map(|k| k.as_str()), Some("eu"));
+    }
+
+    const EU_LINE: &str =
+        r#"[2026.11.08-15.20.00:000][ 12]LogLionOnlinePlatformSubsystem: Warning: Looking For Affinity "eu" in client config"#;
+    const PHOTO_LINE: &str = "[2026.11.08-15.20.02:000][ 40]LionRGIFriendsPlayerIconGenerator: RGIFriends Icon Generator taking photo [00000000-0000-5000-8000-000000000001X=150.000 Y=150.000]";
+
+    type RunRow = (i64, i64, Option<String>, Option<String>, String);
+    fn run_row(journal: &Journal, run: &str) -> Option<RunRow> {
+        journal
+            .connection()
+            .query_row("SELECT opened_at, late, region, line_id, account FROM runs WHERE run = ?1", [run], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .optional()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_run_fact_line_is_written_to_the_run_row() {
+        let (_t, _data, mut journal) = fresh();
+        let mut pipeline = Pipeline::new(RUN, &header(0));
+        pipeline.line(&mut journal, 100, EU_LINE).unwrap();
+        assert_eq!(run_row(&journal, RUN), Some((1, 0, Some("eu".into()), None, String::new())));
+        pipeline.line(&mut journal, 200, PHOTO_LINE).unwrap();
+        // The line names the run's player, so the run is that account from here on.
+        assert_eq!(run_row(&journal, RUN), Some((1, 0, Some("eu".into()), Some(SELF_ID.into()), SELF_ID.to_string())));
+
+        // A run the app joined late takes a region and no player line. With no clue of its own it
+        // is on the account of the run before it.
+        let mut late = Pipeline::new("run-2", &header(4096));
+        late.line(&mut journal, 5000, EU_LINE).unwrap();
+        late.line(&mut journal, 5100, PHOTO_LINE).unwrap();
+        assert_eq!(run_row(&journal, "run-2"), Some((1, 1, Some("eu".into()), None, SELF_ID.to_string())));
+    }
+
+    #[test]
+    fn a_run_with_only_lifecycle_lines_still_has_its_row_and_its_set_names_it() {
+        let (_t, data, mut journal) = fresh();
+        feed(&mut journal, &SET_LINES, 0);
+        assert_eq!(run_row(&journal, RUN), Some((1, 0, None, None, String::new())));
+        assert_eq!(query::<String>(&data, "SELECT run FROM sets"), RUN);
+    }
+
+    #[test]
+    fn a_recorded_game_stores_who_it_was_read_as() {
+        let (_t, data, mut journal) = fresh();
+        feed(&mut journal, &SET_LINES, 0);
+        put_summary(&data, G1, &fixture_summary(G1));
+        // The second identity is the game's player, given in capitals: it is stored lower case.
+        let identities = ids(&[STRANGER, &SELF_ID.to_uppercase()]);
+        apply_summary(&mut journal, &data, &game(G1), &identities, &Roster::bundled()).unwrap();
+        assert_eq!(query::<Option<String>>(&data, &format!("SELECT self_id FROM games WHERE game_id = '{G1}'")), Some(SELF_ID.to_string()));
+        assert_eq!(query::<Option<String>>(&data, &format!("SELECT self_id FROM games WHERE game_id = '{G2}'")), None);
     }
 
     fn fresh() -> (TempDir, DataDir, Journal) {

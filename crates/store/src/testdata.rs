@@ -108,7 +108,7 @@ pub(crate) fn play_set(j: &mut Journal, series: &str, start: i64, records: &[Gam
     log_set(j, series, &ids, start, closed);
     let sid = SeriesId(series.into());
     for r in records {
-        j.mark_recorded(&r.game, r).unwrap();
+        j.mark_recorded(&r.game, r, "me").unwrap();
         j.put_tags(&sid, r).unwrap();
     }
     let (w, l) = journal_core::derive::score(records);

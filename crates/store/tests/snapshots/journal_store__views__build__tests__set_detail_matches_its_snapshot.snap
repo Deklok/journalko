@@ -3,6 +3,7 @@ source: crates/store/src/views/build.rs
 expression: detail
 ---
 seriesId: e248ef72-f362-4f66-8621-2769e35a3178
+account: ""
 startedAtMs: 1000
 live: false
 tiles:

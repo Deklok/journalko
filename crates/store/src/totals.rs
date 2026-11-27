@@ -389,8 +389,8 @@ fn load(conn: &Connection, series: &SeriesId) -> Result<Option<Contrib>> {
     }
 }
 
-/// Takes `old` out of the kept tables and puts `new` in. Rows left with no counts are deleted.
-fn change(conn: &Connection, old: Option<&Contrib>, new: Option<&Contrib>) -> Result<()> {
+/// Takes `old` out of the kept tables of `account` and puts `new` in. Rows left with no counts are deleted.
+fn change(conn: &Connection, account: &str, old: Option<&Contrib>, new: Option<&Contrib>) -> Result<()> {
     let old = old.map(effect).unwrap_or_default();
     let new = new.map(effect).unwrap_or_default();
 
@@ -407,15 +407,15 @@ fn change(conn: &Connection, old: Option<&Contrib>, new: Option<&Contrib>) -> Re
         }
     }
     let mut stmt = conn.prepare_cached(
-        "INSERT INTO team_totals(team, sets_won, sets_lost, games_won, games_lost, length_s, last_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(team) DO UPDATE SET \
+        "INSERT INTO team_totals(account, team, sets_won, sets_lost, games_won, games_lost, length_s, last_at) \
+         VALUES (?8, ?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(account, team) DO UPDATE SET \
          sets_won = sets_won + excluded.sets_won, sets_lost = sets_lost + excluded.sets_lost, \
          games_won = games_won + excluded.games_won, games_lost = games_lost + excluded.games_lost, \
          length_s = length_s + excluded.length_s, last_at = max(last_at, excluded.last_at)",
     )?;
     for d in teams.values() {
         if (d.sets_won, d.sets_lost, d.games_won, d.games_lost, d.length_s) != (0, 0, 0, 0, 0) {
-            stmt.execute(params![d.team, d.sets_won, d.sets_lost, d.games_won, d.games_lost, d.length_s, d.last_at])?;
+            stmt.execute(params![d.team, d.sets_won, d.sets_lost, d.games_won, d.games_lost, d.length_s, d.last_at, account])?;
         }
     }
 
@@ -424,12 +424,12 @@ fn change(conn: &Connection, old: Option<&Contrib>, new: Option<&Contrib>) -> Re
         *fuses.entry((f.team.clone(), f.fuse.clone())).or_default() += sign * f.games;
     }
     let mut stmt = conn.prepare_cached(
-        "INSERT INTO team_fuses(team, fuse, games) VALUES (?1, ?2, ?3) \
-         ON CONFLICT(team, fuse) DO UPDATE SET games = games + excluded.games",
+        "INSERT INTO team_fuses(account, team, fuse, games) VALUES (?4, ?1, ?2, ?3) \
+         ON CONFLICT(account, team, fuse) DO UPDATE SET games = games + excluded.games",
     )?;
     for ((team, fuse), games) in &fuses {
         if *games != 0 {
-            stmt.execute(params![team, fuse, games])?;
+            stmt.execute(params![team, fuse, games, account])?;
         }
     }
 
@@ -453,9 +453,9 @@ fn change(conn: &Connection, old: Option<&Contrib>, new: Option<&Contrib>) -> Re
         }
     }
     let mut stmt = conn.prepare_cached(
-        "INSERT INTO char_totals(champ, sets_won, sets_lost, games_won, games_lost, seconds, damage, clean_hits, \
+        "INSERT INTO char_totals(account, champ, sets_won, sets_lost, games_won, games_lost, seconds, damage, clean_hits, \
            punish_hits, throws, saves, best_combo, length_s, last_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) ON CONFLICT(champ) DO UPDATE SET \
+         VALUES (?15, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) ON CONFLICT(account, champ) DO UPDATE SET \
          sets_won = sets_won + excluded.sets_won, sets_lost = sets_lost + excluded.sets_lost, \
          games_won = games_won + excluded.games_won, games_lost = games_lost + excluded.games_lost, \
          seconds = seconds + excluded.seconds, damage = damage + excluded.damage, \
@@ -470,7 +470,7 @@ fn change(conn: &Connection, old: Option<&Contrib>, new: Option<&Contrib>) -> Re
         if counts.iter().chain(more.iter()).any(|v| *v != 0) {
             stmt.execute(params![
                 d.champ, d.sets_won, d.sets_lost, d.games_won, d.games_lost, d.seconds, d.damage, d.clean_hits,
-                d.punish_hits, d.throws, d.saves, d.best_combo, d.length_s, d.last_at
+                d.punish_hits, d.throws, d.saves, d.best_combo, d.length_s, d.last_at, account
             ])?;
         }
     }
@@ -482,12 +482,12 @@ fn change(conn: &Connection, old: Option<&Contrib>, new: Option<&Contrib>) -> Re
         d.1 += sign * t.games;
     }
     let mut stmt = conn.prepare_cached(
-        "INSERT INTO char_special(champ, name, total, games) VALUES (?1, ?2, ?3, ?4) \
-         ON CONFLICT(champ, name) DO UPDATE SET total = total + excluded.total, games = games + excluded.games",
+        "INSERT INTO char_special(account, champ, name, total, games) VALUES (?5, ?1, ?2, ?3, ?4) \
+         ON CONFLICT(account, champ, name) DO UPDATE SET total = total + excluded.total, games = games + excluded.games",
     )?;
     for ((champ, name), (total, games)) in &specials {
         if (*total, *games) != (0, 0) {
-            stmt.execute(params![champ, name, total, games])?;
+            stmt.execute(params![champ, name, total, games, account])?;
         }
     }
 
@@ -506,13 +506,13 @@ fn change(conn: &Connection, old: Option<&Contrib>, new: Option<&Contrib>) -> Re
     }
     for (table, other, rows) in [("partner_totals", "partner", &partners), ("versus_totals", "their_champ", &versus)] {
         let mut stmt = conn.prepare_cached(&format!(
-            "INSERT INTO {table}(champ, {other}, games_won, games_lost) VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT(champ, {other}) DO UPDATE SET games_won = games_won + excluded.games_won, \
+            "INSERT INTO {table}(account, champ, {other}, games_won, games_lost) VALUES (?5, ?1, ?2, ?3, ?4) \
+             ON CONFLICT(account, champ, {other}) DO UPDATE SET games_won = games_won + excluded.games_won, \
              games_lost = games_lost + excluded.games_lost"
         ))?;
         for ((a, b), (w, l)) in rows {
             if (*w, *l) != (0, 0) {
-                stmt.execute(params![a, b, w, l])?;
+                stmt.execute(params![a, b, w, l, account])?;
             }
         }
     }
@@ -530,7 +530,7 @@ fn change(conn: &Connection, old: Option<&Contrib>, new: Option<&Contrib>) -> Re
 
 /// The maxima of these characters and teams, read again from the per-game rows. Needed only when a
 /// game left the kept tables: a maximum cannot be taken out like a count.
-fn reread_maxima(conn: &Connection, gone: &[&Contrib]) -> Result<()> {
+fn reread_maxima(conn: &Connection, account: &str, gone: &[&Contrib]) -> Result<()> {
     let mut chars: Vec<&str> = gone.iter().flat_map(|c| c.totals.chars.iter().map(|t| t.champ.as_str())).collect();
     let mut teams: Vec<&str> = gone.iter().flat_map(|c| c.totals.teams.iter().map(|t| t.team.as_str())).collect();
     chars.sort_unstable();
@@ -538,16 +538,21 @@ fn reread_maxima(conn: &Connection, gone: &[&Contrib]) -> Result<()> {
     teams.sort_unstable();
     teams.dedup();
     let mut stmt = conn.prepare_cached(
-        "UPDATE char_totals SET            best_combo = coalesce((SELECT max(max_combo) FROM game_champs WHERE champ = ?1), 0),            last_at = coalesce((SELECT max(started_at) FROM game_champs WHERE champ = ?1), 0)          WHERE champ = ?1",
+        "UPDATE char_totals SET \
+           best_combo = coalesce((SELECT max(max_combo) FROM game_champs WHERE champ = ?1 AND account = ?2), 0), \
+           last_at = coalesce((SELECT max(started_at) FROM game_champs WHERE champ = ?1 AND account = ?2), 0) \
+         WHERE champ = ?1 AND account = ?2",
     )?;
     for c in chars {
-        stmt.execute([c])?;
+        stmt.execute(params![c, account])?;
     }
     let mut stmt = conn.prepare_cached(
-        "UPDATE team_totals SET last_at = coalesce((SELECT max(started_at) FROM game_champs WHERE team = ?1), 0)          WHERE team = ?1",
+        "UPDATE team_totals SET \
+           last_at = coalesce((SELECT max(started_at) FROM game_champs WHERE team = ?1 AND account = ?2), 0) \
+         WHERE team = ?1 AND account = ?2",
     )?;
     for t in teams {
-        stmt.execute([t])?;
+        stmt.execute(params![t, account])?;
     }
     Ok(())
 }
@@ -571,15 +576,22 @@ fn delete_opp_rows(conn: &Connection, games: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn insert_opp_rows(conn: &Connection, series: &SeriesId, records: &[GameRecord], starts: &[i64], rows: &[GameRows]) -> Result<()> {
+fn insert_opp_rows(
+    conn: &Connection,
+    account: &str,
+    series: &SeriesId,
+    records: &[GameRecord],
+    starts: &[i64],
+    rows: &[GameRows],
+) -> Result<()> {
     let mut stmt = conn.prepare_cached(
-        "INSERT OR REPLACE INTO game_opps(game_id, series_id, started_at, puuid, their_team, their_fuse, my_team, my_fuse, won) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT OR REPLACE INTO game_opps(game_id, series_id, started_at, puuid, their_team, their_fuse, my_team, my_fuse, won, account) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?;
     for ((record, at), game) in records.iter().zip(starts).zip(rows) {
         for o in &game.opps {
             stmt.execute(params![
-                record.game.0, series.0, at, o.puuid, o.their_team, o.their_fuse, o.my_team, o.my_fuse, i64::from(record.won)
+                record.game.0, series.0, at, o.puuid, o.their_team, o.their_fuse, o.my_team, o.my_fuse, i64::from(record.won), account
             ])?;
         }
     }
@@ -590,10 +602,13 @@ fn insert_opp_rows(conn: &Connection, series: &SeriesId, records: &[GameRecord],
 /// Runs inside the caller's batch.
 pub(crate) fn put_set_totals(j: &mut Journal, series: &SeriesId, started_at: LogTime, records: &[GameRecord]) -> Result<()> {
     let conn = j.connection();
-    let closed: bool = conn
-        .query_row("SELECT closed_at IS NOT NULL FROM sets WHERE series_id = ?1", [&series.0], |r| r.get(0))
+    let (closed, account): (bool, String) = conn
+        .query_row("SELECT closed_at IS NOT NULL, account FROM sets WHERE series_id = ?1", [&series.0], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .optional()?
-        .unwrap_or(false);
+        .unwrap_or_default();
+    let account = account.as_str();
     let mut starts = Vec::with_capacity(records.len());
     {
         let mut stmt = conn.prepare_cached("SELECT started_at FROM games WHERE game_id = ?1")?;
@@ -607,10 +622,10 @@ pub(crate) fn put_set_totals(j: &mut Journal, series: &SeriesId, started_at: Log
     if old.as_ref() == Some(&new) {
         // The contribution holds no opponent ids, so their rows are written again even when it is unchanged.
         delete_opp_rows(conn, &new.games)?;
-        insert_opp_rows(conn, series, records, &starts, &rows)?;
+        insert_opp_rows(conn, account, series, records, &starts, &rows)?;
         return Ok(());
     }
-    change(conn, old.as_ref(), Some(&new))?;
+    change(conn, account, old.as_ref(), Some(&new))?;
 
     let old_kept = old.clone();
     let mut gone: Vec<String> = old.map(|o| o.games).unwrap_or_default();
@@ -619,35 +634,35 @@ pub(crate) fn put_set_totals(j: &mut Journal, series: &SeriesId, started_at: Log
     {
         let mut champs = conn.prepare_cached(
             "INSERT INTO game_champs(game_id, series_id, started_at, champ, team, partner, fuse, won, seconds, damage, \
-               clean_hits, punish_hits, throws, saves, max_combo, length_s) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+               clean_hits, punish_hits, throws, saves, max_combo, length_s, account) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         )?;
         let mut versus = conn.prepare_cached(
-            "INSERT INTO game_versus(game_id, started_at, champ, their_champ, won) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO game_versus(game_id, started_at, champ, their_champ, won, account) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
         let mut special = conn.prepare_cached(
-            "INSERT INTO game_special(game_id, started_at, champ, name, value) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO game_special(game_id, started_at, champ, name, value, account) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
-        insert_opp_rows(conn, series, records, &starts, &rows)?;
+        insert_opp_rows(conn, account, series, records, &starts, &rows)?;
         for ((record, at), game) in records.iter().zip(&starts).zip(&rows) {
             let won = i64::from(record.won);
             for c in &game.champs {
                 champs.execute(params![
                     record.game.0, series.0, at, c.champ, c.team, c.partner, c.fuse, won, c.seconds, c.damage,
-                    c.clean_hits, c.punish_hits, c.throws, c.saves, c.max_combo, record.length_s
+                    c.clean_hits, c.punish_hits, c.throws, c.saves, c.max_combo, record.length_s, account
                 ])?;
             }
             for (mine, theirs) in &game.versus {
-                versus.execute(params![record.game.0, at, mine, theirs, won])?;
+                versus.execute(params![record.game.0, at, mine, theirs, won, account])?;
             }
             for (champ, name, value) in &game.special {
-                special.execute(params![record.game.0, at, champ, name, value])?;
+                special.execute(params![record.game.0, at, champ, name, value, account])?;
             }
         }
     }
     conn.execute(
-        "INSERT OR REPLACE INTO set_summary(series_id, started_at, team, result) VALUES (?1, ?2, ?3, ?4)",
-        params![series.0, started_at.0, new.team, result_of(&new)],
+        "INSERT OR REPLACE INTO set_summary(series_id, started_at, team, result, account) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![series.0, started_at.0, new.team, result_of(&new), account],
     )?;
     conn.execute(
         "INSERT OR REPLACE INTO set_contrib(series_id, contrib) VALUES (?1, ?2)",
@@ -655,10 +670,17 @@ pub(crate) fn put_set_totals(j: &mut Journal, series: &SeriesId, started_at: Log
     )?;
     if let Some(old) = old_kept {
         if old.games.iter().any(|g| !new.games.contains(g)) {
-            reread_maxima(conn, &[&old])?;
+            reread_maxima(conn, account, &[&old])?;
         }
     }
     Ok(())
+}
+
+/// The account a set's totals are kept under: the one its summary row carries ('' before the first).
+fn set_account(conn: &Connection, series: &SeriesId) -> Result<String> {
+    let account: Option<String> =
+        conn.query_row("SELECT account FROM set_summary WHERE series_id = ?1", [&series.0], |r| r.get(0)).optional()?;
+    Ok(account.unwrap_or_default())
 }
 
 /// The set closed: from now on it counts as a set. Nothing to do before its first summary.
@@ -668,7 +690,7 @@ pub(crate) fn close_set(conn: &Connection, series: &SeriesId) -> Result<()> {
         return Ok(());
     }
     let new = Contrib { closed: true, ..old.clone() };
-    change(conn, Some(&old), Some(&new))?;
+    change(conn, &set_account(conn, series)?, Some(&old), Some(&new))?;
     conn.execute("UPDATE set_summary SET result = ?1 WHERE series_id = ?2", params![result_of(&new), series.0])?;
     conn.execute("UPDATE set_contrib SET contrib = ?1 WHERE series_id = ?2", params![to_json(&new)?, series.0])?;
     Ok(())
@@ -677,26 +699,129 @@ pub(crate) fn close_set(conn: &Connection, series: &SeriesId) -> Result<()> {
 /// The set was cabinet training: its share goes, and so do its per-game rows.
 pub(crate) fn drop_set(conn: &Connection, series: &SeriesId) -> Result<()> {
     let Some(old) = load(conn, series)? else { return Ok(()) };
-    change(conn, Some(&old), None)?;
+    let account = set_account(conn, series)?;
+    change(conn, &account, Some(&old), None)?;
     delete_game_rows(conn, &old.games)?;
-    reread_maxima(conn, &[&old])?;
+    reread_maxima(conn, &account, &[&old])?;
     conn.execute("DELETE FROM set_summary WHERE series_id = ?1", [&series.0])?;
     conn.execute("DELETE FROM set_contrib WHERE series_id = ?1", [&series.0])?;
     Ok(())
 }
 
-fn rows<T>(conn: &Connection, sql: &str, f: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>) -> Result<Vec<T>> {
+/// Moves a set, with its games and its share of the kept totals, to the account `to`.
+pub(crate) fn move_set(conn: &Connection, series: &SeriesId, to: &str) -> Result<()> {
+    let from: Option<String> =
+        conn.query_row("SELECT account FROM sets WHERE series_id = ?1", [&series.0], |r| r.get(0)).optional()?;
+    let Some(from) = from else { return Ok(()) };
+    if from == to {
+        return Ok(());
+    }
+    let contrib = load(conn, series)?;
+    if let Some(c) = &contrib {
+        change(conn, &from, Some(c), None)?;
+        change(conn, to, None, Some(c))?;
+    }
+    for table in ["sets", "games", "set_summary", "game_champs", "game_opps"] {
+        conn.execute(&format!("UPDATE {table} SET account = ?2 WHERE series_id = ?1"), params![series.0, to])?;
+    }
+    for table in ["game_versus", "game_special"] {
+        conn.execute(
+            &format!("UPDATE {table} SET account = ?2 WHERE game_id IN (SELECT game_id FROM games WHERE series_id = ?1)"),
+            params![series.0, to],
+        )?;
+    }
+    if let Some(c) = &contrib {
+        // Its games left `from`: a maximum cannot be taken out like a count, so read them again.
+        reread_maxima(conn, &from, &[c])?;
+    }
+    Ok(())
+}
+
+/// The kept lab totals of `account`, written again from its lab games.
+pub(crate) fn rebuild_lab_totals(conn: &Connection, account: &str) -> Result<()> {
+    conn.execute("DELETE FROM lab_team_totals WHERE account = ?1", [account])?;
+    conn.execute("DELETE FROM lab_team_fuses WHERE account = ?1", [account])?;
+    conn.execute(
+        "INSERT INTO lab_team_totals(account, team, active_ms, sessions, last_at) \
+         SELECT ?1, team, sum(active_ms), count(DISTINCT series_id), max(started_at) FROM lab_games \
+         WHERE account = ?1 GROUP BY team",
+        [account],
+    )?;
+    conn.execute(
+        "INSERT INTO lab_team_fuses(account, team, fuse, sessions) \
+         SELECT ?1, team, fuse, count(DISTINCT series_id) FROM lab_games \
+         WHERE account = ?1 AND fuse IS NOT NULL GROUP BY team, fuse",
+        [account],
+    )?;
+    Ok(())
+}
+
+/// The rows of `sql` for one account (`?1`).
+fn rows<T>(conn: &Connection, account: &str, sql: &str, f: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>) -> Result<Vec<T>> {
     let mut stmt = conn.prepare(sql)?;
-    let out = stmt.query_map([], |r| f(r))?.collect::<rusqlite::Result<Vec<T>>>()?;
+    let out = stmt.query_map([account], |r| f(r))?.collect::<rusqlite::Result<Vec<T>>>()?;
     Ok(out)
 }
 
-/// The kept tables as they are.
-pub fn read_kept(conn: &Connection) -> Result<KeptTotals> {
+/// The accounts that have a row in any of `tables`.
+fn accounts_in(conn: &Connection, tables: &[&str]) -> Result<Vec<String>> {
+    let sql = tables.iter().map(|t| format!("SELECT account FROM {t}")).collect::<Vec<_>>().join(" UNION ");
+    let mut stmt = conn.prepare(&format!("{sql} ORDER BY 1"))?;
+    let out = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(out)
+}
+
+/// `one` for every account in `tables`, leaving out accounts it finds nothing for.
+fn per_account(
+    conn: &Connection,
+    tables: &[&str],
+    one: fn(&Connection, &str) -> Result<KeptTotals>,
+) -> Result<BTreeMap<String, KeptTotals>> {
+    let mut all = BTreeMap::new();
+    for account in accounts_in(conn, tables)? {
+        let kept = one(conn, &account)?;
+        if kept != KeptTotals::default() {
+            all.insert(account, kept);
+        }
+    }
+    Ok(all)
+}
+
+const KEPT_TABLES: [&str; 8] = [
+    "team_totals",
+    "team_fuses",
+    "char_totals",
+    "char_special",
+    "partner_totals",
+    "versus_totals",
+    "lab_team_totals",
+    "lab_team_fuses",
+];
+const ROW_TABLES: [&str; 5] = ["game_champs", "game_versus", "game_special", "set_summary", "lab_games"];
+
+/// The kept tables as they are, by account.
+pub fn read_kept(conn: &Connection) -> Result<BTreeMap<String, KeptTotals>> {
+    per_account(conn, &KEPT_TABLES, read_kept_of)
+}
+
+/// Test and check helper: every kept table recomputed from the per-game rows and `set_summary`, by account.
+pub fn recompute_from_rows(conn: &Connection) -> Result<BTreeMap<String, KeptTotals>> {
+    per_account(conn, &ROW_TABLES, recompute_of)
+}
+
+/// Test helper: the totals of a journal that holds one account (or none: then they are empty).
+pub fn single(all: &BTreeMap<String, KeptTotals>) -> KeptTotals {
+    assert!(all.len() <= 1, "more than one account: {:?}", all.keys().collect::<Vec<_>>());
+    all.values().next().cloned().unwrap_or_default()
+}
+
+/// The kept tables of one account.
+fn read_kept_of(conn: &Connection, account: &str) -> Result<KeptTotals> {
     Ok(KeptTotals {
         teams: rows(
             conn,
-            "SELECT team, sets_won, sets_lost, games_won, games_lost, length_s, last_at FROM team_totals ORDER BY team",
+            account,
+            "SELECT team, sets_won, sets_lost, games_won, games_lost, length_s, last_at FROM team_totals WHERE account = ?1 ORDER BY team",
             |r| {
                 Ok(TeamTotal {
                     team: r.get(0)?,
@@ -709,30 +834,33 @@ pub fn read_kept(conn: &Connection) -> Result<KeptTotals> {
                 })
             },
         )?,
-        team_fuses: rows(conn, "SELECT team, fuse, games FROM team_fuses ORDER BY team, fuse", |r| {
+        team_fuses: rows(conn, account, "SELECT team, fuse, games FROM team_fuses WHERE account = ?1 ORDER BY team, fuse", |r| {
             Ok(TeamFuse { team: r.get(0)?, fuse: r.get(1)?, games: r.get(2)? })
         })?,
         chars: rows(
             conn,
+            account,
             "SELECT champ, sets_won, sets_lost, games_won, games_lost, seconds, damage, clean_hits, punish_hits, \
-               throws, saves, best_combo, length_s, last_at FROM char_totals ORDER BY champ",
+               throws, saves, best_combo, length_s, last_at FROM char_totals WHERE account = ?1 ORDER BY champ",
             char_total,
         )?,
-        specials: rows(conn, "SELECT champ, name, total, games FROM char_special ORDER BY champ, name", |r| {
+        specials: rows(conn, account, "SELECT champ, name, total, games FROM char_special WHERE account = ?1 ORDER BY champ, name", |r| {
             Ok(CharSpecial { champ: r.get(0)?, name: r.get(1)?, total: r.get(2)?, games: r.get(3)? })
         })?,
         partners: rows(
             conn,
-            "SELECT champ, partner, games_won, games_lost FROM partner_totals ORDER BY champ, partner",
+            account,
+            "SELECT champ, partner, games_won, games_lost FROM partner_totals WHERE account = ?1 ORDER BY champ, partner",
             |r| Ok(PartnerTotal { champ: r.get(0)?, partner: r.get(1)?, games_won: r.get(2)?, games_lost: r.get(3)? }),
         )?,
         versus: rows(
             conn,
-            "SELECT champ, their_champ, games_won, games_lost FROM versus_totals ORDER BY champ, their_champ",
+            account,
+            "SELECT champ, their_champ, games_won, games_lost FROM versus_totals WHERE account = ?1 ORDER BY champ, their_champ",
             |r| Ok(VersusTotal { champ: r.get(0)?, their_champ: r.get(1)?, games_won: r.get(2)?, games_lost: r.get(3)? }),
         )?,
-        lab_teams: rows(conn, "SELECT team, active_ms, sessions, last_at FROM lab_team_totals ORDER BY team", lab_team)?,
-        lab_fuses: rows(conn, "SELECT team, fuse, sessions FROM lab_team_fuses ORDER BY team, fuse", |r| {
+        lab_teams: rows(conn, account, "SELECT team, active_ms, sessions, last_at FROM lab_team_totals WHERE account = ?1 ORDER BY team", lab_team)?,
+        lab_fuses: rows(conn, account, "SELECT team, fuse, sessions FROM lab_team_fuses WHERE account = ?1 ORDER BY team, fuse", |r| {
             Ok(LabTeamFuse { team: r.get(0)?, fuse: r.get(1)?, sessions: r.get(2)? })
         })?,
     })
@@ -761,14 +889,15 @@ fn char_total(r: &rusqlite::Row<'_>) -> rusqlite::Result<CharTotal> {
     })
 }
 
-/// Test and check helper: every kept table recomputed from the per-game rows and `set_summary`.
-pub fn recompute_from_rows(conn: &Connection) -> Result<KeptTotals> {
+/// One account's kept tables, recomputed from its per-game rows and `set_summary`.
+fn recompute_of(conn: &Connection, account: &str) -> Result<KeptTotals> {
     let mut teams = rows(
         conn,
-        "WITH g AS (SELECT DISTINCT game_id, team, won, length_s, started_at FROM game_champs WHERE team IS NOT NULL) \
+        account,
+        "WITH g AS (SELECT DISTINCT game_id, team, won, length_s, started_at FROM game_champs WHERE team IS NOT NULL AND account = ?1) \
          SELECT g.team, \
-           (SELECT count(*) FROM set_summary s WHERE s.team = g.team AND s.result = 'w'), \
-           (SELECT count(*) FROM set_summary s WHERE s.team = g.team AND s.result = 'l'), \
+           (SELECT count(*) FROM set_summary s WHERE s.team = g.team AND s.result = 'w' AND s.account = ?1), \
+           (SELECT count(*) FROM set_summary s WHERE s.team = g.team AND s.result = 'l' AND s.account = ?1), \
            sum(won), sum(1 - won), sum(length_s), max(started_at) \
          FROM g GROUP BY g.team ORDER BY g.team",
         |r| {
@@ -788,48 +917,55 @@ pub fn recompute_from_rows(conn: &Connection) -> Result<KeptTotals> {
         teams,
         team_fuses: rows(
             conn,
-            "SELECT team, fuse, count(DISTINCT game_id) FROM game_champs WHERE team IS NOT NULL \
+            account,
+            "SELECT team, fuse, count(DISTINCT game_id) FROM game_champs WHERE team IS NOT NULL AND account = ?1 \
              GROUP BY team, fuse ORDER BY team, fuse",
             |r| Ok(TeamFuse { team: r.get(0)?, fuse: r.get(1)?, games: r.get(2)? }),
         )?,
         chars: rows(
             conn,
+            account,
             "SELECT c.champ, \
-               (SELECT count(*) FROM (SELECT DISTINCT series_id FROM game_champs x WHERE x.champ = c.champ) d \
+               (SELECT count(*) FROM (SELECT DISTINCT series_id FROM game_champs x WHERE x.champ = c.champ AND x.account = ?1) d \
                   JOIN set_summary s ON s.series_id = d.series_id WHERE s.result = 'w'), \
-               (SELECT count(*) FROM (SELECT DISTINCT series_id FROM game_champs x WHERE x.champ = c.champ) d \
+               (SELECT count(*) FROM (SELECT DISTINCT series_id FROM game_champs x WHERE x.champ = c.champ AND x.account = ?1) d \
                   JOIN set_summary s ON s.series_id = d.series_id WHERE s.result = 'l'), \
                sum(won), sum(1 - won), sum(seconds), sum(damage), sum(clean_hits), sum(punish_hits), sum(throws), \
                sum(saves), max(max_combo), sum(length_s), max(started_at) \
-             FROM game_champs c GROUP BY c.champ ORDER BY c.champ",
+             FROM game_champs c WHERE c.account = ?1 GROUP BY c.champ ORDER BY c.champ",
             char_total,
         )?,
         specials: rows(
             conn,
-            "SELECT champ, name, sum(value), count(*) FROM game_special GROUP BY champ, name ORDER BY champ, name",
+            account,
+            "SELECT champ, name, sum(value), count(*) FROM game_special WHERE account = ?1 GROUP BY champ, name ORDER BY champ, name",
             |r| Ok(CharSpecial { champ: r.get(0)?, name: r.get(1)?, total: r.get(2)?, games: r.get(3)? }),
         )?,
         partners: rows(
             conn,
-            "SELECT champ, partner, sum(won), sum(1 - won) FROM game_champs WHERE partner IS NOT NULL \
+            account,
+            "SELECT champ, partner, sum(won), sum(1 - won) FROM game_champs WHERE partner IS NOT NULL AND account = ?1 \
              GROUP BY champ, partner ORDER BY champ, partner",
             |r| Ok(PartnerTotal { champ: r.get(0)?, partner: r.get(1)?, games_won: r.get(2)?, games_lost: r.get(3)? }),
         )?,
         versus: rows(
             conn,
-            "SELECT champ, their_champ, sum(won), sum(1 - won) FROM game_versus \
+            account,
+            "SELECT champ, their_champ, sum(won), sum(1 - won) FROM game_versus WHERE account = ?1 \
              GROUP BY champ, their_champ ORDER BY champ, their_champ",
             |r| Ok(VersusTotal { champ: r.get(0)?, their_champ: r.get(1)?, games_won: r.get(2)?, games_lost: r.get(3)? }),
         )?,
         lab_teams: rows(
             conn,
-            "SELECT team, sum(active_ms), count(DISTINCT series_id), max(started_at) FROM lab_games GROUP BY team \
+            account,
+            "SELECT team, sum(active_ms), count(DISTINCT series_id), max(started_at) FROM lab_games WHERE account = ?1 GROUP BY team \
              ORDER BY team",
             lab_team,
         )?,
         lab_fuses: rows(
             conn,
-            "SELECT team, fuse, count(DISTINCT series_id) FROM lab_games WHERE fuse IS NOT NULL GROUP BY team, fuse \
+            account,
+            "SELECT team, fuse, count(DISTINCT series_id) FROM lab_games WHERE fuse IS NOT NULL AND account = ?1 GROUP BY team, fuse \
              ORDER BY team, fuse",
             |r| Ok(LabTeamFuse { team: r.get(0)?, fuse: r.get(1)?, sessions: r.get(2)? }),
         )?,
@@ -847,7 +983,10 @@ mod tests {
     use crate::testdata::*;
 
     fn kept(j: &Journal) -> KeptTotals {
-        read_kept(j.connection()).unwrap()
+        single(&read_kept(j.connection()).unwrap())
+    }
+    fn recomputed(j: &Journal) -> KeptTotals {
+        single(&recompute_from_rows(j.connection()).unwrap())
     }
     fn team_row<'a>(k: &'a KeptTotals, key: &str) -> Option<&'a TeamTotal> {
         k.teams.iter().find(|t| t.team == key)
@@ -1091,6 +1230,40 @@ mod tests {
     }
 
     #[test]
+    fn totals_of_two_accounts_do_not_mix() {
+        let (_t, mut j) = fresh();
+        log_set(&mut j, "s1", &["g1"], DAY, true);
+        log_set(&mut j, "s2", &["h1"], 2 * DAY, true);
+        lab(&mut j, "lab1", Some("lux"), Some("thresh"), None, 3 * DAY, 2_000);
+        j.connection().execute("UPDATE sets SET account = 'b' WHERE series_id = 's2'", []).unwrap();
+        put(&mut j, "s1", DAY, &[rec("g1", "s1", LT, OPP, true, 100)]);
+        put(&mut j, "s2", 2 * DAY, &[rec("h1", "s2", LT, OPP, false, 90)]);
+
+        let kept = read_kept(j.connection()).unwrap();
+        assert_eq!(kept, recompute_from_rows(j.connection()).unwrap());
+        assert_eq!(kept.keys().map(String::as_str).collect::<Vec<_>>(), vec!["", "b"]);
+        let team = journal_core::summary::team_key("lux", "thresh");
+        assert_eq!(team_record(&kept[""], &team), (1, 0, 1, 0));
+        assert_eq!(team_record(&kept["b"], &team), (0, 1, 0, 1));
+        assert_eq!(kept[""].lab_teams.len(), 1);
+        assert!(kept["b"].lab_teams.is_empty());
+        for table in ["game_champs", "game_versus", "game_opps", "set_summary"] {
+            let key = if table == "set_summary" { "series_id = 's2'" } else { "game_id = 'h1'" };
+            let accounts: Vec<String> = {
+                let mut stmt = j.connection().prepare(&format!("SELECT DISTINCT account FROM {table} WHERE {key}")).unwrap();
+                let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+                rows.map(|r| r.unwrap()).collect()
+            };
+            assert_eq!(accounts, vec!["b".to_string()], "{table}");
+        }
+        // Closing and dropping act on the set's own account.
+        j.batch(|j| crate::totals::drop_set(j.connection(), &SeriesId("s2".into()))).unwrap();
+        let kept = read_kept(j.connection()).unwrap();
+        assert_eq!(kept, recompute_from_rows(j.connection()).unwrap());
+        assert_eq!(kept.keys().map(String::as_str).collect::<Vec<_>>(), vec![""]);
+    }
+
+    #[test]
     fn kept_totals_match_the_rows() {
         let (_t, mut j) = fresh();
         log_set(&mut j, "s1", &["g1", "g2", "g3"], DAY, true);
@@ -1157,7 +1330,7 @@ mod tests {
         let k = kept(&j);
         assert!(team_row(&k, "blitzcrank+jinx").is_none());
         assert_eq!(team_record(&k, "lux+thresh"), (1, 0, 1, 0));
-        assert_eq!(k, recompute_from_rows(j.connection()).unwrap());
+        assert_eq!(k, recomputed(&j));
         assert!(opp_rows(&j, "WHERE series_id = 's2'").is_empty());
         assert_eq!(opp_rows(&j, "WHERE series_id = 's1'").len(), 1);
     }
@@ -1180,7 +1353,7 @@ mod tests {
         let k = kept(&j);
         assert_eq!(char_row(&k, "lux").map(|c| (c.best_combo, c.last_at)), Some((5, DAY)));
         assert_eq!(team_row(&k, "lux+thresh").unwrap().last_at, DAY);
-        assert_eq!(k, recompute_from_rows(j.connection()).unwrap());
+        assert_eq!(k, recomputed(&j));
     }
 
     #[test]
@@ -1194,7 +1367,7 @@ mod tests {
         put(&mut j, "s1", DAY, &[rec("g1", "s1", LT, OPP, true, 100)]);
         let k = kept(&j);
         assert_eq!(char_row(&k, "lux").map(|c| (c.best_combo, c.last_at)), Some((5, DAY)));
-        assert_eq!(k, recompute_from_rows(j.connection()).unwrap());
+        assert_eq!(k, recomputed(&j));
     }
 
     #[test]

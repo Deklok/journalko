@@ -19,11 +19,13 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::state::Job;
 use crate::{Result, StoreError};
 
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 // Schema 7: `lab_team_totals.sessions` and `lab_team_fuses.sessions` count series, no longer games, so a journal
 // kept by an older build must be rebuilt once.
 // Schema 8: `game_opps`, one row per opponent per game.
-const _: () = assert!(SCHEMA_VERSION >= 8);
+// Schema 9: accounts. A `runs` table, the run of every set and lab game, who a recorded game was read as,
+// and an account on every row and in the key of every kept total.
+const _: () = assert!(SCHEMA_VERSION >= 9);
 
 /// Records bake in the names of `crates/core/roster.json`, so a change to it needs a rebuild:
 /// bump `SCHEMA_VERSION` and update this hash (the test below prints the new one).
@@ -32,19 +34,29 @@ const ROSTER_HASH: u64 = 0x2568_01b5_4218_0f0e;
 
 const SCHEMA: &str = "
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- One row per run of the game's log. `late`: the app joined the run after it began. `region` and `line_id` are what
+-- the run's own lines said (its region key; the player id of its first player line). `account` is derived from all
+-- runs together (see accounts.rs): an account is one own player id, lower case; '' while no run has any clue.
+CREATE TABLE runs(run TEXT PRIMARY KEY, opened_at INTEGER NOT NULL, late INTEGER NOT NULL,
+  region TEXT, line_id TEXT, account TEXT NOT NULL DEFAULT '') WITHOUT ROWID;
+-- Every row below that belongs to one account carries it in `account`, the account of its run.
 CREATE TABLE sets(
   series_id TEXT PRIMARY KEY, started_at INTEGER NOT NULL,
   closed_at INTEGER, end TEXT,
-  wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, lobby TEXT);
-CREATE INDEX sets_by_start ON sets(started_at);
+  wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, lobby TEXT,
+  run TEXT NOT NULL DEFAULT '', account TEXT NOT NULL DEFAULT '');
+CREATE INDEX sets_by_start ON sets(account, started_at);
+CREATE INDEX sets_by_run ON sets(run);
 CREATE TABLE games(
   game_id TEXT PRIMARY KEY, series_id TEXT NOT NULL, idx INTEGER NOT NULL,
   started_at INTEGER NOT NULL, ended_at INTEGER, result TEXT, picks TEXT NOT NULL,
   summary TEXT NOT NULL DEFAULT 'none', won INTEGER, length_s INTEGER, swap INTEGER NOT NULL DEFAULT 0,
-  record TEXT);
+  record TEXT, account TEXT NOT NULL DEFAULT '',
+  self_id TEXT);  -- the own player id the game's summary was read as, lower case; NULL until recorded
 CREATE INDEX games_by_set ON games(series_id, idx);
-CREATE INDEX games_by_start ON games(started_at);
-CREATE INDEX games_by_summary_start ON games(summary, started_at, game_id);
+CREATE INDEX games_by_account_set ON games(account, series_id);  -- an account's games in set order: counted per set without a sort
+CREATE INDEX games_by_start ON games(account, started_at);
+CREATE INDEX games_by_summary_start ON games(account, summary, started_at, game_id);
 CREATE TABLE names(puuid TEXT PRIMARY KEY, name TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE anomalies(
   run TEXT NOT NULL, pos INTEGER NOT NULL, ord INTEGER NOT NULL, at INTEGER NOT NULL,
@@ -56,49 +68,56 @@ CREATE INDEX set_tags_by_value ON set_tags(kind, value);
 CREATE TABLE game_champs(game_id TEXT NOT NULL, series_id TEXT NOT NULL, started_at INTEGER NOT NULL,
   champ TEXT NOT NULL, team TEXT, partner TEXT, fuse TEXT, won INTEGER NOT NULL, seconds INTEGER NOT NULL,
   damage INTEGER NOT NULL, clean_hits INTEGER NOT NULL, punish_hits INTEGER NOT NULL, throws INTEGER NOT NULL,
-  saves INTEGER NOT NULL, max_combo INTEGER NOT NULL, length_s INTEGER NOT NULL,
+  saves INTEGER NOT NULL, max_combo INTEGER NOT NULL, length_s INTEGER NOT NULL, account TEXT NOT NULL DEFAULT '',
   PRIMARY KEY(game_id, champ)) WITHOUT ROWID;
-CREATE INDEX game_champs_by_champ ON game_champs(champ, started_at);
-CREATE INDEX game_champs_by_start ON game_champs(started_at);
-CREATE INDEX game_champs_by_team ON game_champs(team, started_at);
+CREATE INDEX game_champs_by_champ ON game_champs(account, champ, started_at);
+CREATE INDEX game_champs_by_start ON game_champs(account, started_at);
+CREATE INDEX game_champs_by_team ON game_champs(account, team, started_at);
 CREATE TABLE game_versus(game_id TEXT NOT NULL, started_at INTEGER NOT NULL, champ TEXT NOT NULL,
-  their_champ TEXT NOT NULL, won INTEGER NOT NULL, PRIMARY KEY(game_id, champ, their_champ)) WITHOUT ROWID;
-CREATE INDEX game_versus_by_champ ON game_versus(champ, started_at);
+  their_champ TEXT NOT NULL, won INTEGER NOT NULL, account TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(game_id, champ, their_champ)) WITHOUT ROWID;
+CREATE INDEX game_versus_by_champ ON game_versus(account, champ, started_at);
 CREATE TABLE game_special(game_id TEXT NOT NULL, started_at INTEGER NOT NULL, champ TEXT NOT NULL,
-  name TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY(game_id, champ, name)) WITHOUT ROWID;
+  name TEXT NOT NULL, value INTEGER NOT NULL, account TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(game_id, champ, name)) WITHOUT ROWID;
 CREATE TABLE game_opps(game_id TEXT NOT NULL, series_id TEXT NOT NULL, started_at INTEGER NOT NULL,
   puuid TEXT NOT NULL, their_team TEXT, their_fuse TEXT, my_team TEXT, my_fuse TEXT, won INTEGER NOT NULL,
-  PRIMARY KEY(game_id, puuid)) WITHOUT ROWID;
-CREATE INDEX game_opps_by_opp ON game_opps(puuid, started_at);
-CREATE INDEX game_opps_by_team ON game_opps(puuid, their_team);
+  account TEXT NOT NULL DEFAULT '', PRIMARY KEY(game_id, puuid)) WITHOUT ROWID;
+CREATE INDEX game_opps_by_opp ON game_opps(account, puuid, started_at);
+CREATE INDEX game_opps_by_team ON game_opps(account, puuid, their_team);
 CREATE INDEX game_opps_by_set ON game_opps(series_id);
 CREATE TABLE set_summary(series_id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, team TEXT,
-  result TEXT NOT NULL);  -- 'w' | 'l' | 'e' once closed, 'o' while open
-CREATE INDEX set_summary_by_start ON set_summary(started_at);
-CREATE TABLE team_totals(team TEXT PRIMARY KEY, sets_won INTEGER NOT NULL, sets_lost INTEGER NOT NULL,
-  games_won INTEGER NOT NULL, games_lost INTEGER NOT NULL, length_s INTEGER NOT NULL, last_at INTEGER NOT NULL);
-CREATE TABLE team_fuses(team TEXT NOT NULL, fuse TEXT NOT NULL, games INTEGER NOT NULL,
-  PRIMARY KEY(team, fuse)) WITHOUT ROWID;
-CREATE TABLE char_totals(champ TEXT PRIMARY KEY, sets_won INTEGER NOT NULL, sets_lost INTEGER NOT NULL,
+  result TEXT NOT NULL, account TEXT NOT NULL DEFAULT '');  -- 'w' | 'l' | 'e' once closed, 'o' while open
+CREATE INDEX set_summary_by_start ON set_summary(account, started_at);
+-- The kept totals: one set of rows per account.
+CREATE TABLE team_totals(account TEXT NOT NULL, team TEXT NOT NULL, sets_won INTEGER NOT NULL, sets_lost INTEGER NOT NULL,
+  games_won INTEGER NOT NULL, games_lost INTEGER NOT NULL, length_s INTEGER NOT NULL, last_at INTEGER NOT NULL,
+  PRIMARY KEY(account, team)) WITHOUT ROWID;
+CREATE TABLE team_fuses(account TEXT NOT NULL, team TEXT NOT NULL, fuse TEXT NOT NULL, games INTEGER NOT NULL,
+  PRIMARY KEY(account, team, fuse)) WITHOUT ROWID;
+CREATE TABLE char_totals(account TEXT NOT NULL, champ TEXT NOT NULL, sets_won INTEGER NOT NULL, sets_lost INTEGER NOT NULL,
   games_won INTEGER NOT NULL, games_lost INTEGER NOT NULL, seconds INTEGER NOT NULL, damage INTEGER NOT NULL,
   clean_hits INTEGER NOT NULL, punish_hits INTEGER NOT NULL, throws INTEGER NOT NULL, saves INTEGER NOT NULL,
-  best_combo INTEGER NOT NULL, length_s INTEGER NOT NULL, last_at INTEGER NOT NULL);
-CREATE TABLE char_special(champ TEXT NOT NULL, name TEXT NOT NULL, total INTEGER NOT NULL, games INTEGER NOT NULL,
-  PRIMARY KEY(champ, name)) WITHOUT ROWID;
-CREATE TABLE partner_totals(champ TEXT NOT NULL, partner TEXT NOT NULL, games_won INTEGER NOT NULL,
-  games_lost INTEGER NOT NULL, PRIMARY KEY(champ, partner)) WITHOUT ROWID;
-CREATE TABLE versus_totals(champ TEXT NOT NULL, their_champ TEXT NOT NULL, games_won INTEGER NOT NULL,
-  games_lost INTEGER NOT NULL, PRIMARY KEY(champ, their_champ)) WITHOUT ROWID;
+  best_combo INTEGER NOT NULL, length_s INTEGER NOT NULL, last_at INTEGER NOT NULL,
+  PRIMARY KEY(account, champ)) WITHOUT ROWID;
+CREATE TABLE char_special(account TEXT NOT NULL, champ TEXT NOT NULL, name TEXT NOT NULL, total INTEGER NOT NULL,
+  games INTEGER NOT NULL, PRIMARY KEY(account, champ, name)) WITHOUT ROWID;
+CREATE TABLE partner_totals(account TEXT NOT NULL, champ TEXT NOT NULL, partner TEXT NOT NULL, games_won INTEGER NOT NULL,
+  games_lost INTEGER NOT NULL, PRIMARY KEY(account, champ, partner)) WITHOUT ROWID;
+CREATE TABLE versus_totals(account TEXT NOT NULL, champ TEXT NOT NULL, their_champ TEXT NOT NULL, games_won INTEGER NOT NULL,
+  games_lost INTEGER NOT NULL, PRIMARY KEY(account, champ, their_champ)) WITHOUT ROWID;
 CREATE TABLE set_contrib(series_id TEXT PRIMARY KEY, contrib TEXT NOT NULL);
 CREATE TABLE lab_games(game_id TEXT PRIMARY KEY, series_id TEXT NOT NULL, started_at INTEGER NOT NULL,
   ended_at INTEGER NOT NULL, wall_ms INTEGER NOT NULL, active_ms INTEGER NOT NULL,
-  point TEXT, assist TEXT, fuse TEXT, team TEXT NOT NULL);  -- point/assist/fuse: keys; NULL when not picked
-CREATE INDEX lab_games_by_start ON lab_games(started_at);
+  point TEXT, assist TEXT, fuse TEXT, team TEXT NOT NULL,  -- point/assist/fuse: keys; NULL when not picked
+  run TEXT NOT NULL DEFAULT '', account TEXT NOT NULL DEFAULT '');
+CREATE INDEX lab_games_by_start ON lab_games(account, started_at);
 CREATE INDEX lab_games_by_session ON lab_games(series_id, team);  -- a session: one series, one team
-CREATE TABLE lab_team_totals(team TEXT PRIMARY KEY, active_ms INTEGER NOT NULL, sessions INTEGER NOT NULL,
-  last_at INTEGER NOT NULL);
-CREATE TABLE lab_team_fuses(team TEXT NOT NULL, fuse TEXT NOT NULL, sessions INTEGER NOT NULL,
-  PRIMARY KEY(team, fuse)) WITHOUT ROWID;
+CREATE INDEX lab_games_by_run ON lab_games(run);
+CREATE TABLE lab_team_totals(account TEXT NOT NULL, team TEXT NOT NULL, active_ms INTEGER NOT NULL, sessions INTEGER NOT NULL,
+  last_at INTEGER NOT NULL, PRIMARY KEY(account, team)) WITHOUT ROWID;
+CREATE TABLE lab_team_fuses(account TEXT NOT NULL, team TEXT NOT NULL, fuse TEXT NOT NULL, sessions INTEGER NOT NULL,
+  PRIMARY KEY(account, team, fuse)) WITHOUT ROWID;
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,15 +158,18 @@ pub enum AnomalyClass {
     ColdStart,
     Summary,
     Store,
+    /// A run's player line and its summaries name different players. Not a tracking problem.
+    Account,
 }
 
 impl AnomalyClass {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             AnomalyClass::Tracking => "tracking",
             AnomalyClass::ColdStart => "cold_start",
             AnomalyClass::Summary => "summary",
             AnomalyClass::Store => "store",
+            AnomalyClass::Account => "account",
         }
     }
 }
@@ -331,13 +353,16 @@ impl Journal {
         match &story.kind {
             StoryKind::GameStarted { series, game, index, picks } => {
                 let picks = serde_json::to_string(picks).map_err(|e| StoreError::Other(e.to_string()))?;
+                // A set belongs to the run that showed its first game, and takes that run's account. A game
+                // takes its set's account (the set may have been moved since it began).
+                let account = self.run_account(run)?;
                 self.conn.execute(
-                    "INSERT OR IGNORE INTO sets(series_id, started_at) VALUES (?1, ?2)",
-                    params![series.0, at],
+                    "INSERT OR IGNORE INTO sets(series_id, started_at, run, account) VALUES (?1, ?2, ?3, ?4)",
+                    params![series.0, at, run, account],
                 )?;
                 self.conn.execute(
-                    "INSERT OR IGNORE INTO games(game_id, series_id, idx, started_at, picks) \
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    "INSERT OR IGNORE INTO games(game_id, series_id, idx, started_at, picks, account) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, (SELECT account FROM sets WHERE series_id = ?2))",
                     params![game.0, series.0, index, at, picks],
                 )?;
             }
@@ -367,8 +392,10 @@ impl Journal {
                 self.conn.execute("DELETE FROM games WHERE series_id = ?1", [&series.0])?;
                 self.conn.execute("DELETE FROM set_tags WHERE series_id = ?1", [&series.0])?;
                 self.conn.execute("DELETE FROM sets WHERE series_id = ?1", [&series.0])?;
+                // Its recorded games may have been what named the run's account.
+                self.settle_accounts()?;
             }
-            StoryKind::LabGame(game) => self.add_lab_game(game)?,
+            StoryKind::LabGame(game) => self.add_lab_game(game, run)?,
             StoryKind::Anomaly { machine, state, input } => {
                 self.add_anomaly(run, pos, ord, story.at, class, machine, state, input)?;
             }
@@ -378,7 +405,8 @@ impl Journal {
 
     /// One finished training game, stored once by game id; the kept lab tables count it only when its
     /// row is new, so a replayed run changes nothing.
-    fn add_lab_game(&mut self, game: &LabGame) -> Result<()> {
+    fn add_lab_game(&mut self, game: &LabGame, run: &str) -> Result<()> {
+        let account = self.run_account(run)?;
         let point = game.point.as_ref().map(|g| champ_key(&self.roster.champion(g)));
         let assist = game.assist.as_ref().map(|g| champ_key(&self.roster.champion(g)));
         let fuse = game.fuse.as_ref().map(|g| champ_key(&self.roster.fuse(g)));
@@ -386,7 +414,7 @@ impl Journal {
         let team = team_key(point.as_deref().unwrap_or("?"), assist.as_deref().unwrap_or("?"));
         let inserted = self.conn.execute(
             "INSERT OR IGNORE INTO lab_games(game_id, series_id, started_at, ended_at, wall_ms, active_ms, point, \
-               assist, fuse, team) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+               assist, fuse, team, run, account) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 game.game.0,
                 game.series.0,
@@ -397,7 +425,9 @@ impl Journal {
                 point,
                 assist,
                 fuse,
-                team
+                team,
+                run,
+                account
             ],
         )?;
         if inserted == 0 {
@@ -411,10 +441,10 @@ impl Journal {
             |r| r.get::<_, bool>(0),
         )?;
         self.conn.execute(
-            "INSERT INTO lab_team_totals(team, active_ms, sessions, last_at) VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT(team) DO UPDATE SET active_ms = active_ms + excluded.active_ms, \
+            "INSERT INTO lab_team_totals(account, team, active_ms, sessions, last_at) VALUES (?5, ?1, ?2, ?3, ?4) \
+             ON CONFLICT(account, team) DO UPDATE SET active_ms = active_ms + excluded.active_ms, \
                sessions = sessions + excluded.sessions, last_at = max(last_at, excluded.last_at)",
-            params![team, game.active_ms, i64::from(first_of_session), game.started_at.0],
+            params![team, game.active_ms, i64::from(first_of_session), game.started_at.0, account],
         )?;
         if let Some(fuse) = fuse {
             let first_with_fuse = self.conn.query_row(
@@ -423,9 +453,9 @@ impl Journal {
                 |r| r.get::<_, bool>(0),
             )?;
             self.conn.execute(
-                "INSERT INTO lab_team_fuses(team, fuse, sessions) VALUES (?1, ?2, ?3) \
-                 ON CONFLICT(team, fuse) DO UPDATE SET sessions = sessions + excluded.sessions",
-                params![team, fuse, i64::from(first_with_fuse)],
+                "INSERT INTO lab_team_fuses(account, team, fuse, sessions) VALUES (?4, ?1, ?2, ?3) \
+                 ON CONFLICT(account, team, fuse) DO UPDATE SET sessions = sessions + excluded.sessions",
+                params![team, fuse, i64::from(first_with_fuse), account],
             )?;
         }
         Ok(())
@@ -493,14 +523,58 @@ impl Journal {
         }
     }
 
-    /// Stores the game's normalized record (as JSON) and the two columns the report reads.
-    pub(crate) fn mark_recorded(&mut self, game: &GameId, record: &GameRecord) -> Result<()> {
+    /// Stores the game's normalized record (as JSON), the two columns the report reads, and
+    /// `self_id`: the own player id the summary was read as.
+    pub(crate) fn mark_recorded(&mut self, game: &GameId, record: &GameRecord, self_id: &str) -> Result<()> {
         let json = serde_json::to_string(record).map_err(|e| StoreError::Other(e.to_string()))?;
         self.conn.execute(
-            "UPDATE games SET won = ?1, length_s = ?2, record = ?3, summary = 'recorded' WHERE game_id = ?4",
-            params![record.won, record.length_s, json, game.0],
+            "UPDATE games SET won = ?1, length_s = ?2, record = ?3, summary = 'recorded', self_id = ?5 WHERE game_id = ?4",
+            params![record.won, record.length_s, json, game.0, self_id.to_ascii_lowercase()],
         )?;
         Ok(())
+    }
+
+    /// Records that a run exists. The first call for a run wins; later ones change nothing.
+    ///
+    /// A new run has no clue of its own yet, so it starts on its neighbour's account: the nearest
+    /// earlier run's, and with none earlier the nearest later one's. That is what `settle_accounts`
+    /// gives a run with no clue, so nothing has to be settled here.
+    pub fn put_run(&mut self, run: &str, opened_at: LogTime, late: bool) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO runs(run, opened_at, late, account) VALUES (?1, ?2, ?3, coalesce( \
+               (SELECT account FROM runs WHERE run < ?1 ORDER BY run DESC LIMIT 1), \
+               (SELECT account FROM runs WHERE run > ?1 ORDER BY run LIMIT 1), ''))",
+            params![run, opened_at.0, late],
+        )?;
+        Ok(())
+    }
+
+    /// What the run's own lines have said so far: its region key and the player id of its first
+    /// player line.
+    pub fn set_run_facts(&mut self, run: &str, region: Option<&str>, line_id: Option<&str>) -> Result<()> {
+        self.conn.execute("UPDATE runs SET region = ?2, line_id = ?3 WHERE run = ?1", params![run, region, line_id])?;
+        Ok(())
+    }
+
+    /// The account of the run that showed this game's set; `''` when that run has no row.
+    pub(crate) fn game_run_account(&self, game: &GameId) -> Result<String> {
+        let account: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT r.account FROM games g JOIN sets s ON s.series_id = g.series_id JOIN runs r ON r.run = s.run \
+                 WHERE g.game_id = ?1",
+                [&game.0],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(account.unwrap_or_default())
+    }
+
+    /// The account of a run; `''` for a run with no row.
+    pub fn run_account(&self, run: &str) -> Result<String> {
+        let account: Option<String> =
+            self.conn.query_row("SELECT account FROM runs WHERE run = ?1", [run], |r| r.get(0)).optional()?;
+        Ok(account.unwrap_or_default())
     }
 
     /// Tags the set with what a recorded game shows: `champ` for every known champion on either
@@ -601,11 +675,12 @@ impl Journal {
         );
         let _ = writeln!(
             out,
-            "anomalies: {} tracking, {} cold start, {} summary, {} store\n",
+            "anomalies: {} tracking, {} cold start, {} summary, {} store, {} account\n",
             anomalies_in("tracking")?,
             anomalies_in("cold_start")?,
             anomalies_in("summary")?,
             anomalies_in("store")?,
+            anomalies_in("account")?,
         );
 
         let mut sets = self.conn.prepare(
@@ -667,6 +742,66 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let j = Journal::create(&tmp.path().join("journal.db")).unwrap();
         for (name, table) in [("sets_by_start", "sets"), ("games_by_start", "games"), ("lab_games_by_session", "lab_games")] {
+            let found: Option<String> = j
+                .conn
+                .query_row("SELECT tbl_name FROM sqlite_master WHERE type = 'index' AND name = ?1", [name], |r| r.get(0))
+                .optional()
+                .unwrap();
+            assert_eq!(found.as_deref(), Some(table), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_schema_is_version_9() {
+        assert_eq!(SCHEMA_VERSION, 9);
+    }
+
+    fn new_journal() -> (TempDir, Journal) {
+        let tmp = TempDir::new().unwrap();
+        let j = Journal::create(&tmp.path().join("journal.db")).unwrap();
+        (tmp, j)
+    }
+
+    #[test]
+    fn a_run_is_recorded_once() {
+        let (_tmp, mut j) = new_journal();
+        j.put_run("run-1", LogTime(5), true).unwrap();
+        j.put_run("run-1", LogTime(99), false).unwrap();
+        let row: (i64, i64, i64) = j
+            .conn
+            .query_row("SELECT count(*), max(opened_at), max(late) FROM runs", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        assert_eq!(row, (1, 5, 1));
+        assert_eq!(j.run_account("run-1").unwrap(), "");
+        assert_eq!(j.run_account("no such run").unwrap(), "");
+    }
+
+    #[test]
+    fn run_facts_are_stored() {
+        let (_tmp, mut j) = new_journal();
+        j.put_run("run-1", LogTime(5), false).unwrap();
+        j.set_run_facts("run-1", Some("eu"), None).unwrap();
+        j.set_run_facts("run-1", Some("eu"), Some("00000000-0000-5000-8000-000000000001")).unwrap();
+        let row: (Option<String>, Option<String>) =
+            j.conn.query_row("SELECT region, line_id FROM runs WHERE run = 'run-1'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(row, (Some("eu".to_string()), Some("00000000-0000-5000-8000-000000000001".to_string())));
+    }
+
+    #[test]
+    fn a_set_and_a_lab_game_carry_their_run() {
+        let (_tmp, mut j) = new_journal();
+        crate::testdata::log_set(&mut j, "s1", &["g1"], 1_000, true);
+        crate::testdata::lab(&mut j, "lab1", Some("lux"), Some("thresh"), None, 5_000, 2_000);
+        let set: (String, String) = j.conn.query_row("SELECT run, account FROM sets", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let lab: (String, String) = j.conn.query_row("SELECT run, account FROM lab_games", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let game: String = j.conn.query_row("SELECT account FROM games", [], |r| r.get(0)).unwrap();
+        assert_eq!((set, lab, game), (("r".into(), "".into()), ("r".into(), "".into()), "".to_string()));
+    }
+
+    #[test]
+    fn rows_of_a_run_are_indexed_by_it() {
+        let (_tmp, j) = new_journal();
+        for (name, table) in [("sets_by_run", "sets"), ("lab_games_by_run", "lab_games")] {
             let found: Option<String> = j
                 .conn
                 .query_row("SELECT tbl_name FROM sqlite_master WHERE type = 'index' AND name = ?1", [name], |r| r.get(0))
@@ -868,6 +1003,7 @@ mod tests {
         }
         let kept = crate::totals::read_kept(&j.conn).unwrap();
         assert_eq!(kept, crate::totals::recompute_from_rows(&j.conn).unwrap());
+        let kept = crate::totals::single(&kept);
         let lux_thresh = kept.lab_teams.iter().find(|t| t.team == "lux+thresh").unwrap();
         assert_eq!((lux_thresh.active_ms, lux_thresh.sessions, lux_thresh.last_at), (21_000, 3, 100_000));
         assert_eq!(kept.lab_fuses.len(), 2);
@@ -891,6 +1027,7 @@ mod tests {
         j.apply("r", 9, 0, &other, AnomalyClass::Tracking).unwrap();
         let kept = crate::totals::read_kept(&j.conn).unwrap();
         assert_eq!(kept, crate::totals::recompute_from_rows(&j.conn).unwrap());
+        let kept = crate::totals::single(&kept);
         let team = kept.lab_teams.iter().find(|t| t.team == "lux+thresh").unwrap();
         assert_eq!((team.active_ms, team.sessions), (188_000, 2));
         assert_eq!(kept.lab_fuses.iter().map(|f| f.sessions).collect::<Vec<_>>(), [2]);

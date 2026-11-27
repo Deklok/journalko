@@ -6,6 +6,12 @@ const set = (seriesId: string, scope: number): Screen => ({ tab: 'history', set:
 const home: Screen = { tab: 'home', set: null, preset: null, rival: null };
 
 describe('screen machine', () => {
+  it('account: a switch keeps the tab and drops what belonged to the old account', () => {
+    const before: Screen = { tab: 'rivals', set: { seriesId: 's', scope: 2 }, preset: { filter: { character: 'lux' }, n: 4 }, rival: 'x' };
+    expect(step(before, { t: 'account' })).toEqual({ tab: 'rivals', set: null, preset: null, rival: null });
+    expect(step(home, { t: 'account' })).toEqual(home);
+  });
+
   it('history: open goes to the whole set', () => {
     expect(step(history, { t: 'open', seriesId: 'a' })).toEqual(set('a', 0));
   });

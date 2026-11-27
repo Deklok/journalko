@@ -25,6 +25,8 @@ export type ScreenEvent =
   | { t: 'back' }
   | { t: 'gone' }
   | { t: 'tab'; tab: Tab }
+  // Another account is on screen: the tab stays, everything picked under the old account goes.
+  | { t: 'account' }
   // From the Rivals tab or a name: the Rivals tab with this rival picked.
   | { t: 'rival'; id: string }
   // From Home or Characters: History with this filter and, when named, this set picked.
@@ -33,6 +35,7 @@ export type ScreenEvent =
 export function step(s: Screen, e: ScreenEvent): Screen {
   if (e.t === 'open') return { ...s, set: { seriesId: e.seriesId, scope: 0 } };
   if (e.t === 'rival') return { tab: 'rivals', set: null, preset: null, rival: e.id };
+  if (e.t === 'account') return { tab: s.tab, set: null, preset: null, rival: null };
   if (e.t === 'tab') return TABS.includes(e.tab) ? { ...s, tab: e.tab, set: null, preset: null } : s;
   if (e.t === 'history') {
     return {

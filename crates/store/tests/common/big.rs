@@ -14,7 +14,10 @@ use serde_json::Value;
 
 /// The player's id in the generated data; the same as the fixtures', so their state.db identity works.
 pub const BIG_SELF: &str = "00000000-0000-5000-8000-000000000001";
+/// A second made-up own player id, for a journal played by two accounts.
+pub const BIG_SECOND: &str = "00000000-0000-5000-8000-0000000000aa";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BigSpec {
     pub sets: u32,
     pub games: u32,
@@ -22,9 +25,15 @@ pub struct BigSpec {
     /// Training sessions (one game each), in the mornings of the days that have sets.
     pub lab_sessions: u32,
     pub seed: u64,
+    /// `Some(n)`: from the n-th day that has sets (counting from 0) everything is played by
+    /// `BIG_SECOND`; before it, and with `None`, by `BIG_SELF`.
+    pub second_account_from_day: Option<u32>,
 }
 
-pub const FULL: BigSpec = BigSpec { sets: 1_500, games: 5_000, teams: 40, lab_sessions: 500, seed: 7 };
+pub const FULL: BigSpec =
+    BigSpec { sets: 1_500, games: 5_000, teams: 40, lab_sessions: 500, seed: 7, second_account_from_day: None };
+/// `FULL` with its last third of days played by a second account (about 1,000 and 500 sets).
+pub const FULL_SPLIT: BigSpec = BigSpec { second_account_from_day: Some(60), ..FULL };
 
 /// What `write_big` wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -360,7 +369,7 @@ fn dashed(guid32: &str) -> String {
 }
 
 /// One summary from the template, with the game's ids, time, teams, outcome and stats changed.
-fn summary(template: &Value, set: &Set, game: &Game, roster: &Roster, rng: &mut Rng) -> Vec<u8> {
+fn summary(template: &Value, self_id: &str, set: &Set, game: &Game, roster: &Roster, rng: &mut Rng) -> Vec<u8> {
     let mut v = template.clone();
     let opp = format!("big-opp-{:04}", set.opponent);
     v["SeriesInfo"]["SeriesID"] = Value::from(set.series.clone());
@@ -374,7 +383,7 @@ fn summary(template: &Value, set: &Set, game: &Game, roster: &Roster, rng: &mut 
     v["LobbyInfo"]["LobbyID"] = Value::from(rng.uuid());
     v["Outcome"]["WinningTeam"] = Value::from(if game.won { 0 } else { 1 });
     let sides = [
-        (BIG_SELF.to_string(), game.mine, game.my_fuse, game.won),
+        (self_id.to_string(), game.mine, game.my_fuse, game.won),
         (opp, set.theirs, set.their_fuse, !game.won),
     ];
     for (team, (puuid, champs, fuse, won)) in sides.iter().enumerate() {
@@ -444,6 +453,15 @@ pub fn write_big(data: &DataDir, spec: &BigSpec) -> BigCounts {
             lines.extend(lab_lines(start, *pair, *fuse, &roster, &mut lab_rng));
         }
         lines.extend(day_sets.iter().flat_map(|s| set_lines(s, &roster)));
+        // Every run opens with its region line, as the game writes it: the first account plays in
+        // the Americas, the second in Europe.
+        let second = spec.second_account_from_day.is_some_and(|from| file as u32 >= from);
+        let opened = lines[0].0 - 30_000;
+        let region = if second { "eu" } else { "am" };
+        lines.insert(
+            0,
+            (opened, format!("{}LogLionOnlinePlatformSubsystem: Warning: Looking For Affinity \"{region}\" in client config", stamp(opened))),
+        );
         let mut log = RunLog::open(&data.logs()).unwrap();
         log.start(RunHeader { file_id: file as u64 + 1, start: 0, opened_at: LogTime(lines[0].0 - 60_000) }).unwrap();
         for (i, (_, text)) in lines.iter().enumerate() {
@@ -452,9 +470,17 @@ pub fn write_big(data: &DataDir, spec: &BigSpec) -> BigCounts {
         log.sync().unwrap();
         log.close(LogTime(lines[lines.len() - 1].0 + 60_000), true).unwrap();
     }
+    // Which account played each day: the days are numbered as the run files are.
+    let day_index = |set: &Set| by_day.iter().position(|day| day[0].start.div_euclid(DAY_MS) == set.start.div_euclid(DAY_MS)).unwrap_or(0);
+    let player_of = |set: &Set| match spec.second_account_from_day {
+        // The second account has no name yet: the picker labels it by its region.
+        Some(from) if day_index(set) as u32 >= from => (BIG_SECOND, None),
+        _ => (BIG_SELF, Some("Owner")),
+    };
     for set in &sets {
         counts.sets += 1;
         let on_last_day = set.start.div_euclid(DAY_MS) == last_day;
+        let (self_id, self_name) = player_of(set);
         for (n, game) in set.games.iter().enumerate() {
             counts.games += 1;
             let id = GameId(game.id.clone());
@@ -463,8 +489,11 @@ pub fn write_big(data: &DataDir, spec: &BigSpec) -> BigCounts {
                 counts.pending += 1;
                 continue;
             }
-            std::fs::write(data.summary(&id), summary(&template, set, game, &roster, &mut rng)).unwrap();
-            let names = serde_json::json!({ BIG_SELF: "Owner", format!("big-opp-{:04}", set.opponent): format!("Rival{:04}", set.opponent) });
+            std::fs::write(data.summary(&id), summary(&template, self_id, set, game, &roster, &mut rng)).unwrap();
+            let mut names = serde_json::json!({ format!("big-opp-{:04}", set.opponent): format!("Rival{:04}", set.opponent) });
+            if let Some(name) = self_name {
+                names[self_id] = serde_json::Value::from(name);
+            }
             std::fs::write(data.names(&id), serde_json::to_vec(&names).unwrap()).unwrap();
         }
     }

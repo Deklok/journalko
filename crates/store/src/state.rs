@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use journal_core::ids::{GameId, LogTime};
 use journal_core::machine::fetch::{FetchState, GiveUp};
+use journal_core::region::RegionKey;
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 
 use crate::{Result, StoreError};
@@ -28,7 +29,13 @@ CREATE TABLE identity(puuid TEXT PRIMARY KEY, first_seen INTEGER NOT NULL);
 /// without a version change (an older build simply ignores the table).
 const SETTINGS: &str = "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);";
 
-const JOB_COLUMNS: &str = "game_id, ended_at, state, requests, due, detail";
+/// Added after version 1 shipped, at open when it is missing, again without a version change: an
+/// older build names its six columns in every statement and never sees this one, so it can still
+/// open the file after a roll-back. The region key of the run the game was played in, or NULL.
+const REGION_COLUMN_EXISTS: &str = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('fetch_jobs') WHERE name = 'region')";
+const ADD_REGION_COLUMN: &str = "ALTER TABLE fetch_jobs ADD COLUMN region TEXT";
+
+const JOB_COLUMNS: &str = "game_id, ended_at, state, requests, due, detail, region";
 
 impl From<rusqlite::Error> for StoreError {
     fn from(e: rusqlite::Error) -> Self {
@@ -41,6 +48,8 @@ pub struct Job {
     pub game: GameId,
     pub ended_at: LogTime,
     pub state: FetchState,
+    /// The region of the run the game was played in. `None`: the run had none.
+    pub region: Option<RegionKey>,
 }
 
 pub struct StateDb {
@@ -91,6 +100,8 @@ fn job_from_row(row: &Row<'_>) -> Result<Job> {
     let requests: i64 = row.get(3)?;
     let due: Option<i64> = row.get(4)?;
     let detail: Option<String> = row.get(5)?;
+    // Text that is not a key reads as no region: the job then falls back to the Riot Client's answer.
+    let region = row.get::<_, Option<String>>(6)?.as_deref().and_then(RegionKey::parse);
     let count = u8::try_from(requests).map_err(|_| corrupt("requests", &game))?;
     let state = match state.as_str() {
         "scheduled" => FetchState::Scheduled {
@@ -112,7 +123,7 @@ fn job_from_row(row: &Row<'_>) -> Result<Job> {
         }),
         _ => return Err(corrupt("state", &game)),
     };
-    Ok(Job { game: GameId(game), ended_at: LogTime(ended_at), state })
+    Ok(Job { game: GameId(game), ended_at: LogTime(ended_at), state, region })
 }
 
 /// How long any `state.db` lock is waited for.
@@ -137,6 +148,20 @@ fn set_wal(conn: &Connection) -> Result<()> {
     };
     conn.busy_timeout(LOCK_WAIT)?;
     Ok(result?)
+}
+
+/// Two threads may open the file at once: the write lock is taken first and the column looked for
+/// under it, so only one of them adds it.
+fn add_region_column(conn: &mut Connection) -> Result<()> {
+    if conn.query_row(REGION_COLUMN_EXISTS, [], |r| r.get::<_, bool>(0))? {
+        return Ok(());
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !tx.query_row(REGION_COLUMN_EXISTS, [], |r| r.get::<_, bool>(0))? {
+        tx.execute_batch(ADD_REGION_COLUMN)?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 impl StateDb {
@@ -165,16 +190,32 @@ impl StateDb {
             )));
         }
         conn.execute_batch(SETTINGS)?;
+        add_region_column(&mut conn)?;
         Ok(StateDb { conn })
     }
 
-    /// Adds a job. Returns false, touching nothing, when a job for this game already exists.
-    pub fn add_job(&mut self, game: &GameId, ended_at: LogTime, state: &FetchState) -> Result<bool> {
+    /// Adds a job, with the region of the run its game was played in. Returns false, touching
+    /// nothing, when a job for this game already exists. No later save changes the region.
+    pub fn add_job(
+        &mut self,
+        game: &GameId,
+        ended_at: LogTime,
+        state: &FetchState,
+        region: Option<&RegionKey>,
+    ) -> Result<bool> {
         let c = to_columns(state);
         let n = self.conn.execute(
-            "INSERT OR IGNORE INTO fetch_jobs(game_id, ended_at, state, requests, due, detail) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![game.0, ended_at.0, c.state, i64::from(c.requests.unwrap_or(0)), c.due, c.detail],
+            "INSERT OR IGNORE INTO fetch_jobs(game_id, ended_at, state, requests, due, detail, region) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                game.0,
+                ended_at.0,
+                c.state,
+                i64::from(c.requests.unwrap_or(0)),
+                c.due,
+                c.detail,
+                region.map(RegionKey::as_str)
+            ],
         )?;
         Ok(n == 1)
     }
@@ -303,7 +344,7 @@ mod tests {
             FetchState::GaveUp(GiveUp::Region),
         ];
         let game = g("game-1");
-        db.add_job(&game, LogTime(100), &FetchState::Scheduled { requests: 0, due: LogTime(1) }).unwrap();
+        db.add_job(&game, LogTime(100), &FetchState::Scheduled { requests: 0, due: LogTime(1) }, None).unwrap();
         for s in states {
             db.save_job(&game, &s).unwrap();
             let job = db.job(&game).unwrap().unwrap();
@@ -318,10 +359,10 @@ mod tests {
     fn drop_open_jobs_removes_only_unfinished_jobs_of_those_games() {
         let (_d, mut db) = open_tmp();
         let sched = FetchState::Scheduled { requests: 0, due: LogTime(0) };
-        db.add_job(&g("a"), LogTime(1), &sched).unwrap();
-        db.add_job(&g("b"), LogTime(2), &FetchState::Done).unwrap();
-        db.add_job(&g("c"), LogTime(3), &FetchState::WaitingForClient { requests: 1 }).unwrap();
-        db.add_job(&g("other"), LogTime(4), &sched).unwrap();
+        db.add_job(&g("a"), LogTime(1), &sched, None).unwrap();
+        db.add_job(&g("b"), LogTime(2), &FetchState::Done, None).unwrap();
+        db.add_job(&g("c"), LogTime(3), &FetchState::WaitingForClient { requests: 1 }, None).unwrap();
+        db.add_job(&g("other"), LogTime(4), &sched, None).unwrap();
         assert_eq!(db.drop_open_jobs(&[g("a"), g("b"), g("c"), g("missing")]).unwrap(), 2);
         let left: Vec<String> = db.all_jobs().unwrap().into_iter().map(|j| j.game.0).collect();
         assert_eq!(left, ["b", "other"]);
@@ -333,9 +374,9 @@ mod tests {
         let (_d, mut db) = open_tmp();
         let game = g("game-1");
         let first = FetchState::Scheduled { requests: 0, due: LogTime(5) };
-        assert!(db.add_job(&game, LogTime(1), &first).unwrap());
+        assert!(db.add_job(&game, LogTime(1), &first, None).unwrap());
         db.save_job(&game, &FetchState::InFlight { requests: 2 }).unwrap();
-        assert!(!db.add_job(&game, LogTime(99), &first).unwrap());
+        assert!(!db.add_job(&game, LogTime(99), &first, None).unwrap());
         let job = db.job(&game).unwrap().unwrap();
         assert_eq!(job.state, FetchState::InFlight { requests: 2 });
         assert_eq!(job.ended_at, LogTime(1));
@@ -347,7 +388,7 @@ mod tests {
         let path = dir.path().join("state.db");
         {
             let mut db = StateDb::open(&path).unwrap();
-            db.add_job(&g("a"), LogTime(10), &FetchState::InFlight { requests: 3 }).unwrap();
+            db.add_job(&g("a"), LogTime(10), &FetchState::InFlight { requests: 3 }, None).unwrap();
             db.add_identity("p1", LogTime(5)).unwrap();
         }
         let db = StateDb::open(&path).unwrap();
@@ -371,7 +412,7 @@ mod tests {
         let path = dir.path().join("state.db");
         let mut db = StateDb::open(&path).unwrap();
         let game = g("a");
-        db.add_job(&game, LogTime(1), &FetchState::Scheduled { requests: 0, due: LogTime(2) }).unwrap();
+        db.add_job(&game, LogTime(1), &FetchState::Scheduled { requests: 0, due: LogTime(2) }, None).unwrap();
         db.save_job(&game, &FetchState::InFlight { requests: 3 }).unwrap();
         db.save_job(&game, &FetchState::Done).unwrap();
         let raw = rusqlite::Connection::open(&path).unwrap();
@@ -386,12 +427,12 @@ mod tests {
     fn open_jobs_skips_finished_ones_and_orders_by_game_end() {
         let (_d, mut db) = open_tmp();
         let sched = FetchState::Scheduled { requests: 0, due: LogTime(0) };
-        db.add_job(&g("c"), LogTime(30), &sched).unwrap();
-        db.add_job(&g("b"), LogTime(10), &sched).unwrap();
-        db.add_job(&g("a"), LogTime(10), &sched).unwrap();
-        db.add_job(&g("d"), LogTime(5), &FetchState::Done).unwrap();
-        db.add_job(&g("e"), LogTime(6), &FetchState::GaveUp(GiveUp::TooOld)).unwrap();
-        db.add_job(&g("f"), LogTime(20), &FetchState::WaitingForClient { requests: 1 }).unwrap();
+        db.add_job(&g("c"), LogTime(30), &sched, None).unwrap();
+        db.add_job(&g("b"), LogTime(10), &sched, None).unwrap();
+        db.add_job(&g("a"), LogTime(10), &sched, None).unwrap();
+        db.add_job(&g("d"), LogTime(5), &FetchState::Done, None).unwrap();
+        db.add_job(&g("e"), LogTime(6), &FetchState::GaveUp(GiveUp::TooOld), None).unwrap();
+        db.add_job(&g("f"), LogTime(20), &FetchState::WaitingForClient { requests: 1 }, None).unwrap();
         let open: Vec<String> = db.open_jobs().unwrap().into_iter().map(|j| j.game.0).collect();
         assert_eq!(open, ["a", "b", "f", "c"]);
         assert_eq!(db.all_jobs().unwrap().len(), 6);
@@ -476,5 +517,86 @@ mod tests {
         // about 3.2 s. A retry counted in attempts could wait that long up to 100 times.
         let waited = started.elapsed();
         assert!(waited >= Duration::from_millis(1500) && waited < Duration::from_millis(5000), "{waited:?}");
+    }
+
+    fn eu() -> RegionKey {
+        RegionKey::parse("eu").unwrap()
+    }
+
+    #[test]
+    fn a_job_keeps_its_region_through_every_state() {
+        let (_d, mut db) = open_tmp();
+        db.add_job(&g("a"), LogTime(0), &FetchState::Scheduled { requests: 0, due: LogTime(15_000) }, Some(&eu())).unwrap();
+        for state in [
+            FetchState::InFlight { requests: 1 },
+            FetchState::Scheduled { requests: 1, due: LogTime(45_000) },
+            FetchState::Done,
+        ] {
+            db.save_job(&g("a"), &state).unwrap();
+            assert_eq!(db.job(&g("a")).unwrap().unwrap().region, Some(eu()), "{state:?}");
+        }
+        assert_eq!(db.all_jobs().unwrap()[0].region, Some(eu()));
+        db.add_job(&g("b"), LogTime(1), &FetchState::WaitingForClient { requests: 0 }, Some(&eu())).unwrap();
+        assert_eq!(db.open_jobs().unwrap()[0].region, Some(eu()));
+    }
+
+    #[test]
+    fn a_job_without_a_region_reads_none() {
+        let (_d, mut db) = open_tmp();
+        db.add_job(&g("a"), LogTime(0), &FetchState::Done, None).unwrap();
+        assert_eq!(db.job(&g("a")).unwrap().unwrap().region, None);
+    }
+
+    /// The two statements `0.9.0` runs against `fetch_jobs`, word for word.
+    const OLD_INSERT: &str = "INSERT OR IGNORE INTO fetch_jobs(game_id, ended_at, state, requests, due, detail) \
+                              VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+    const OLD_SELECT: &str = "SELECT game_id, ended_at, state, requests, due, detail FROM fetch_jobs WHERE game_id = ?1";
+
+    #[test]
+    fn a_state_db_made_by_0_9_0_gains_the_column_and_keeps_its_jobs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        {
+            let old = rusqlite::Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V1).unwrap();
+            old.pragma_update(None, "user_version", 1).unwrap();
+            old.execute(OLD_INSERT, params!["a", 100, "scheduled", 2, 45_000, Option::<String>::None]).unwrap();
+        }
+        let mut db = StateDb::open(&path).unwrap();
+        let job = db.job(&g("a")).unwrap().unwrap();
+        assert_eq!(job.state, FetchState::Scheduled { requests: 2, due: LogTime(45_000) });
+        assert_eq!((job.ended_at, job.region), (LogTime(100), None));
+        let apac = RegionKey::parse("apac").unwrap();
+        assert!(db.add_job(&g("b"), LogTime(200), &FetchState::Done, Some(&apac)).unwrap());
+        assert_eq!(db.job(&g("b")).unwrap().unwrap().region, Some(apac));
+        let version: i64 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(version, 1);
+        // Opening it again adds nothing and loses nothing.
+        drop(db);
+        let db = StateDb::open(&path).unwrap();
+        assert_eq!(db.all_jobs().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_0_9_0_statements_still_work_on_the_new_file() {
+        let (dir, mut db) = open_tmp();
+        db.add_job(&g("new"), LogTime(1), &FetchState::Done, Some(&eu())).unwrap();
+        drop(db);
+        let old = rusqlite::Connection::open(dir.path().join("state.db")).unwrap();
+        let version: i64 = old.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(version, 1, "0.9.0 refuses any other version");
+        assert_eq!(old.execute(OLD_INSERT, params!["old", 5, "done", 0, Option::<i64>::None, Option::<String>::None]).unwrap(), 1);
+        for game in ["old", "new"] {
+            let state: String = old.query_row(OLD_SELECT, params![game], |r| r.get(2)).unwrap();
+            assert_eq!(state, "done");
+        }
+    }
+
+    #[test]
+    fn a_stored_region_that_is_not_a_key_reads_none() {
+        let (_d, mut db) = open_tmp();
+        db.add_job(&g("a"), LogTime(0), &FetchState::Done, Some(&eu())).unwrap();
+        db.conn.execute("UPDATE fetch_jobs SET region = 'not a key!'", []).unwrap();
+        assert_eq!(db.job(&g("a")).unwrap().unwrap().region, None);
     }
 }

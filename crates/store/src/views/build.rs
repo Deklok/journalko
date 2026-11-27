@@ -196,6 +196,7 @@ pub fn set_detail(set: &SetFacts, names: &Names, roster: &Roster) -> SetDetail {
         }
     }
     SetDetail {
+        account: String::new(),
         series_id: set.series_id.clone(),
         started_at_ms: set.started_at_ms,
         live: !set.closed,

@@ -1,5 +1,6 @@
 use journal_core::ids::GameId;
 use journal_core::machine::fetch::Outcome;
+use journal_core::region::RegionKey;
 use journal_sources::riot::{download_allowed, Riot, RiotHttp};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -13,6 +14,8 @@ const GAME: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 struct Scenario {
     token_status: u16,
     region: String,
+    /// The status of the Riot Client's region answer.
+    region_status: u16,
     lookup_status: u16,
     /// None: a lookup body that points at the fake download.
     lookup_body: Option<String>,
@@ -28,6 +31,7 @@ impl Default for Scenario {
         Scenario {
             token_status: 200,
             region: "NA".into(),
+            region_status: 200,
             lookup_status: 200,
             lookup_body: None,
             lookup_delay: Duration::ZERO,
@@ -82,15 +86,18 @@ impl Fake {
 
     fn client(&self, allow: fn(&str) -> bool) -> RiotHttp {
         let base = format!("http://127.0.0.1:{}", self.port);
-        RiotHttp::with_bases(self.lockfile.clone(), base.clone(), base, allow)
+        // Each region's server is the same fake under its own path, so a test can tell them apart.
+        let servers = ["am", "eu", "apac"].iter().map(|k| (k.to_string(), format!("{base}/sgp-{k}"))).collect();
+        RiotHttp::with_bases(self.lockfile.clone(), base, servers, allow)
     }
 
-    fn count(&self, prefix: &str) -> usize {
-        self.seen.lock().unwrap().iter().filter(|s| s.url.starts_with(prefix)).count()
+    /// Requests whose address holds `part`.
+    fn count(&self, part: &str) -> usize {
+        self.seen.lock().unwrap().iter().filter(|s| s.url.contains(part)).count()
     }
 
-    fn first(&self, prefix: &str) -> Seen {
-        self.seen.lock().unwrap().iter().find(|s| s.url.starts_with(prefix)).cloned().unwrap()
+    fn first(&self, part: &str) -> Seen {
+        self.seen.lock().unwrap().iter().find(|s| s.url.contains(part)).cloned().unwrap()
     }
 }
 
@@ -117,8 +124,8 @@ fn handle(req: tiny_http::Request, s: &Scenario, log: &Mutex<Vec<Seen>>, port: u
         let _ = req.respond(tiny_http::Response::from_string(body).with_status_code(s.token_status).with_header(json));
     } else if url.starts_with("/riotclient/region-locale") {
         let body = format!(r#"{{"locale":"en_GB","region":"{}","webLanguage":"en","webRegion":"na"}}"#, s.region);
-        let _ = req.respond(tiny_http::Response::from_string(body).with_header(json));
-    } else if url.starts_with("/match-history-query/") {
+        let _ = req.respond(tiny_http::Response::from_string(body).with_status_code(s.region_status).with_header(json));
+    } else if url.contains("/match-history-query/") {
         std::thread::sleep(s.lookup_delay);
         let body = s.lookup_body.clone().unwrap_or_else(|| {
             format!(r#"{{"matchFileURLs":["http://127.0.0.1:{port}/bucket/summary.bin?X-Amz-Signature=1"]}}"#)
@@ -149,7 +156,7 @@ fn game() -> GameId {
 
 fn run(s: Scenario) -> (journal_sources::riot::FetchResult, Fake) {
     let fake = Fake::start(s);
-    let r = fake.client(accept_all).fetch_summary(&game());
+    let r = fake.client(accept_all).fetch_summary(&game(), None);
     (r, fake)
 }
 
@@ -210,10 +217,10 @@ fn outcomes_follow_the_table() {
     // no lockfile
     let fake = Fake::start(Scenario::default());
     std::fs::remove_file(&fake.lockfile).unwrap();
-    assert_eq!(fake.client(accept_all).fetch_summary(&game()).outcome, Outcome::NoClient);
+    assert_eq!(fake.client(accept_all).fetch_summary(&game(), None).outcome, Outcome::NoClient);
     // malformed lockfile
     std::fs::write(&fake.lockfile, "not a lockfile").unwrap();
-    assert_eq!(fake.client(accept_all).fetch_summary(&game()).outcome, Outcome::NoClient);
+    assert_eq!(fake.client(accept_all).fetch_summary(&game(), None).outcome, Outcome::NoClient);
 }
 
 #[test]
@@ -222,7 +229,7 @@ fn no_request_reaches_riot_without_a_client() {
     std::fs::remove_file(&fake.lockfile).unwrap();
     let c = fake.client(accept_all);
     assert!(!c.client_present());
-    let r = c.fetch_summary(&game());
+    let r = c.fetch_summary(&game(), None);
     assert_eq!(r.outcome, Outcome::NoClient);
     assert_eq!(fake.count("/match-history-query/"), 0);
     assert_eq!(fake.count("/bucket/"), 0);
@@ -231,7 +238,7 @@ fn no_request_reaches_riot_without_a_client() {
 #[test]
 fn a_download_address_off_the_allowlist_is_refused_unfetched() {
     let fake = Fake::start(Scenario::default());
-    let r = fake.client(download_allowed).fetch_summary(&game());
+    let r = fake.client(download_allowed).fetch_summary(&game(), None);
     assert_eq!(r.outcome, Outcome::Rejected(0));
     assert!(r.body.is_none());
     assert_eq!(fake.count("/match-history-query/"), 1);
@@ -244,7 +251,7 @@ fn a_server_that_never_answers_times_out_as_unreachable() {
     let mut c = fake.client(accept_all);
     c.lookup_timeout = Duration::from_secs(1);
     let started = std::time::Instant::now();
-    let r = c.fetch_summary(&game());
+    let r = c.fetch_summary(&game(), None);
     assert_eq!(r.outcome, Outcome::Unreachable);
     assert!(started.elapsed() < Duration::from_millis(2400));
 }
@@ -327,7 +334,7 @@ fn a_game_id_that_is_not_a_lowercase_uuid_is_refused_before_anything_happens() {
     let fake = Fake::start(Scenario::default());
     let c = fake.client(accept_all);
     for bad in ["x&id=y", "", "AAAAAAAA-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-00000000000"] {
-        let r = c.fetch_summary(&GameId(bad.to_string()));
+        let r = c.fetch_summary(&GameId(bad.to_string()), None);
         assert_eq!(r.outcome, Outcome::Rejected(0), "{bad}");
         assert!(r.self_puuid.is_none() && r.body.is_none());
     }
@@ -353,10 +360,136 @@ fn real_only_fills_in_fields() {
     let c = RiotHttp::real(std::path::Path::new("made-up-dir"));
     assert_eq!(c.lockfile, std::path::Path::new("made-up-dir").join("lockfile"));
     assert_eq!(c.local_base, None);
-    assert_eq!(c.sgp_base, journal_sources::riot::SGP_NA);
+    let servers: Vec<(&str, &str)> = c.servers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    assert_eq!(servers, journal_sources::riot::SGP_SERVERS);
     assert_eq!(c.local_timeout, Duration::from_secs(5));
     assert_eq!(c.lookup_timeout, Duration::from_secs(20));
     assert_eq!(c.download_timeout, Duration::from_secs(30));
     assert!((c.allow_download)("https://b.s3.us-west-2.amazonaws.com/x"));
     assert!(!(c.allow_download)("http://127.0.0.1/x"));
+}
+
+#[test]
+fn the_three_servers_are_the_ones_the_game_prints() {
+    assert_eq!(
+        journal_sources::riot::SGP_SERVERS,
+        [
+            ("am", "https://usw2-red.pp.sgp.pvp.net"),
+            ("apac", "https://apse1-red.pp.sgp.pvp.net"),
+            ("eu", "https://euc1-red.pp.sgp.pvp.net"),
+        ]
+    );
+}
+
+fn key(s: &str) -> RegionKey {
+    RegionKey::parse(s).unwrap()
+}
+
+fn lookups(fake: &Fake) -> (usize, usize, usize) {
+    (fake.count("/sgp-am/match-history-query/"), fake.count("/sgp-eu/match-history-query/"), fake.count("/sgp-apac/match-history-query/"))
+}
+
+fn run_in(region: Option<&str>, s: Scenario) -> (journal_sources::riot::FetchResult, Fake) {
+    let fake = Fake::start(s);
+    let region = region.map(key);
+    let r = fake.client(accept_all).fetch_summary(&game(), region.as_ref());
+    (r, fake)
+}
+
+#[test]
+fn with_no_run_region_and_na_the_lookup_goes_to_the_americas_server() {
+    let (r, fake) = run_in(None, Scenario::default());
+    assert_eq!(r.outcome, Outcome::Saved);
+    assert_eq!(lookups(&fake), (1, 0, 0));
+    assert_eq!((r.lookup_host.as_deref(), r.client_region.as_deref()), (Some("127.0.0.1"), Some("NA")));
+}
+
+#[test]
+fn a_europe_run_is_looked_up_on_the_europe_server_only() {
+    let (r, fake) = run_in(Some("eu"), Scenario::default());
+    assert_eq!(r.outcome, Outcome::Saved);
+    assert_eq!(lookups(&fake), (0, 1, 0));
+    let lookup = fake.first("/match-history-query/");
+    assert!(lookup.url.ends_with(&format!("?id={GAME}")));
+    assert!(lookup.bearer && lookup.entitlements);
+    assert_eq!((r.lookup_host.as_deref(), r.client_region.as_deref()), (Some("127.0.0.1"), Some("NA")));
+}
+
+#[test]
+fn an_asia_pacific_run_is_looked_up_on_its_server_only() {
+    let (r, fake) = run_in(Some("apac"), Scenario::default());
+    assert_eq!(r.outcome, Outcome::Saved);
+    assert_eq!(lookups(&fake), (0, 0, 1));
+}
+
+#[test]
+fn a_run_region_outranks_the_riot_client() {
+    let (r, fake) = run_in(Some("am"), Scenario { region: "EU".into(), ..Scenario::default() });
+    assert_eq!(r.outcome, Outcome::Saved);
+    assert_eq!(lookups(&fake), (1, 0, 0));
+    assert_eq!(r.client_region.as_deref(), Some("EU"));
+}
+
+#[test]
+fn a_run_region_the_app_does_not_know_counts_as_no_region() {
+    // The Riot Client decides, exactly as for a run with no region line: anything but NA sends nothing.
+    let (r, fake) = run_in(Some("kr"), Scenario { region: "KR".into(), ..Scenario::default() });
+    assert_eq!(r.outcome, Outcome::UnsupportedRegion);
+    assert_eq!(lookups(&fake), (0, 0, 0));
+    assert_eq!(fake.count("/bucket/"), 0);
+    assert_eq!(r.lookup_host, None);
+    assert_eq!(r.self_puuid.as_deref(), Some(PLAYER));
+    // NA goes to the Americas server, as 0.9.0 does whatever the log says: a renamed key in a
+    // game patch must not cost every NA player their results.
+    let (r, fake) = run_in(Some("amer"), Scenario::default());
+    assert_eq!(r.outcome, Outcome::Saved);
+    assert_eq!(lookups(&fake), (1, 0, 0));
+    // And no answer from the Riot Client is no client.
+    let (r, fake) = run_in(Some("kr"), Scenario { region_status: 500, ..Scenario::default() });
+    assert_eq!(r.outcome, Outcome::NoClient);
+    assert_eq!(lookups(&fake), (0, 0, 0));
+}
+
+#[test]
+fn no_run_region_and_another_client_answer_sends_no_lookup() {
+    let (r, fake) = run_in(None, Scenario { region: "EU".into(), ..Scenario::default() });
+    assert_eq!(r.outcome, Outcome::UnsupportedRegion);
+    assert_eq!(lookups(&fake), (0, 0, 0));
+    assert_eq!((r.lookup_host.as_deref(), r.client_region.as_deref()), (None, Some("EU")));
+}
+
+#[test]
+fn a_silent_region_call_does_not_stop_a_run_with_a_region() {
+    let silent = || Scenario { region_status: 500, ..Scenario::default() };
+    let (r, fake) = run_in(Some("eu"), silent());
+    assert_eq!(r.outcome, Outcome::Saved);
+    assert_eq!(lookups(&fake), (0, 1, 0));
+    assert_eq!(r.client_region, None);
+    // With no region on the job the same silence is what it is in 0.9.0: no client, nothing sent.
+    let (r, fake) = run_in(None, silent());
+    assert_eq!(r.outcome, Outcome::NoClient);
+    assert_eq!(lookups(&fake), (0, 0, 0));
+}
+
+#[test]
+fn a_strange_client_answer_is_not_passed_on() {
+    let strange = || Scenario { region: "N A <b>".into(), ..Scenario::default() };
+    // The text itself never comes back; a fixed word says "it answered, and not plainly", which is
+    // not the same as no answer.
+    let (r, fake) = run_in(None, strange());
+    assert_eq!(r.outcome, Outcome::UnsupportedRegion);
+    assert_eq!(lookups(&fake), (0, 0, 0));
+    assert_eq!(r.client_region.as_deref(), Some("unreadable"));
+    let (r, _fake) = run_in(Some("eu"), strange());
+    assert_eq!(r.outcome, Outcome::Saved);
+    assert_eq!(r.client_region.as_deref(), Some("unreadable"));
+}
+
+#[test]
+fn the_result_prints_no_id_and_no_token() {
+    let (r, _fake) = run_in(Some("eu"), Scenario::default());
+    assert_eq!(r.outcome, Outcome::Saved);
+    let text = format!("{r:?}");
+    assert!(!text.contains(PLAYER) && !text.contains(TOKEN) && !text.contains(ENT), "{text}");
+    assert!(text.contains("lookup_host") && text.contains("client_region"), "{text}");
 }

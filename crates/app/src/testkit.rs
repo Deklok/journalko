@@ -12,13 +12,14 @@ use std::sync::{Arc, Mutex};
 use journal_core::ids::{GameId, LogTime};
 use journal_core::log::line_time;
 use journal_core::machine::fetch::Outcome;
+use journal_core::region::RegionKey;
 use journal_sources::riot::{FetchResult, Riot};
 use journal_store::journal::Journal;
 use journal_store::runlog::{RunLog, RunSink};
 use journal_store::state::{Job, StateDb};
 use tempfile::TempDir;
 
-use crate::runtime::{Clock, Places, Runtime, Turn, Wake};
+use crate::runtime::{Clock, FetchOrder, Places, Runtime, Turn, Wake};
 
 pub const FIXTURE_SELF: &str = "00000000-0000-5000-8000-000000000001";
 
@@ -55,11 +56,13 @@ pub struct FakeRiot {
     served: HashMap<String, Vec<u8>>,
     clock: ManualClock,
     calls: Mutex<Vec<(String, i64)>>,
+    /// The region given with each call, by game.
+    regions: Mutex<Vec<(String, Option<String>)>>,
 }
 
 impl FakeRiot {
     pub fn new(served: HashMap<String, Vec<u8>>, clock: &ManualClock) -> Arc<FakeRiot> {
-        Arc::new(FakeRiot { client: AtomicBool::new(true), silent: AtomicBool::new(false), served, clock: clock.clone(), calls: Mutex::new(Vec::new()) })
+        Arc::new(FakeRiot { client: AtomicBool::new(true), silent: AtomicBool::new(false), served, clock: clock.clone(), calls: Mutex::new(Vec::new()), regions: Mutex::new(Vec::new()) })
     }
     pub fn set_client(&self, present: bool) {
         self.client.store(present, Ordering::SeqCst);
@@ -84,6 +87,10 @@ impl FakeRiot {
         games.dedup();
         games
     }
+    /// The region each call for this game was given, in call order.
+    pub fn regions_for(&self, game: &GameId) -> Vec<Option<String>> {
+        self.regions.lock().unwrap().iter().filter(|(g, _)| *g == game.0).map(|(_, r)| r.clone()).collect()
+    }
     pub fn serves(&self, game: &str) -> bool {
         self.served.contains_key(game)
     }
@@ -93,14 +100,15 @@ impl Riot for FakeRiot {
     fn client_present(&self) -> bool {
         self.client.load(Ordering::SeqCst)
     }
-    fn fetch_summary(&self, game: &GameId) -> FetchResult {
+    fn fetch_summary(&self, game: &GameId, region: Option<&RegionKey>) -> FetchResult {
         self.calls.lock().unwrap().push((game.0.clone(), self.clock.get().0));
+        self.regions.lock().unwrap().push((game.0.clone(), region.map(|k| k.as_str().to_string())));
         if self.silent.load(Ordering::SeqCst) {
-            return FetchResult { outcome: Outcome::NoClient, body: None, self_puuid: None, download_host: None };
+            return FetchResult::of(Outcome::NoClient);
         }
         let body = self.served.get(&game.0).cloned();
         let outcome = if body.is_some() { Outcome::Saved } else { Outcome::NotPublished };
-        FetchResult { outcome, body, self_puuid: Some(FIXTURE_SELF.to_string()), download_host: None }
+        FetchResult { body, self_puuid: Some(FIXTURE_SELF.to_string()), ..FetchResult::of(outcome) }
     }
 }
 
@@ -148,6 +156,13 @@ pub fn summaries_of_series(prefix: &str) -> BTreeMap<String, Vec<u8>> {
             v["SeriesInfo"]["SeriesID"].as_str().is_some_and(|s| s.starts_with(prefix))
         })
         .collect()
+}
+
+/// The region line of a run, with the `[stamp][frame]` of `like`.
+pub fn region_line(key: &str, like: &str) -> String {
+    let stamp_end = like.find(']').expect("a log line has a stamp") + 1;
+    let frame_end = stamp_end + like[stamp_end..].find(']').expect("a log line has a frame") + 1;
+    format!(r#"{}LogLionOnlinePlatformSubsystem: Warning: Looking For Affinity "{key}" in client config"#, &like[..frame_end])
 }
 
 pub fn time_of(line: &str) -> LogTime {
@@ -217,8 +232,8 @@ impl FakeGame {
 /// wakes the runtime at its `next_wake` as long as that is not after `until`.
 pub fn drive(rt: &mut Runtime, riot: &FakeRiot, clock: &ManualClock, mut turn: Turn, until: LogTime) -> Turn {
     loop {
-        if let Some(game) = turn.start_fetch.take() {
-            let result = riot.fetch_summary(&game);
+        if let Some(FetchOrder { game, region }) = turn.start_fetch.take() {
+            let result = riot.fetch_summary(&game, region.as_ref());
             turn = rt.handle(Wake::FetchDone { game, result }).unwrap();
         } else if turn.next_wake <= until {
             clock.advance_to(turn.next_wake);

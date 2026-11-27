@@ -10,7 +10,7 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use journal_core::ids::LogTime;
-use journal_core::log::line_time;
+use journal_core::log::{line_time, run_fact, RunFact};
 
 use crate::rawfiles::clean_tmp;
 
@@ -37,7 +37,8 @@ pub struct Position {
 pub trait RunSink {
     /// Error if a run is already open.
     fn start(&mut self, header: RunHeader) -> io::Result<()>;
-    /// False = already stored (`end` <= last stored end): skip it.
+    /// False = not stored, and not to be fed either: the line was already stored (`end` <= last
+    /// stored end), or it is a player line this run must not keep (see `is_player_line`).
     fn append(&mut self, end: u64, text: &str) -> io::Result<bool>;
     /// Flush and `sync_data`.
     fn sync(&mut self) -> io::Result<()>;
@@ -46,6 +47,15 @@ pub trait RunSink {
     fn position(&self) -> Option<Position>;
     /// The open run's key, `run-<ms>`, same as `RunReader::name`.
     fn open_run(&self) -> Option<String>;
+}
+
+/// A line that carries a player id. A run keeps the first one only, because it names the signed-in
+/// player and every later one names somebody else. A run keeps none when its first one cannot be
+/// told from a later one: a run that was joined after it began, and a run picked up after a restart
+/// with lines already stored and no player line among them. So no other player's id is ever written
+/// here. A run that keeps none gets its account from its summaries or from the run before it.
+fn is_player_line(text: &str) -> bool {
+    matches!(run_fact(text), Some(RunFact::Player(_)))
 }
 
 fn bad(msg: &str) -> io::Error {
@@ -118,6 +128,10 @@ struct Scan {
     last_end: u64,
     last_text: Option<String>,
     closed: bool,
+    /// A player line is stored in this run.
+    player_line: bool,
+    /// Any line at all is stored in this run.
+    any_line: bool,
 }
 
 /// Finds the last complete, well-formed record. `None` if the header itself is unusable.
@@ -126,7 +140,7 @@ fn scan(path: &Path) -> io::Result<Option<Scan>> {
     let mut buf = Vec::new();
     let Some(n) = read_complete_line(&mut r, &mut buf)? else { return Ok(None) };
     let Some(header) = std::str::from_utf8(&buf).ok().and_then(parse_header) else { return Ok(None) };
-    let mut s = Scan { valid_len: n as u64, last_end: header.start, header, last_text: None, closed: false };
+    let mut s = Scan { valid_len: n as u64, last_end: header.start, header, last_text: None, closed: false, player_line: false, any_line: false };
     while !s.closed {
         let Some(n) = read_complete_line(&mut r, &mut buf)? else { break };
         let Some(record) = std::str::from_utf8(&buf).ok().and_then(parse_record) else { break };
@@ -136,6 +150,8 @@ fn scan(path: &Path) -> io::Result<Option<Scan>> {
                     break;
                 }
                 s.last_end = end;
+                s.player_line |= is_player_line(&text);
+                s.any_line = true;
                 s.last_text = Some(text);
             }
             Record::Closed { .. } => s.closed = true,
@@ -192,6 +208,11 @@ struct OpenRun {
     path: PathBuf,
     header: RunHeader,
     pos: u64,
+    /// No player line is taken any more: one is stored, or the run was picked up with lines already
+    /// stored and none of them a player line. Such a run was not read from its top by a build that
+    /// keeps player lines (the build before dropped them all, and its run files look the same), so
+    /// the next player line could be anybody's.
+    player_line: bool,
     out: BufWriter<File>,
 }
 
@@ -289,7 +310,13 @@ fn repair(path: &Path, must_work: &mut bool, repaired: &mut u32) -> io::Result<O
     if !s.closed && *must_work {
         OpenOptions::new().write(true).open(path)?.set_len(s.valid_len)?;
         let out = BufWriter::new(OpenOptions::new().append(true).open(path)?);
-        return Ok(Some(OpenRun { path: path.to_path_buf(), pos: s.last_end, header: s.header, out }));
+        return Ok(Some(OpenRun {
+            path: path.to_path_buf(),
+            pos: s.last_end,
+            player_line: s.player_line || s.any_line,
+            header: s.header,
+            out,
+        }));
     }
     let tail = if s.closed {
         String::new()
@@ -326,7 +353,7 @@ impl RunSink for RunLog {
             out.write_all(header_line(&header).as_bytes())?;
             out.flush()?;
             out.get_ref().sync_data()?;
-            log.open = Some(OpenRun { path, pos: header.start, header, out });
+            log.open = Some(OpenRun { path, pos: header.start, player_line: false, header, out });
             Ok(())
         })
     }
@@ -340,10 +367,16 @@ impl RunSink for RunLog {
             if end <= run.pos {
                 return Ok(false);
             }
+            let player_line = is_player_line(text);
+            if player_line && (run.player_line || run.header.start > 0) {
+                // Not stored, and the position stays: nothing of this line is on disk.
+                return Ok(false);
+            }
             // One write per record, so a failure cannot leave half a record followed by more.
             let record = format!("{end}\t{text}\n");
             run.out.write_all(record.as_bytes())?;
             run.pos = end;
+            run.player_line |= player_line;
             Ok(true)
         })
     }
@@ -488,6 +521,149 @@ mod tests {
             fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         names
+    }
+
+    const ME: &str = "00000000-0000-5000-8000-000000000001";
+    const FRIEND: &str = "00000000-0000-5000-8000-0000000000f1";
+    /// The icon-generator line that carries a player id.
+    fn photo(id: &str) -> String {
+        format!("[2026.11.08-15.30.12:000][400]LionRGIFriendsPlayerIconGenerator: RGIFriends Icon Generator taking photo [{id}X=150.000 Y=150.000]")
+    }
+    fn stored_lines(dir: &Path) -> Vec<String> {
+        let files = run_files(dir).unwrap();
+        assert_eq!(files.len(), 1);
+        RunReader::open(&files[0])
+            .unwrap()
+            .filter_map(|r| if let Record::Line { text, .. } = r { Some(text) } else { None })
+            .collect()
+    }
+    fn player_lines(dir: &Path) -> Vec<String> {
+        stored_lines(dir).into_iter().filter(|l| l.contains("LionRGIFriendsPlayerIconGenerator")).collect()
+    }
+    fn bytes_on_disk(dir: &Path) -> String {
+        let files = run_files(dir).unwrap();
+        String::from_utf8_lossy(&fs::read(&files[0]).unwrap()).into_owned()
+    }
+
+    #[test]
+    fn only_the_first_player_line_of_a_run_is_stored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        log.start(header(1_000, 0)).unwrap();
+        assert!(log.append(100, &photo(ME)).unwrap());
+        assert!(!log.append(200, &photo(FRIEND)).unwrap());
+        assert!(!log.append(300, &photo(ME)).unwrap());
+        log.sync().unwrap();
+        assert_eq!(player_lines(tmp.path()), vec![photo(ME)]);
+        assert!(!bytes_on_disk(tmp.path()).contains(FRIEND));
+    }
+
+    #[test]
+    fn a_run_joined_late_stores_no_player_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        log.start(header(1_000, 4096)).unwrap();
+        assert!(!log.append(5000, &photo(ME)).unwrap());
+        assert!(log.append(5100, L1).unwrap());
+        log.sync().unwrap();
+        assert_eq!(player_lines(tmp.path()), Vec::<String>::new());
+        assert!(!bytes_on_disk(tmp.path()).contains(ME));
+        assert_eq!(stored_lines(tmp.path()), vec![L1.to_string()]);
+    }
+
+    #[test]
+    fn a_restart_mid_run_keeps_exactly_one_player_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        log.start(header(1_000, 0)).unwrap();
+        assert!(log.append(100, &photo(ME)).unwrap());
+        assert!(log.append(200, L1).unwrap());
+        log.sync().unwrap();
+        drop(log);
+
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        assert!(!log.append(300, &photo(FRIEND)).unwrap());
+        assert!(!log.append(400, &photo(ME)).unwrap());
+        assert!(log.append(500, L2).unwrap());
+        log.sync().unwrap();
+        assert_eq!(player_lines(tmp.path()), vec![photo(ME)]);
+        assert!(!bytes_on_disk(tmp.path()).contains(FRIEND));
+    }
+
+    /// A run that is picked up again with lines already stored and no player line among them was not
+    /// read from its top by a build that keeps player lines (the build before this one dropped them
+    /// all). The next one it sees could be anybody's, so it takes none.
+    #[test]
+    fn a_run_picked_up_with_lines_and_no_player_line_takes_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        log.start(header(1_000, 0)).unwrap();
+        assert!(log.append(100, L1).unwrap());
+        log.sync().unwrap();
+        drop(log);
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        assert!(!log.append(200, &photo(FRIEND)).unwrap());
+        assert!(!log.append(300, &photo(ME)).unwrap());
+        assert!(log.append(400, L2).unwrap());
+        log.sync().unwrap();
+        assert_eq!(player_lines(tmp.path()), Vec::<String>::new());
+        assert!(!bytes_on_disk(tmp.path()).contains(FRIEND) && !bytes_on_disk(tmp.path()).contains(ME));
+        // And it stays that way after one more restart.
+        drop(log);
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        assert!(!log.append(500, &photo(ME)).unwrap());
+    }
+
+    /// The run file as the build before this one left it when the app was closed with the game open:
+    /// a header that starts at the top, lifecycle lines only, not closed.
+    #[test]
+    fn a_run_file_written_by_the_previous_build_takes_no_player_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(
+            tmp.path().join("run-0000000001000.log"),
+            format!("#run v1 file_id={:016x} start=0 opened_at=1000\n60\t{L1}\n130\t{L2}\n", 0xabc),
+        )
+        .unwrap();
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        assert_eq!(log.position(), Some(Position { file_id: 0xabc, pos: 130 }));
+        assert!(!log.append(900, &photo(FRIEND)).unwrap());
+        assert!(log.append(1000, L3).unwrap());
+        log.sync().unwrap();
+        assert!(!bytes_on_disk(tmp.path()).contains(FRIEND));
+        assert_eq!(stored_lines(tmp.path()), vec![L1.to_string(), L2.to_string(), L3.to_string()]);
+    }
+
+    /// Picked up before anything was stored, the run is still read from its top: the first player
+    /// line is the run's.
+    #[test]
+    fn a_run_picked_up_with_nothing_stored_still_takes_the_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        log.start(header(1_000, 0)).unwrap();
+        log.sync().unwrap();
+        drop(log);
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        assert!(log.append(200, &photo(ME)).unwrap());
+        assert!(!log.append(300, &photo(FRIEND)).unwrap());
+        log.sync().unwrap();
+        assert_eq!(player_lines(tmp.path()), vec![photo(ME)]);
+    }
+
+    #[test]
+    fn a_refused_player_line_does_not_stop_the_lines_after_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut log = RunLog::open(tmp.path()).unwrap();
+        log.start(header(1_000, 0)).unwrap();
+        assert!(log.append(100, &photo(ME)).unwrap());
+        assert!(!log.append(200, &photo(FRIEND)).unwrap());
+        // A refused line does not move the position: nothing was stored for it.
+        assert_eq!(log.position().unwrap().pos, 100);
+        assert!(log.append(300, L1).unwrap());
+        log.sync().unwrap();
+        drop(log);
+        let log = RunLog::open(tmp.path()).unwrap();
+        assert_eq!(log.position().unwrap().pos, 300);
+        assert_eq!(stored_lines(tmp.path()), vec![photo(ME), L1.to_string()]);
     }
 
     #[test]

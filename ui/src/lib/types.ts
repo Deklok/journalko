@@ -41,7 +41,20 @@ export type HistoryFilter = {
   mine?: boolean;
 };
 
-// The top bar. Mirrors ShellView in crates/app/src/commands.rs.
+// One account, as the top bar's picker shows it. Mirrors AccountRow in crates/store/src/views/account.rs.
+export type AccountRow = {
+  // The own player id; empty while the journal does not know whose it is.
+  id: string;
+  // What to call it: its name, else its region tag and "account", else "Account".
+  label: string;
+  name: string | null;
+  // NA, EU, APAC; null when no run of it has shown a region.
+  tag: string | null;
+  lastPlayedMs: number;
+};
+
+// The top bar. Mirrors ShellView in crates/app/src/commands.rs. `player`, `sinceMs` and `sets` are
+// those of `account`. With fewer than two `accounts` there is no picker.
 export type ShellView = {
   player: string | null;
   sinceMs: number | null;
@@ -49,6 +62,8 @@ export type ShellView = {
   roster: Face[];
   status: string;
   firstStartNotice: boolean;
+  account: string;
+  accounts: AccountRow[];
 };
 
 export type Banner = { text: string };
@@ -98,6 +113,8 @@ export type Board = {
 
 export type SetDetail = {
   seriesId: string;
+  // The account the set belongs to, which need not be the one on screen.
+  account: string;
   startedAtMs: number;
   live: boolean;
   tiles: Tile[];

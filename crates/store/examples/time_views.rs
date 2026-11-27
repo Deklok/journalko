@@ -27,11 +27,26 @@ fn main() {
     let dir = std::env::args().nth(1).expect("usage: time_views <data folder> [--cold]");
     let cold = std::env::args().nth(2).as_deref() == Some("--cold");
     let path = Path::new(&dir).join("journal.db");
-    let reader = Reader::open(&path).unwrap().expect("a current, complete journal.db");
     println!("{}", if cold { "cold: a fresh reader per call" } else { "warm: one reader for every call" });
+    // Every account of the journal in turn, the one that played last first.
+    let accounts = Reader::open(&path).unwrap().expect("a current, complete journal.db").accounts().unwrap();
+    let mut worst_of_all = 0;
+    for account in &accounts {
+        println!("\naccount {} ({}), {} in the journal", account.label, account.id, accounts.len());
+        worst_of_all = worst_of_all.max(time_account(&path, cold, &account.id));
+    }
+    println!("\nworst of every call on every account: {:.2} ms", worst_of_all as f64 / 1000.0);
+}
+
+/// Times every view for one account; returns the worst time of any call, in microseconds.
+fn time_account(path: &Path, cold: bool, account: &str) -> u128 {
+    let reader = Reader::open(path).unwrap().expect("a current, complete journal.db");
+    reader.use_account(account).unwrap();
     let run = |f: &mut dyn FnMut(&Reader)| {
         if cold {
-            let fresh = Reader::open(&path).unwrap().unwrap();
+            // What a command of the app does: open, go to the account asked for, answer.
+            let fresh = Reader::open(path).unwrap().unwrap();
+            fresh.use_account(account).unwrap();
             f(&fresh);
         } else {
             f(&reader);
@@ -113,5 +128,7 @@ fn main() {
     all.push(worst("lab_sessions (last page)", || run(&mut |r| {
         r.lab_sessions(oldest_page, LAB_PAGE).unwrap();
     })));
-    println!("worst of all: {:.2} ms", *all.iter().max().unwrap() as f64 / 1000.0);
+    let worst_here = *all.iter().max().unwrap();
+    println!("worst of all: {:.2} ms", worst_here as f64 / 1000.0);
+    worst_here
 }

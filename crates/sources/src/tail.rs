@@ -338,6 +338,26 @@ mod tests {
         TailEvent::Lines(v)
     }
 
+    #[test]
+    fn a_player_line_is_handed_on_like_any_kept_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = "[2026.11.08-15.30.12:000][400]LionRGIFriendsPlayerIconGenerator: RGIFriends Icon Generator taking photo [00000000-0000-5000-8000-000000000001X=150.000 Y=150.000]";
+        let capture = "[2026.11.08-15.30.12:100][401]LionRGIFriendsPlayerIconGenerator: RGIFriends Icon Generator CaptureSuccess [00000000-0000-5000-8000-000000000001X=150.000 Y=150.000]";
+        write_log(dir.path(), LIVE_NAME, &format!("{}{photo}\r\n{capture}\r\n{}", noise(1), kept(1)));
+        let mut tailer = Tailer::new(dir.path().to_path_buf(), None);
+        // The first look at an existing log starts at its end; a second tailer state reads from zero.
+        tailer.first_look = false;
+        let texts: Vec<String> = tailer
+            .poll()
+            .events
+            .into_iter()
+            .filter_map(|e| if let TailEvent::Lines(lines) = e { Some(lines) } else { None })
+            .flatten()
+            .map(|l| l.text)
+            .collect();
+        assert_eq!(texts, vec![photo.to_string(), text(1)]);
+    }
+
     fn write_log(dir: &Path, name: &str, body: &str) {
         let mut bytes = b"\xEF\xBB\xBF".to_vec();
         bytes.extend_from_slice(body.as_bytes());

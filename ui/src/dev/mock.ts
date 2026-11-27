@@ -3,6 +3,7 @@
 import samples from './samples.json';
 import recorded from './views.json';
 import type {
+  AccountRow,
   CharacterDetail,
   CharactersView,
   CharSort,
@@ -83,9 +84,24 @@ export async function historyPage(before?: number, filter: HistoryFilter = {}): 
 
 let noticeGone = false;
 
-export async function shellView(): Promise<ShellView> {
+// Two made-up accounts, so the picker shows in the preview: the first has the fixtures' name, the
+// second has none yet. Both show the same sets; the preview has only one journal.
+function mockAccounts(): AccountRow[] {
+  const newest = all.length ? Math.max(...all.map((r) => r.startedAtMs)) : 0;
+  const name = fixtures.shell?.player ?? null;
+  return [
+    { id: 'preview-first', label: name ?? 'NA account', name, tag: 'NA', lastPlayedMs: newest },
+    { id: 'preview-second', label: 'EU account', name: null, tag: 'EU', lastPlayedMs: newest - 17 * 86_400_000 },
+  ];
+}
+
+export async function shellView(account?: string | null): Promise<ShellView> {
+  const accounts = mockAccounts();
+  const on = accounts.find((a) => a.id === account) ?? accounts[0];
   return {
-    player: fixtures.shell?.player ?? null,
+    account: on.id,
+    accounts,
+    player: on.name,
     sinceMs: all.length ? Math.min(...all.map((r) => r.startedAtMs)) : null,
     sets: all.length,
     roster: fixtures.shell?.roster ?? [],

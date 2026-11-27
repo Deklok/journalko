@@ -1,16 +1,68 @@
 //! The Riot client: one attempt to fetch one game's result file.
 //!
-//! Talks to the local Riot Client API (token, region), to the match-history lookup, and to the
-//! download address the lookup returns. Nothing here retries, schedules or stores. No token, URL
+//! Talks to the local Riot Client API (token, region), to the match-history lookup on the server of
+//! the game's region (one of the three fixed in `SGP_SERVERS`), and to the download address the
+//! lookup returns. Nothing here retries, schedules or stores. No token, URL
 //! query or response body is ever logged or put in an error or in the result.
 
 use base64::Engine;
 use journal_core::ids::GameId;
 use journal_core::machine::fetch::Outcome;
+use journal_core::region::RegionKey;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const SGP_NA: &str = "https://usw2-red.pp.sgp.pvp.net";
+/// The lookup server of each region, by the region key the game's log writes. These three are the
+/// only addresses a lookup is ever sent to: no address read from a log, a file or a reply is used.
+pub const SGP_SERVERS: [(&str, &str); 3] = [
+    ("am", "https://usw2-red.pp.sgp.pvp.net"),
+    ("apac", "https://apse1-red.pp.sgp.pvp.net"),
+    ("eu", "https://euc1-red.pp.sgp.pvp.net"),
+];
+/// The key of the row a game with no region goes to when the Riot Client says `NA`.
+const AMERICAS: &str = "am";
+/// The one Riot Client region answer that sends a game with no region anywhere.
+const CLIENT_NA: &str = "NA";
+/// Reported in place of a Riot Client region answer that is not plain text: it answered, but what
+/// it said is not written anywhere.
+pub const CLIENT_UNREADABLE: &str = "unreadable";
+
+/// Where one lookup goes.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Route<'a> {
+    /// The base address of the lookup server.
+    Server(&'a str),
+    /// No server for this game: nothing is sent.
+    Unsupported,
+    /// The game has no region and the Riot Client gave no answer.
+    NoClient,
+}
+
+/// Decides the server of a lookup. `run` is the region stored with the game's fetch job (the region
+/// of the run it was played in). `client` is the Riot Client's `region` text as it answered, `None`
+/// when it gave none.
+///
+/// A game whose region has a row in the table goes to that region's server; the Riot Client's
+/// answer decides nothing. Every other game (no region, or a key the table does not hold) does
+/// what `0.9.0` did: `NA` means the Americas server, any other answer means nothing is sent. So a
+/// key the app does not know never sends anything `0.9.0` would not send, and a key the game
+/// renames does not cost an Americas player their results.
+pub fn route<'a>(servers: &'a [(String, String)], run: Option<&RegionKey>, client: Option<&str>) -> Route<'a> {
+    let server = |key: &str| servers.iter().find(|(k, _)| k == key).map(|(_, base)| base.as_str());
+    match (run.and_then(|key| server(key.as_str())), client) {
+        (Some(base), _) => Route::Server(base),
+        (None, Some(CLIENT_NA)) => server(AMERICAS).map_or(Route::Unsupported, Route::Server),
+        (None, Some(_)) => Route::Unsupported,
+        (None, None) => Route::NoClient,
+    }
+}
+
+/// The Riot Client's region answer when it is safe to write in a log line: 1 to 12 ASCII letters,
+/// digits, `-` or `_`, unchanged. Anything else is `None`.
+pub fn plain_region(s: &str) -> Option<String> {
+    let plain = (1..=12).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    plain.then(|| s.to_string())
+}
 
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(5);
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(20);
@@ -36,34 +88,43 @@ pub struct FetchResult {
     pub body: Option<Vec<u8>>,
     /// Some whenever the local token call answered.
     pub self_puuid: Option<String>,
+    /// The host of the server the lookup was sent to. `None` when no lookup was sent.
+    pub lookup_host: Option<String>,
+    /// The Riot Client's region answer when `plain_region` accepts it, `CLIENT_UNREADABLE` when it
+    /// answered something else, `None` when it gave no answer.
+    pub client_region: Option<String>,
     /// Host only, never the URL.
     pub download_host: Option<String>,
 }
 
-/// Prints the outcome, the body's length, whether a player id is present and the download host:
-/// never the bytes and never the id.
+/// Prints the outcome, the body's length, whether a player id is present, the lookup host, the
+/// Riot Client's region answer and the download host: never the bytes and never the id.
 impl std::fmt::Debug for FetchResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FetchResult")
             .field("outcome", &self.outcome)
             .field("body_len", &self.body.as_ref().map(Vec::len))
             .field("has_player_id", &self.self_puuid.is_some())
+            .field("lookup_host", &self.lookup_host)
+            .field("client_region", &self.client_region)
             .field("download_host", &self.download_host)
             .finish()
     }
 }
 
 impl FetchResult {
-    fn of(outcome: Outcome) -> FetchResult {
-        FetchResult { outcome, body: None, self_puuid: None, download_host: None }
+    /// A result that carries only its outcome.
+    pub fn of(outcome: Outcome) -> FetchResult {
+        FetchResult { outcome, body: None, self_puuid: None, lookup_host: None, client_region: None, download_host: None }
     }
 }
 
 pub trait Riot: Send + Sync {
     /// The lockfile exists.
     fn client_present(&self) -> bool;
-    /// One whole attempt, blocking, never panics.
-    fn fetch_summary(&self, game: &GameId) -> FetchResult;
+    /// One whole attempt, blocking, never panics. `region` is the region stored with the game's
+    /// fetch job: the region of the run it was played in, `None` when that run had none.
+    fn fetch_summary(&self, game: &GameId, region: Option<&RegionKey>) -> FetchResult;
 }
 
 /// https, and a regional S3 host: `s3.<region>.amazonaws.com`, or a bucket name in front of it
@@ -121,7 +182,8 @@ pub struct RiotHttp {
     pub lockfile: PathBuf,
     /// None: `https://127.0.0.1:<port from the lockfile>`. Tests point it at the fake server.
     pub local_base: Option<String>,
-    pub sgp_base: String,
+    /// Region key and lookup server base, one row per region.
+    pub servers: Vec<(String, String)>,
     pub allow_download: fn(&str) -> bool,
     pub local_timeout: Duration,
     pub lookup_timeout: Duration,
@@ -130,11 +192,16 @@ pub struct RiotHttp {
 
 impl RiotHttp {
     /// For tests: explicit lockfile and bases, default timeouts. Only fills in fields.
-    pub fn with_bases(lockfile: PathBuf, local_base: String, sgp_base: String, allow_download: fn(&str) -> bool) -> RiotHttp {
+    pub fn with_bases(
+        lockfile: PathBuf,
+        local_base: String,
+        servers: Vec<(String, String)>,
+        allow_download: fn(&str) -> bool,
+    ) -> RiotHttp {
         RiotHttp {
             lockfile,
             local_base: Some(local_base),
-            sgp_base,
+            servers,
             allow_download,
             local_timeout: LOCAL_TIMEOUT,
             lookup_timeout: LOOKUP_TIMEOUT,
@@ -147,7 +214,7 @@ impl RiotHttp {
         RiotHttp {
             lockfile: riot_dir.join("lockfile"),
             local_base: None,
-            sgp_base: SGP_NA.to_string(),
+            servers: SGP_SERVERS.iter().map(|(key, base)| (key.to_string(), base.to_string())).collect(),
             allow_download: download_allowed,
             local_timeout: LOCAL_TIMEOUT,
             lookup_timeout: LOOKUP_TIMEOUT,
@@ -224,7 +291,7 @@ impl Riot for RiotHttp {
         self.lockfile.is_file()
     }
 
-    fn fetch_summary(&self, game: &GameId) -> FetchResult {
+    fn fetch_summary(&self, game: &GameId, region: Option<&RegionKey>) -> FetchResult {
         // A game id goes into a URL: only a lowercase dashed uuid is allowed to.
         if !is_game_uuid(&game.0) {
             return FetchResult::of(Outcome::Rejected(0));
@@ -255,28 +322,37 @@ impl Riot for RiotHttp {
         ) else {
             return FetchResult::of(Outcome::NoClient);
         };
+        // Step 3: the Riot Client's region. It is always asked, so the log can say what it answers,
+        // but it decides only for a game that has no region of its own.
+        let client_answer = match local_get("/riotclient/region-locale") {
+            Ok(r) if r.status == 200 => serde_json::from_slice::<serde_json::Value>(&r.body).ok(),
+            _ => None,
+        }
+        .and_then(|v| json_str(&v, "region"));
+        let client_region =
+            client_answer.as_deref().map(|a| plain_region(a).unwrap_or_else(|| CLIENT_UNREADABLE.to_string()));
+        let routed = route(&self.servers, region, client_answer.as_deref());
+        let lookup_host = match routed {
+            Route::Server(base) => host_of(base, false),
+            Route::Unsupported | Route::NoClient => None,
+        };
         let done = |outcome: Outcome, body: Option<Vec<u8>>, host: Option<String>| FetchResult {
             outcome,
             body,
             self_puuid: Some(subject.clone()),
+            lookup_host: lookup_host.clone(),
+            client_region: client_region.clone(),
             download_host: host,
         };
-
-        // Step 3: the region.
-        let region = match local_get("/riotclient/region-locale") {
-            Ok(r) if r.status == 200 => serde_json::from_slice::<serde_json::Value>(&r.body).ok(),
-            _ => None,
+        let base = match routed {
+            Route::Server(base) => base,
+            Route::Unsupported => return done(Outcome::UnsupportedRegion, None, None),
+            Route::NoClient => return done(Outcome::NoClient, None, None),
         };
-        let Some(region) = region.and_then(|v| json_str(&v, "region")) else {
-            return done(Outcome::NoClient, None, None);
-        };
-        if region != "NA" {
-            return done(Outcome::UnsupportedRegion, None, None);
-        }
 
-        // Step 4: the lookup.
+        // Step 4: the lookup, on the server of the game's region.
         let remote = agent(false);
-        let lookup_url = format!("{}/match-history-query/v3/product/lion/infoType/SUMMARY?id={}", self.sgp_base, game.0);
+        let lookup_url = format!("{base}/match-history-query/v3/product/lion/infoType/SUMMARY?id={}", game.0);
         let bearer = Secret::new(format!("Bearer {}", access.expose()));
         let reply = get(
             &remote,
@@ -319,6 +395,50 @@ impl Riot for RiotHttp {
             403 => done(Outcome::Unauthorized, None, host),
             500..=599 => done(Outcome::ServerError, None, host),
             other => done(Outcome::Rejected(other), None, host),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn servers() -> Vec<(String, String)> {
+        SGP_SERVERS.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+    fn k(s: &str) -> RegionKey {
+        RegionKey::parse(s).unwrap()
+    }
+
+    #[test]
+    fn the_route_of_a_lookup() {
+        let s = servers();
+        assert_eq!(route(&s, Some(&k("eu")), Some("NA")), Route::Server("https://euc1-red.pp.sgp.pvp.net"));
+        assert_eq!(route(&s, Some(&k("am")), None), Route::Server("https://usw2-red.pp.sgp.pvp.net"));
+        assert_eq!(route(&s, Some(&k("apac")), Some("EU")), Route::Server("https://apse1-red.pp.sgp.pvp.net"));
+        // A key the table does not hold counts as no region: the Riot Client decides, as in 0.9.0.
+        assert_eq!(route(&s, Some(&k("kr")), Some("NA")), Route::Server("https://usw2-red.pp.sgp.pvp.net"));
+        assert_eq!(route(&s, Some(&k("kr")), Some("KR")), Route::Unsupported);
+        assert_eq!(route(&s, Some(&k("kr")), None), Route::NoClient);
+        assert_eq!(route(&s, None, Some("NA")), Route::Server("https://usw2-red.pp.sgp.pvp.net"));
+        assert_eq!(route(&s, None, Some("EU")), Route::Unsupported);
+        assert_eq!(route(&s, None, Some("na")), Route::Unsupported); // exactly the 0.9.0 comparison
+        assert_eq!(route(&s, None, None), Route::NoClient);
+    }
+
+    #[test]
+    fn a_table_without_the_americas_row_sends_nothing_for_na() {
+        let s: Vec<(String, String)> = servers().into_iter().filter(|(key, _)| key != "am").collect();
+        assert_eq!(route(&s, None, Some("NA")), Route::Unsupported);
+    }
+
+    #[test]
+    fn only_a_plain_region_answer_is_passed_on() {
+        for ok in ["NA", "EUW", "EU", "eu-west_1"] {
+            assert_eq!(plain_region(ok).as_deref(), Some(ok));
+        }
+        for bad in ["", "N A", "NA\n", "thirteen-char", "<b>", "\u{e9}"] {
+            assert_eq!(plain_region(bad), None, "{bad:?}");
         }
     }
 }

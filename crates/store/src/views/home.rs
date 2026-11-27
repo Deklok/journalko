@@ -440,7 +440,7 @@ mod tests {
         log_set(j, series, &refs, at, true);
         let records: Vec<_> = ids.iter().map(|g| rec(g, series, team, OPP, true, 100)).collect();
         for r in &records {
-            j.mark_recorded(&r.game, r).unwrap();
+            j.mark_recorded(&r.game, r, "me").unwrap();
         }
         // what refresh_set writes beside the totals
         j.set_score(&SeriesId(series.into()), games as u32, 0, Some("casual")).unwrap();
@@ -484,9 +484,9 @@ mod tests {
         let (tmp, j) = fresh();
         j.connection()
             .execute_batch(
-                "INSERT INTO team_totals VALUES ('lux+thresh', 96, 81, 318, 271, 147600, 1);
-                 INSERT INTO team_fuses VALUES ('lux+thresh', 'freestyle', 200), ('lux+thresh', '2x-assist', 200),
-                   ('lux+thresh', 'juggernaut', 189);",
+                "INSERT INTO team_totals VALUES ('', 'lux+thresh', 96, 81, 318, 271, 147600, 1);
+                 INSERT INTO team_fuses VALUES ('', 'lux+thresh', 'freestyle', 200), ('', 'lux+thresh', '2x-assist', 200),
+                   ('', 'lux+thresh', 'juggernaut', 189);",
             )
             .unwrap();
         let rows = reader(&tmp).team_list(None).unwrap();
@@ -559,7 +559,7 @@ mod tests {
         let (tmp, j) = fresh();
         let key = format!("id:{}+lux", "ab".repeat(16));
         j.connection()
-            .execute("INSERT INTO team_totals VALUES (?1, 0, 0, 1, 0, 60, 1)", [&key])
+            .execute("INSERT INTO team_totals VALUES ('', ?1, 0, 0, 1, 0, 60, 1)", [&key])
             .unwrap();
         let rows = reader(&tmp).team_list(None).unwrap();
         let names: Vec<&str> = rows[0].faces.iter().map(|f| f.name.as_str()).collect();

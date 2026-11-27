@@ -1,9 +1,11 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 
+pub mod accounts;
 pub mod derive;
 pub mod ids;
 pub mod log;
 pub mod machine;
+pub mod region;
 pub mod roster;
 pub mod summary;
 

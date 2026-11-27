@@ -1,6 +1,7 @@
 //! What the two screens show, already added up and written out as display text.
 //! The UI mirrors these shapes in `ui/src/lib/types.ts`: field names are camelCase and enums are
 //! lower-case words, so renaming anything here is a change to the UI contract.
+mod account;
 mod board;
 pub mod characters;
 pub mod home;
@@ -19,6 +20,7 @@ use std::collections::HashMap;
 pub use build::{history_row, set_detail};
 pub use characters::{CharSort, CharacterDetail, CharactersView, PartnerRow, Range, RosterEntry, Stat, VersusRow};
 pub use home::{HomeView, HomeWindow, MainCard, SetChip, TeamRow, Today, Week, WeekDay};
+pub use account::AccountRow;
 pub use read::Reader;
 pub use rivals::{RivalDetail, RivalEntry, RivalSort, RivalStep, RivalsView, TeamVsRow, RIVAL_LINE_MAX, RIVAL_MIN_GAMES, RIVAL_SETS_SHOWN};
 pub use training::{CalendarDay, LabSession, LabSessionsPage, LabTeamCard, LabTeamRow, TrainingView, TrainingWindow, LAB_PAGE};
@@ -217,6 +219,8 @@ pub struct Board {
 #[serde(rename_all = "camelCase")]
 pub struct SetDetail {
     pub series_id: String,
+    /// The account the set belongs to, which need not be the one on screen.
+    pub account: String,
     pub started_at_ms: i64,
     pub live: bool,
     pub tiles: Vec<Tile>,

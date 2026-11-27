@@ -634,7 +634,7 @@ mod tests {
         log_set(&mut j, "s", &["s-0", "s-1", "s-2", "s-3", "s-4"], DAY, true);
         let sid = journal_core::ids::SeriesId("s".into());
         for r in &recs {
-            j.mark_recorded(&r.game, r).unwrap();
+            j.mark_recorded(&r.game, r, "me").unwrap();
             j.put_tags(&sid, r).unwrap();
         }
         put(&mut j, "s", DAY, &recs);

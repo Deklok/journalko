@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{fixture_data_dir, log_files, FIXTURE_SELF};
+use common::{fixture_data_dir, log_files, two_account_data_dir, FIXTURE_SECOND, FIXTURE_SELF, PLAYER_LINES};
 use journal_core::ids::{GameId, LogTime};
 use journal_core::machine::fetch::FetchState;
 use journal_core::machine::tracker::StoryKind;
@@ -32,7 +32,7 @@ const CUT_TRAINING_GAME: &str = "1529e5ed-41a4-f78c-f549-4ab885aa8a9b";
 /// Everything a rebuild derives, as text, and the kept totals.
 #[derive(Debug, PartialEq)]
 struct Snapshot {
-    kept: KeptTotals,
+    kept: std::collections::BTreeMap<String, KeptTotals>,
     tables: Vec<(String, Vec<String>)>,
 }
 
@@ -59,7 +59,12 @@ fn snapshot(data: &DataDir) -> Snapshot {
         ("set_tags", "series_id, kind, value"),
         ("set_summary", "series_id"),
         ("game_champs", "game_id, champ"),
+        ("game_versus", "game_id, champ, their_champ"),
+        ("game_special", "game_id, champ, name"),
+        ("game_opps", "game_id, puuid"),
         ("lab_games", "game_id"),
+        ("runs", "run"),
+        ("anomalies", "run, pos, ord"),
     ]
     .iter()
     .map(|(t, o)| (t.to_string(), dump(&conn, t, o)))
@@ -67,9 +72,17 @@ fn snapshot(data: &DataDir) -> Snapshot {
     Snapshot { kept, tables }
 }
 
+/// The own player ids the Riot Client has reported, oldest first. The second one plays nothing in the
+/// one-account fixtures.
+fn identities() -> Vec<String> {
+    vec![FIXTURE_SELF.to_string(), FIXTURE_SECOND.to_string()]
+}
+
 fn state_of(data: &DataDir) -> StateDb {
     let mut state = StateDb::open(&data.state_db()).unwrap();
-    state.add_identity(FIXTURE_SELF, LogTime(0)).unwrap();
+    for identity in identities() {
+        state.add_identity(&identity, LogTime(0)).unwrap();
+    }
     state
 }
 
@@ -96,12 +109,14 @@ fn summaries(data: &DataDir) -> Vec<GameId> {
 }
 
 /// How the live journal gets its summaries while the logs are fed.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Summaries {
     /// After every log is fed.
     AtTheEnd,
     /// Each one as soon as its game asks for a fetch, as the live app does.
     WhenFetched,
+    /// After every log is fed, newest game id first.
+    AtTheEndReversed,
 }
 
 /// Feeds every fixture run through a `Pipeline` as the live app does. `replay_cut`: the `REPLAYED` run is fed up
@@ -119,16 +134,22 @@ fn live_checked(
     skip: Option<&GameId>,
     at_cut: &dyn Fn(&Connection),
 ) -> Journal {
-    let identities = vec![FIXTURE_SELF.to_string()];
+    let identities = identities();
     let roster = Roster::bundled();
     let have = summaries(data);
     let mut journal = Journal::create(&data.journal_db()).unwrap();
+    // The live app names a run after its run file, and rows now carry that name.
+    let run_names: Vec<String> = journal_store::runlog::run_files(&data.logs())
+        .unwrap()
+        .iter()
+        .map(|p| journal_store::runlog::RunReader::open(p).unwrap().name().to_string())
+        .collect();
     for (index, path) in log_files().iter().enumerate() {
-        let lines = lines_of(path);
+        let lines = common::run_lines(index, path);
         let first = journal_core::log::line_time(&lines[0]).unwrap();
         let last = journal_core::log::line_time(&lines[lines.len() - 1]).unwrap();
         let header = RunHeader { file_id: index as u64 + 1, start: 0, opened_at: first };
-        let run = format!("run-{index}");
+        let run = run_names[index].clone();
         let replayed = path.file_name().unwrap().to_string_lossy() == REPLAYED;
         if let (true, Some(cut)) = (replayed, replay_cut) {
             let mut before = Pipeline::new(&run, &header);
@@ -152,8 +173,12 @@ fn live_checked(
         }
         pipeline.closed(&mut journal, LogTime(last.0 + 1)).unwrap();
     }
-    if summaries_when == Summaries::AtTheEnd {
-        for game in have.iter().filter(|g| Some(*g) != skip) {
+    if summaries_when != Summaries::WhenFetched {
+        let mut late: Vec<&GameId> = have.iter().filter(|g| Some(*g) != skip).collect();
+        if summaries_when == Summaries::AtTheEndReversed {
+            late.reverse();
+        }
+        for game in late {
             apply_summary(&mut journal, data, game, &identities, &roster).unwrap();
         }
     }
@@ -161,7 +186,7 @@ fn live_checked(
 }
 
 fn apply_all(journal: &mut Journal, data: &DataDir) {
-    let identities = vec![FIXTURE_SELF.to_string()];
+    let identities = identities();
     let roster = Roster::bundled();
     for game in summaries(data) {
         apply_summary(journal, data, &game, &identities, &roster).unwrap();
@@ -184,7 +209,7 @@ fn settling_done_jobs_after_the_summaries_changes_nothing() {
     let (_tmp, data) = fixture_data_dir();
     let mut state = state_of(&data);
     for game in summaries(&data) {
-        state.add_job(&game, LogTime(0), &FetchState::Done).unwrap();
+        state.add_job(&game, LogTime(0), &FetchState::Done, None).unwrap();
     }
     let jobs = state.all_jobs().unwrap();
     assert_eq!(jobs.len(), 60);
@@ -254,3 +279,98 @@ fn a_missing_summary_is_seen() {
     let short = snapshot(&data);
     assert_ne!(short, rebuilt(&data));
 }
+
+/// The account of every run, oldest run first.
+fn run_accounts(data: &DataDir) -> Vec<String> {
+    let conn = Connection::open(data.journal_db()).unwrap();
+    let mut stmt = conn.prepare("SELECT account FROM runs ORDER BY run").unwrap();
+    let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+    rows.map(|r| r.unwrap()).collect()
+}
+
+#[test]
+fn two_accounts_live_in_any_order_equal_a_rebuild() {
+    let mut seen = Vec::new();
+    for when in [Summaries::WhenFetched, Summaries::AtTheEnd, Summaries::AtTheEndReversed] {
+        let (_tmp, data) = two_account_data_dir();
+        drop(state_of(&data));
+        drop(live(&data, when, None, None));
+        let lived = snapshot(&data);
+        let accounts = run_accounts(&data);
+        assert_eq!(lived, rebuilt(&data), "summaries {when:?}");
+        assert_eq!(accounts, run_accounts(&data), "summaries {when:?}");
+
+        // The last log's games were read as the second player, so its run is that account's; every
+        // run before it has no clue of that player's and is the first account's.
+        let (last, earlier) = accounts.split_last().unwrap();
+        assert_eq!(last, FIXTURE_SECOND);
+        assert!(earlier.iter().all(|a| a == FIXTURE_SELF), "{accounts:?}");
+        assert_eq!(lived.kept.keys().map(String::as_str).collect::<Vec<_>>(), [FIXTURE_SELF, FIXTURE_SECOND]);
+        seen.push(lived);
+    }
+    // And the three orders agree with each other.
+    assert!(seen.windows(2).all(|w| w[0] == w[1]));
+}
+
+#[test]
+fn one_account_ends_up_on_the_fixture_player() {
+    let (_tmp, data) = fixture_data_dir();
+    let snap = rebuilt(&data);
+    assert!(run_accounts(&data).iter().all(|a| a == FIXTURE_SELF));
+    assert_eq!(snap.kept.keys().map(String::as_str).collect::<Vec<_>>(), [FIXTURE_SELF]);
+}
+
+/// Player lines and summaries together, across accounts that take turns: runs known by their line
+/// only, runs with no clue between two accounts, and a run whose line names another player than its
+/// summaries. Whatever order the summaries arrive in, live tracking ends where a rebuild does.
+#[test]
+fn player_lines_and_summaries_settle_the_same_live_and_rebuilt() {
+    use journal_core::accounts::{assign_accounts, disagrees, RunClues};
+
+    let logs = log_files();
+    let games: Vec<String> = std::fs::read_dir(common::repo_root().join("fixtures").join("summaries"))
+        .unwrap()
+        .map(|e| e.unwrap().path().file_stem().unwrap().to_string_lossy().into_owned())
+        .collect();
+    let has_summaries: Vec<bool> = logs.iter().map(|path| lines_of(path).iter().any(|l| games.iter().any(|g| l.contains(g)))).collect();
+    let last = logs.len() - 1;
+    // The first run with summaries that is not the last one: its games stay the first player's.
+    let conflict = (0..last).find(|i| has_summaries[*i]).expect("an earlier run has summaries");
+
+    // Runs 0 to 3 open with the first player's line, runs 4 to 6 with the second's; the run with the
+    // first player's summaries opens with the second player's line.
+    let mut plan: Vec<Option<&'static str>> = vec![None; logs.len()];
+    for (i, slot) in plan.iter_mut().enumerate().take(7) {
+        *slot = Some(if i < 4 { FIXTURE_SELF } else { FIXTURE_SECOND });
+    }
+    plan[conflict] = Some(FIXTURE_SECOND);
+    PLAYER_LINES.with(|p| *p.borrow_mut() = plan.clone());
+
+    let clues: Vec<RunClues> = (0..logs.len())
+        .map(|i| RunClues {
+            summary: has_summaries[i].then(|| if i == last { FIXTURE_SECOND } else { FIXTURE_SELF }.to_string()),
+            line: plan[i].map(str::to_string),
+        })
+        .collect();
+    let expected = assign_accounts(&clues);
+    let turns = expected.windows(2).filter(|w| w[0] != w[1]).count();
+    assert!(turns >= 3, "the accounts take turns: {expected:?}");
+    let disagreeing = clues.iter().filter(|c| disagrees(c)).count() as i64;
+    assert!(disagreeing >= 1);
+
+    for when in [Summaries::WhenFetched, Summaries::AtTheEnd, Summaries::AtTheEndReversed] {
+        let (_tmp, data) = two_account_data_dir();
+        drop(state_of(&data));
+        drop(live(&data, when, None, None));
+        let lived = snapshot(&data);
+        assert_eq!(run_accounts(&data), expected, "live, summaries {when:?}");
+        assert_eq!(lived, rebuilt(&data), "summaries {when:?}");
+        assert_eq!(run_accounts(&data), expected, "rebuilt, summaries {when:?}");
+        let conn = Connection::open(data.journal_db()).unwrap();
+        assert_eq!(count(&conn, "SELECT count(*) FROM anomalies WHERE class = 'account'"), disagreeing);
+        // The raw copy of each run that opened with a player line holds exactly that one.
+        let stored: i64 = count(&conn, "SELECT count(*) FROM runs WHERE line_id IS NOT NULL");
+        assert_eq!(stored, plan.iter().filter(|p| p.is_some()).count() as i64);
+    }
+}
+

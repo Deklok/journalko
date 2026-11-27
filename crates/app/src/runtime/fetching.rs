@@ -9,7 +9,7 @@ use journal_store::rawfiles::write_if_absent;
 use journal_store::state::Job;
 use journal_store::Result;
 
-use super::{journal_of, Event, Runtime};
+use super::{journal_of, Event, FetchOrder, Runtime};
 
 impl Runtime {
     pub(super) fn fetch_in_flight(&self) -> Result<bool> {
@@ -75,6 +75,9 @@ impl Runtime {
             game: game.clone(),
             outcome: result.outcome,
             requests,
+            region: job.region.clone(),
+            lookup_host: result.lookup_host.clone(),
+            client_region: result.client_region.clone(),
             download_host: result.download_host.clone(),
         });
         let (state, effects) = step(job.state, job.ended_at, FetchInput::Finished { now, outcome: result.outcome });
@@ -106,7 +109,7 @@ impl Runtime {
     /// Asks each open job, oldest first, whether it is time. Stops at the first attempt to start.
     /// While an attempt is in flight nothing is asked, and after a client that did not answer
     /// nothing is asked for a minute, however many jobs wait: one attempt a minute is the probe.
-    pub(super) fn schedule(&mut self, now: LogTime, wakes: &mut Vec<LogTime>) -> Result<Option<GameId>> {
+    pub(super) fn schedule(&mut self, now: LogTime, wakes: &mut Vec<LogTime>) -> Result<Option<FetchOrder>> {
         let mut jobs = self.state.open_jobs()?;
         if jobs.iter().any(|j| matches!(j.state, FetchState::InFlight { .. })) {
             return Ok(None);
@@ -141,7 +144,7 @@ impl Runtime {
                 self.state.save_job(&job.game, &state)?;
             }
             if start {
-                return Ok(Some(job.game));
+                return Ok(Some(FetchOrder { game: job.game, region: job.region }));
             }
         }
         Ok(None)

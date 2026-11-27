@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 use journal_core::ids::GameId;
 use journal_core::machine::fetch::Outcome;
+use journal_core::machine::run::RunRegion;
+use journal_core::region::RegionKey;
 use journal_sources::riot::{FetchResult, Riot, RiotHttp};
 use journal_sources::tail::IDLE_POLL_MS;
 use journal_store::paths::DataDir;
@@ -26,7 +28,7 @@ use journal_store::StoreError;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::applog;
-use crate::runtime::{Clock, Event, Places, Runtime, Status, SystemClock, Turn, Wake};
+use crate::runtime::{Clock, Event, FetchOrder, Places, Runtime, Status, SystemClock, Turn, Wake};
 
 pub const RESTART_BACKOFF_S: [u64; 4] = [1, 5, 30, 60];
 /// This long without a failure and the next one starts the backoff over.
@@ -350,9 +352,9 @@ impl World {
         if turn.changed {
             (self.on_change)();
         }
-        if let Some(game) = turn.start_fetch.take() {
+        if let Some(order) = turn.start_fetch.take() {
             self.workers.fetch_add(1, Ordering::SeqCst);
-            start_fetch(self.riot.clone(), self.tx.clone(), game, self.generation, Live(self.workers.clone()));
+            start_fetch(self.riot.clone(), self.tx.clone(), order, self.generation, Live(self.workers.clone()));
         }
     }
 }
@@ -404,17 +406,18 @@ fn collapse(first: Msg, rx: &Receiver<Msg>, generation: u64, data: &DataDir) -> 
 }
 
 fn unreachable_result() -> FetchResult {
-    FetchResult { outcome: Outcome::Unreachable, body: None, self_puuid: None, download_host: None }
+    FetchResult::of(Outcome::Unreachable)
 }
 
 /// One attempt on its own thread. A panic becomes `Unreachable`, as if the network had failed.
 /// `live` is released only after the result has been sent.
-fn start_fetch(riot: Arc<dyn Riot>, tx: Sender<Msg>, game: GameId, generation: u64, live: Live) {
+fn start_fetch(riot: Arc<dyn Riot>, tx: Sender<Msg>, order: FetchOrder, generation: u64, live: Live) {
+    let FetchOrder { game, region } = order;
     let done = tx.clone();
     let id = game.clone();
     let job = move || {
         let _live = live;
-        let result = catch_unwind(AssertUnwindSafe(|| riot.fetch_summary(&id))).unwrap_or_else(|_| unreachable_result());
+        let result = catch_unwind(AssertUnwindSafe(|| riot.fetch_summary(&id, region.as_ref()))).unwrap_or_else(|_| unreachable_result());
         let _ = done.send(Msg::Fetched { generation, game: id, result });
     };
     if let Err(e) = thread::Builder::new().name("fetch".into()).spawn(job) {
@@ -424,19 +427,55 @@ fn start_fetch(riot: Arc<dyn Riot>, tx: Sender<Msg>, game: GameId, generation: u
     }
 }
 
+/// The log line of a finished fetch attempt: ids, counts, a region key and host names, never a
+/// player id or a URL. `client` is the Riot Client's region answer.
+fn fetch_line(
+    game: &GameId,
+    outcome: Outcome,
+    requests: u8,
+    region: Option<&RegionKey>,
+    lookup_host: Option<&str>,
+    client_region: Option<&str>,
+    download_host: Option<&str>,
+) -> String {
+    format!(
+        "fetch: game {} outcome {outcome:?} requests {requests} region {} lookup {} client {} host {}",
+        game.0,
+        region.map_or("none", RegionKey::as_str),
+        lookup_host.unwrap_or("none"),
+        client_region.unwrap_or("none"),
+        download_host.unwrap_or("none")
+    )
+}
+
+fn run_region_line(region: &RunRegion) -> String {
+    match region {
+        RunRegion::Known(key) => format!("run region: {}", key.as_str()),
+        RunRegion::Unknown => "run region: none".to_string(),
+        RunRegion::Conflicted => "run region: two different region lines, treated as none".to_string(),
+    }
+}
+
 fn log_event(event: &Event) {
     match event {
         Event::RunStarted => applog::info("run started"),
+        Event::RunRegion(region) => applog::info(&run_region_line(region)),
         Event::Rotated { drained } => applog::info(&format!("log rotated: drained={drained}")),
         Event::SetClosed { series, games } => applog::info(&format!("set closed: series {series}, {games} games")),
         Event::SetDropped { series, games } => {
             applog::info(&format!("set dropped as cabinet training: series {series}, {games} games"))
         }
-        Event::FetchFinished { game, outcome, requests, download_host } => applog::info(&format!(
-            "fetch: game {} outcome {outcome:?} requests {requests} host {}",
-            game.0,
-            download_host.as_deref().unwrap_or("none")
-        )),
+        Event::FetchFinished { game, outcome, requests, region, lookup_host, client_region, download_host } => {
+            applog::info(&fetch_line(
+                game,
+                *outcome,
+                *requests,
+                region.as_ref(),
+                lookup_host.as_deref(),
+                client_region.as_deref(),
+                download_host.as_deref(),
+            ))
+        }
         Event::NamesCaptured { game, names } => applog::info(&format!("names captured: game {}, {names} names", game.0)),
         Event::Rebuilt { runs, ms } => applog::info(&format!("rebuild: {runs} runs read in {ms} ms")),
         Event::FetchAnomaly { game, state, input } => {
@@ -472,6 +511,39 @@ mod tests {
     use crate::testkit::*;
 
     const A: &str = "01.39.51";
+
+    #[test]
+    fn the_fetch_line_names_region_and_servers() {
+        let game = journal_core::ids::GameId("aaaaaaaa-0000-4000-8000-000000000001".into());
+        let eu = journal_core::region::RegionKey::parse("eu").unwrap();
+        assert_eq!(
+            fetch_line(
+                &game,
+                Outcome::Saved,
+                1,
+                Some(&eu),
+                Some("euc1-red.pp.sgp.pvp.net"),
+                Some("EUW"),
+                Some("s3.eu-central-1.amazonaws.com")
+            ),
+            "fetch: game aaaaaaaa-0000-4000-8000-000000000001 outcome Saved requests 1 region eu \
+             lookup euc1-red.pp.sgp.pvp.net client EUW host s3.eu-central-1.amazonaws.com"
+        );
+        assert_eq!(
+            fetch_line(&game, Outcome::UnsupportedRegion, 1, None, None, None, None),
+            "fetch: game aaaaaaaa-0000-4000-8000-000000000001 outcome UnsupportedRegion requests 1 region none \
+             lookup none client none host none"
+        );
+    }
+
+    #[test]
+    fn the_run_region_line_has_three_texts() {
+        use journal_core::machine::run::RunRegion;
+        let eu = journal_core::region::RegionKey::parse("eu").unwrap();
+        assert_eq!(run_region_line(&RunRegion::Known(eu)), "run region: eu");
+        assert_eq!(run_region_line(&RunRegion::Unknown), "run region: none");
+        assert_eq!(run_region_line(&RunRegion::Conflicted), "run region: two different region lines, treated as none");
+    }
     const B: &str = "06.07.16";
 
     struct World {
@@ -589,7 +661,7 @@ mod tests {
         fn client_present(&self) -> bool {
             true
         }
-        fn fetch_summary(&self, _game: &journal_core::ids::GameId) -> FetchResult {
+        fn fetch_summary(&self, _game: &journal_core::ids::GameId, _region: Option<&journal_core::region::RegionKey>) -> FetchResult {
             panic!("the fetch blew up");
         }
     }
@@ -702,13 +774,13 @@ mod tests {
         fn client_present(&self) -> bool {
             true
         }
-        fn fetch_summary(&self, game: &journal_core::ids::GameId) -> FetchResult {
+        fn fetch_summary(&self, game: &journal_core::ids::GameId, region: Option<&journal_core::region::RegionKey>) -> FetchResult {
             self.first.lock().unwrap().get_or_insert_with(|| game.clone());
             let now = self.inside.fetch_add(1, Ordering::SeqCst) + 1;
             self.most.fetch_max(now, Ordering::SeqCst);
             let open = self.open.lock().unwrap();
             let _held = self.gate.wait_timeout_while(open, Duration::from_secs(20), |open| !*open).unwrap();
-            let result = self.inner.fetch_summary(game);
+            let result = self.inner.fetch_summary(game, region);
             self.inside.fetch_sub(1, Ordering::SeqCst);
             result
         }
@@ -751,10 +823,9 @@ mod tests {
         data.create().unwrap();
         let game = GameId("game-one".into());
         let result = FetchResult {
-            outcome: journal_core::machine::fetch::Outcome::Saved,
             body: Some(b"{}".to_vec()),
             self_puuid: Some(FIXTURE_SELF.to_string()),
-            download_host: None,
+            ..FetchResult::of(journal_core::machine::fetch::Outcome::Saved)
         };
         // A folder where state.db goes: the identity cannot be written.
         std::fs::create_dir(data.state_db()).unwrap();
@@ -816,10 +887,9 @@ mod tests {
         world.game.append(&lines[split..]);
         handle.tx.send(Msg::Wake(Wake::Log)).unwrap();
         let result = FetchResult {
-            outcome: journal_core::machine::fetch::Outcome::Saved,
             body: Some(body),
             self_puuid: Some(FIXTURE_SELF.to_string()),
-            download_host: None,
+            ..FetchResult::of(journal_core::machine::fetch::Outcome::Saved)
         };
         handle.tx.send(Msg::Fetched { generation: 1, game: job.game.clone(), result }).unwrap();
         release_tx.send(()).unwrap();
@@ -872,6 +942,22 @@ mod tests {
         // The attempt that ran across the restart is the only call for its game: its bytes were kept.
         let running = riot.first.lock().unwrap().clone().expect("a fetch ran");
         assert_eq!(riot.inner.calls_for(&running), 1);
+    }
+
+    #[test]
+    fn the_watcher_hands_the_runs_region_to_the_fetch() {
+        let mut world = World::new();
+        let riot = fake_riot();
+        let _handle = world.start(riot.clone(), identity);
+        let lines = fixture_lines(A);
+        let mut run = vec![region_line("eu", &lines[0])];
+        run.extend(lines);
+        // A minute ago, so the first attempt is already due and the game is not too old to fetch.
+        world.game.append(&restamp(&run, LogTime(now_ms() - 60_000)));
+        wait_for_longer("a fetch attempt", || world.jobs().iter().any(|j| riot.calls_for(&j.game) > 0));
+        let asked: Vec<Option<String>> = world.jobs().iter().flat_map(|j| riot.regions_for(&j.game)).collect();
+        assert!(!asked.is_empty());
+        assert!(asked.iter().all(|r| r.as_deref() == Some("eu")), "{asked:?}");
     }
 
     #[test]

@@ -23,6 +23,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use journal_core::ids::{GameId, LogTime};
 use journal_core::log::line_time;
 use journal_core::machine::fetch::{new_job, step, FetchInput, FetchState, Outcome};
+use journal_core::machine::run::RunRegion;
+use journal_core::region::RegionKey;
 use journal_core::machine::tracker::{Story, StoryKind};
 use journal_core::roster::Roster;
 use journal_sources::riot::{FetchResult, Riot};
@@ -86,11 +88,24 @@ pub enum Status {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     RunStarted,
+    /// What a run knows about its region: sent when the region line is seen, when two lines
+    /// disagree, and once at the run's end when it never showed one.
+    RunRegion(RunRegion),
     Rotated { drained: bool },
     SetClosed { series: String, games: usize },
     /// A set turned out to be cabinet training and was removed with its unfinished fetches.
     SetDropped { series: String, games: usize },
-    FetchFinished { game: GameId, outcome: Outcome, requests: u8, download_host: Option<String> },
+    /// `region` is the region stored with the job; `lookup_host` the server the lookup went to;
+    /// `client_region` what the Riot Client answered. Hosts and region names only, never a URL.
+    FetchFinished {
+        game: GameId,
+        outcome: Outcome,
+        requests: u8,
+        region: Option<RegionKey>,
+        lookup_host: Option<String>,
+        client_region: Option<String>,
+        download_host: Option<String>,
+    },
     NamesCaptured { game: GameId, names: usize },
     Rebuilt { runs: usize, ms: u64 },
     FetchAnomaly { game: GameId, state: &'static str, input: String },
@@ -106,10 +121,18 @@ pub enum Event {
     LeftoversKept { count: u32 },
 }
 
+/// One fetch attempt the caller is asked to run: the game, and the region of the run it was played
+/// in (`None` when that run had none).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FetchOrder {
+    pub game: GameId,
+    pub region: Option<RegionKey>,
+}
+
 #[derive(Debug)]
 pub struct Turn {
-    /// The caller runs `riot.fetch_summary` for this game and later passes `Wake::FetchDone`.
-    pub start_fetch: Option<GameId>,
+    /// The caller runs `riot.fetch_summary` for this order and later passes `Wake::FetchDone`.
+    pub start_fetch: Option<FetchOrder>,
     pub next_wake: LogTime,
     pub status: Status,
     /// What happened in this turn, in order.
@@ -146,9 +169,35 @@ struct OpenRun {
     opened_at: LogTime,
     /// Where the run ends if the log rotates now: just after its last stored line.
     end: LogTime,
+    /// The region state last reported as an event. `None`: nothing reported yet.
+    region_said: Option<RunRegion>,
 }
 
 impl OpenRun {
+    fn new(pipeline: Pipeline, opened_at: LogTime) -> OpenRun {
+        OpenRun { pipeline, opened_at, end: opened_at, region_said: None }
+    }
+
+    /// The run's region for a fetch job created now.
+    fn region(&self) -> Option<RegionKey> {
+        self.pipeline.facts().region().cloned()
+    }
+
+    /// The event to send when the run's region state is news. A run that has shown no region yet
+    /// says nothing until it ends (`closing`): the line may still come.
+    fn region_news(&mut self, closing: bool) -> Option<Event> {
+        let now = self.pipeline.facts().region.clone();
+        let news = match &self.region_said {
+            None => closing || now != RunRegion::Unknown,
+            Some(said) => *said != now,
+        };
+        if !news {
+            return None;
+        }
+        self.region_said = Some(now.clone());
+        Some(Event::RunRegion(now))
+    }
+
     fn stored(&mut self, text: &str) {
         self.end = line_time(text).map_or(self.opened_at, |t| LogTime(t.0 + 1));
     }
@@ -289,7 +338,7 @@ impl Runtime {
         let Some(key) = self.sink.open_run() else { return Ok(()) };
         let mut reader = RunReader::open(&self.places.data.logs().join(format!("{key}.log")))?;
         let header = reader.header().clone();
-        let mut run = OpenRun { pipeline: Pipeline::new(&key, &header), opened_at: header.opened_at, end: header.opened_at };
+        let mut run = OpenRun::new(Pipeline::new(&key, &header), header.opened_at);
         let stories = journal_of(&mut self.journal)?.batch(|j| {
             let mut stories = Vec::new();
             for record in reader.by_ref() {
@@ -300,9 +349,11 @@ impl Runtime {
             }
             Ok(stories)
         })?;
+        let region = run.region();
+        self.events.extend(run.region_news(false));
         self.run = Some(run);
         self.mark_changed();
-        self.apply_stories(&stories, now)
+        self.apply_stories(&stories, now, region.as_ref())
     }
 
     /// Reads whatever the tailer finds, stores and syncs it, then feeds it.
@@ -332,7 +383,7 @@ impl Runtime {
                     let header = RunHeader { file_id, start, opened_at: now };
                     self.sink.start(header.clone())?;
                     let key = self.sink.open_run().ok_or_else(|| StoreError::Other("no run is open after start".into()))?;
-                    self.run = Some(OpenRun { pipeline: Pipeline::new(&key, &header), opened_at: now, end: now });
+                    self.run = Some(OpenRun::new(Pipeline::new(&key, &header), now));
                     self.events.push(Event::RunStarted);
                 }
                 TailEvent::Lines(lines) => {
@@ -355,10 +406,13 @@ impl Runtime {
                         }
                         Ok(stories)
                     })?;
+                    let region = run.region();
+                    let news = run.region_news(false);
+                    self.events.extend(news);
                     if !kept.is_empty() {
                         self.mark_changed();
                     }
-                    self.apply_stories(&stories, now)?;
+                    self.apply_stories(&stories, now, region.as_ref())?;
                 }
                 TailEvent::Rotated { drained } => {
                     let Some(mut run) = self.run.take() else {
@@ -370,7 +424,8 @@ impl Runtime {
                     let at = run.end;
                     self.mark_changed();
                     let stories = run.pipeline.closed(journal_of(&mut self.journal)?, at)?;
-                    self.apply_stories(&stories, now)?;
+                    self.events.extend(run.region_news(true));
+                    self.apply_stories(&stories, now, run.region().as_ref())?;
                     self.sink.close(at, drained)?;
                     self.events.push(Event::Rotated { drained });
                 }
@@ -379,13 +434,14 @@ impl Runtime {
         Ok(())
     }
 
-    /// The only side effects of a story outside `journal.db`.
-    fn apply_stories(&mut self, stories: &[Story], now: LogTime) -> Result<()> {
+    /// The only side effects of a story outside `journal.db`. `region` is the region of the run the
+    /// stories come from: a fetch job stores it, because the job can outlive the run by a day.
+    fn apply_stories(&mut self, stories: &[Story], now: LogTime, region: Option<&RegionKey>) -> Result<()> {
         for story in stories {
             match &story.kind {
                 StoryKind::FetchWanted { game } => {
                     let state = new_job(story.at);
-                    if self.state.add_job(game, story.at, &state)? {
+                    if self.state.add_job(game, story.at, &state, region)? {
                         self.mark_changed();
                         journal_of(&mut self.journal)?.set_summary_state(game, job_summary_state(&state))?;
                     }

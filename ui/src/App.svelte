@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { dismissFirstStartNotice, onJournalChanged, onStatusChanged, shellView } from './lib/api';
+  import { dismissFirstStartNotice, onJournalChanged, onStatusChanged, setDetail, shellView, useAccount } from './lib/api';
+  import { initialAccount, step as accountStep, type AccountState } from './lib/account';
   import { dismissFirstStart } from './lib/firstStart';
   import { latest } from './lib/latest';
   import { initial, step, type Screen, type ScreenEvent } from './lib/screen';
@@ -26,6 +27,8 @@
   let width = $state(window.innerWidth);
   let wide = $derived(width >= WIDE);
   let shell: ShellView | null = $state(null);
+  // The account on screen. It is pinned by the first shell answer and moves only on a pick.
+  let account: AccountState = $state(initialAccount);
   let newest: string | null = $state(null);
   let listScroll = 0;
   let openedId = '';
@@ -41,7 +44,7 @@
       tiles = 0;
     }
     if (e.t === 'scope') tiles = e.tiles;
-    if (e.t === 'history' || e.t === 'tab') {
+    if (e.t === 'history' || e.t === 'tab' || e.t === 'account') {
       // A new list: its newest set is learned again; a named set opens as soon as it is shown.
       newest = null;
       if (e.t === 'history' && e.seriesId) {
@@ -83,10 +86,28 @@
     const wanted = shells.start();
     try {
       const view = await shellView();
-      if (wanted()) shell = view;
+      if (!wanted()) return;
+      const next = accountStep(account, { t: 'shell', account: view.account, ids: view.accounts.map((a) => a.id) });
+      // The account on screen is gone from the journal: the answer is already for the one that
+      // played last, and what was picked under the old one goes.
+      const moved = next.switches !== account.switches;
+      account = next;
+      useAccount(next.current);
+      shell = view;
+      if (moved) send({ t: 'account' });
     } catch {
       // The bar keeps what it had.
     }
+  }
+
+  // A pick in the top bar: every call from here on is for that account.
+  function pickAccount(id: string) {
+    const next = accountStep(account, { t: 'pick', id });
+    if (next === account) return;
+    account = next;
+    useAccount(id);
+    send({ t: 'account' });
+    loadShell();
   }
 
   // `Got it` stores the choice; the notice goes away for this run even if storing failed.
@@ -118,7 +139,13 @@
       const link = parseDeepLink(window.location.hash);
       if (link) {
         pendingScope = link.scope;
-        send({ t: 'history', seriesId: link.seriesId });
+        // A set is opened under its own account, whichever one played last.
+        setDetail(link.seriesId)
+          .then((detail) => {
+            if (detail) pickAccount(detail.account);
+          })
+          .catch(() => {})
+          .finally(() => send({ t: 'history', seriesId: link.seriesId }));
       }
     }
     return () => {
@@ -149,7 +176,9 @@
 <svelte:window bind:innerWidth={width} {onkeydown} {oncontextmenu} />
 
 <div class="app" class:wide>
-  <TopBar {shell} tab={screen.tab} ontab={(tab) => send({ t: 'tab', tab })} />
+  <TopBar {shell} tab={screen.tab} ontab={(tab) => send({ t: 'tab', tab })} onaccount={pickAccount} />
+  <!-- Rebuilt on a switch of account, so no filter, search or place in a list carries over. -->
+  {#key account.switches}
   {#if screen.tab === 'home'}
     <main class="full">
       <Home onrival={(id) => send({ t: 'rival', id })} onhistory={(to) => send({ t: 'history', ...to })} onready={ready} />
@@ -208,6 +237,7 @@
     {/if}
   </main>
   {/if}
+  {/key}
 </div>
 {#if shell?.firstStartNotice}<FirstStartNotice ondismiss={gotIt} />{/if}
 <Tooltip />

@@ -4,8 +4,15 @@
   import { TABS } from '../lib/screen';
   import type { ShellView } from '../lib/types';
   import { sinceLabel } from '../lib/when';
+  import { showPicker } from '../lib/account';
+  import AccountPicker from './AccountPicker.svelte';
 
-  let { shell, tab, ontab }: { shell: ShellView | null; tab: Tab; ontab: (tab: Tab) => void } = $props();
+  let {
+    shell,
+    tab,
+    ontab,
+    onaccount,
+  }: { shell: ShellView | null; tab: Tab; ontab: (tab: Tab) => void; onaccount: (id: string) => void } = $props();
 
   const NAMES: Record<Tab, string> = { home: 'Home', history: 'History', characters: 'Characters', training: 'Training', rivals: 'Rivals' };
 
@@ -26,7 +33,10 @@
     </nav>
   {/if}
   <div class="who">
-    {#if shell?.player || shell?.sinceMs}
+    {#if shell && showPicker(shell.accounts)}
+      <!-- Two or more accounts: the name is a button that opens the list. With one, nothing below changes. -->
+      <AccountPicker {shell} onpick={onaccount} />
+    {:else if shell?.player || shell?.sinceMs}
       <div class="id">
         {#if shell?.player}<b>{shell.player}</b>{/if}
         {#if shell?.sinceMs}<small>Tracking since {sinceLabel(shell.sinceMs)}</small>{/if}
