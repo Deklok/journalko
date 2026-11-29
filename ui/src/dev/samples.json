@@ -590,7 +590,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "36",
        "theirs": "23",
        "lead": "me"
@@ -837,7 +837,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "36",
        "theirs": "23",
        "lead": "me"
@@ -1274,7 +1274,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "131",
        "theirs": "123",
        "lead": "me"
@@ -1521,7 +1521,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "32",
        "theirs": "30",
        "lead": "me"
@@ -1768,7 +1768,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "13",
        "theirs": "27",
        "lead": "them"
@@ -2015,7 +2015,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "31",
        "theirs": "24",
        "lead": "me"
@@ -2262,7 +2262,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "22",
        "theirs": "26",
        "lead": "them"
@@ -2509,7 +2509,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "33",
        "theirs": "16",
        "lead": "me"
@@ -2878,7 +2878,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "74",
        "theirs": "76",
        "lead": "them"
@@ -3148,7 +3148,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "33",
        "theirs": "31",
        "lead": "me"
@@ -3418,7 +3418,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "15",
        "theirs": "31",
        "lead": "them"
@@ -3688,7 +3688,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "26",
        "theirs": "14",
        "lead": "me"
@@ -4446,7 +4446,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "448",
        "theirs": "470",
        "lead": "them"
@@ -4702,7 +4702,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "38",
        "theirs": "33",
        "lead": "me"
@@ -4958,7 +4958,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "19",
        "theirs": "39",
        "lead": "them"
@@ -5214,7 +5214,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "28",
        "theirs": "29",
        "lead": "them"
@@ -5470,7 +5470,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "20",
        "theirs": "27",
        "lead": "them"
@@ -5726,7 +5726,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "24",
        "theirs": "30",
        "lead": "them"
@@ -5982,7 +5982,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "27",
        "theirs": "36",
        "lead": "them"
@@ -6238,7 +6238,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "36",
        "theirs": "17",
        "lead": "me"
@@ -6494,7 +6494,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "20",
        "theirs": "33",
        "lead": "them"
@@ -6750,7 +6750,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "26",
        "theirs": "24",
        "lead": "me"
@@ -7006,7 +7006,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "29",
        "theirs": "26",
        "lead": "me"
@@ -7262,7 +7262,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "27",
        "theirs": "34",
        "lead": "them"
@@ -7518,7 +7518,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "31",
        "theirs": "31",
        "lead": "none"
@@ -7774,7 +7774,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "40",
        "theirs": "20",
        "lead": "me"
@@ -8030,7 +8030,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "24",
        "theirs": "34",
        "lead": "them"
@@ -8286,7 +8286,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "38",
        "theirs": "33",
        "lead": "me"
@@ -8542,7 +8542,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "21",
        "theirs": "24",
        "lead": "them"
@@ -9504,7 +9504,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "603",
        "theirs": "627",
        "lead": "them"
@@ -9751,7 +9751,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "33",
        "theirs": "16",
        "lead": "me"
@@ -9998,7 +9998,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "24",
        "theirs": "38",
        "lead": "them"
@@ -10245,7 +10245,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "23",
        "theirs": "30",
        "lead": "them"
@@ -10506,7 +10506,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "27",
        "theirs": "13",
        "lead": "me"
@@ -10767,7 +10767,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "23",
        "theirs": "30",
        "lead": "them"
@@ -11028,7 +11028,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "25",
        "theirs": "32",
        "lead": "them"
@@ -11289,7 +11289,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "24",
        "theirs": "32",
        "lead": "them"
@@ -11550,7 +11550,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "17",
        "theirs": "40",
        "lead": "them"
@@ -11811,7 +11811,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "35",
        "theirs": "41",
        "lead": "them"
@@ -12072,7 +12072,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "41",
        "theirs": "25",
        "lead": "me"
@@ -12333,7 +12333,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "25",
        "theirs": "32",
        "lead": "them"
@@ -12594,7 +12594,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "31",
        "theirs": "34",
        "lead": "them"
@@ -12855,7 +12855,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "31",
        "theirs": "22",
        "lead": "me"
@@ -13116,7 +13116,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "21",
        "theirs": "35",
        "lead": "them"
@@ -13377,7 +13377,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "38",
        "theirs": "26",
        "lead": "me"
@@ -13638,7 +13638,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "32",
        "theirs": "36",
        "lead": "them"
@@ -13899,7 +13899,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "20",
        "theirs": "24",
        "lead": "them"
@@ -14160,7 +14160,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "27",
        "theirs": "23",
        "lead": "me"
@@ -14421,7 +14421,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "29",
        "theirs": "29",
        "lead": "none"
@@ -14682,7 +14682,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "34",
        "theirs": "18",
        "lead": "me"
@@ -14943,7 +14943,7 @@
        "lead": "them"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "19",
        "theirs": "34",
        "lead": "them"
@@ -15204,7 +15204,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "24",
        "theirs": "17",
        "lead": "me"
@@ -15540,7 +15540,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "83",
        "theirs": "44",
        "lead": "me"
@@ -15787,7 +15787,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "42",
        "theirs": "18",
        "lead": "me"
@@ -16034,7 +16034,7 @@
        "lead": "me"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "mine": "41",
        "theirs": "26",
        "lead": "me"
@@ -16277,11 +16277,11 @@
        "player": null,
        "special": [
         [
-         "opponentslows",
+         "Slows applied",
          "8"
         ],
         [
-         "rewindhits",
+         "Rewind hits",
          "18"
         ]
        ]
@@ -16295,7 +16295,7 @@
        "theirs": "20.8k"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "lead": "me",
        "mine": "754",
        "theirs": "596"
@@ -16551,11 +16551,11 @@
        "player": null,
        "special": [
         [
-         "opponentslows",
+         "Slows applied",
          "3"
         ],
         [
-         "rewindhits",
+         "Rewind hits",
          "6"
         ]
        ]
@@ -16569,7 +16569,7 @@
        "theirs": "5.2k"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "lead": "me",
        "mine": "218",
        "theirs": "158"
@@ -16825,11 +16825,11 @@
        "player": null,
        "special": [
         [
-         "opponentslows",
+         "Slows applied",
          "2"
         ],
         [
-         "rewindhits",
+         "Rewind hits",
          "7"
         ]
        ]
@@ -16843,7 +16843,7 @@
        "theirs": "6.1k"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "lead": "me",
        "mine": "191",
        "theirs": "155"
@@ -17100,11 +17100,11 @@
        "player": null,
        "special": [
         [
-         "opponentslows",
+         "Slows applied",
          "0"
         ],
         [
-         "rewindhits",
+         "Rewind hits",
          "3"
         ]
        ]
@@ -17118,7 +17118,7 @@
        "theirs": "4.6k"
       },
       {
-       "label": "Clean hits",
+       "label": "Hits",
        "lead": "me",
        "mine": "156",
        "theirs": "119"

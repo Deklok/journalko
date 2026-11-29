@@ -169,7 +169,7 @@ boards:
         mine: 8.1k
         theirs: 4.7k
         lead: me
-      - label: Clean hits
+      - label: Hits
         mine: "272"
         theirs: "92"
         lead: me
@@ -324,7 +324,7 @@ boards:
         mine: 4.0k
         theirs: 3.5k
         lead: me
-      - label: Clean hits
+      - label: Hits
         mine: "124"
         theirs: "72"
         lead: me
@@ -479,7 +479,7 @@ boards:
         mine: 4.1k
         theirs: 1.2k
         lead: me
-      - label: Clean hits
+      - label: Hits
         mine: "148"
         theirs: "20"
         lead: me

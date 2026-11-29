@@ -539,6 +539,30 @@ mod tests {
     }
 
     #[test]
+    fn lbl_named_every_key_seen_in_real_data_has_a_name() {
+        let mut seen = std::collections::BTreeSet::new();
+        for games in load_sets().values() {
+            for g in games {
+                for c in g.me.champs.iter().chain(&g.them.champs) {
+                    seen.extend(c.special.iter().map(|(k, _)| k.clone()));
+                }
+            }
+        }
+        assert!(seen.len() >= 21, "the fixtures carry the character stats: {seen:?}");
+        let unnamed: Vec<&String> = seen.iter().filter(|k| super::super::board::special_label(k).is_none()).collect();
+        assert!(unnamed.is_empty(), "stats seen in real data with no name: {unnamed:?}");
+    }
+
+    #[test]
+    fn lbl_hidden_an_unnamed_key_is_absent_from_the_board() {
+        let mut akali = champ("akali", 0, 1000, 5, 60);
+        akali.special = vec![("kunaihits".into(), 4), ("madeupkey".into(), 9)];
+        let b = whole(&open_set(vec![recorded(1, false, synth(true, solo(vec![akali]), rival(vec![champ("lux", 0, 500, 3, 60)])))]));
+        let card = b.left.iter().chain(&b.right).find(|c| c.face.slug == "akali").unwrap();
+        assert_eq!(card.special, [("Kunai hits".to_string(), "4".to_string())]);
+    }
+
+    #[test]
     fn an_open_set_is_marked_live() {
         let mut set = fixture_set("e248ef72");
         set.closed = false;
@@ -630,7 +654,7 @@ mod tests {
         assert_eq!(b.rows[0].theirs, "0.4k");
         assert_eq!(b.rows[3].mine, "21+");
         let labels: Vec<&str> = b.rows.iter().map(|r| r.label.as_str()).collect();
-        assert_eq!(labels, ["Damage", "Clean hits", "Punishes", "Best combo", "Throws", "Dyn. saves", "Time active"]);
+        assert_eq!(labels, ["Damage", "Hits", "Punishes", "Best combo", "Throws", "Dyn. saves", "Time active"]);
     }
 
     #[test]

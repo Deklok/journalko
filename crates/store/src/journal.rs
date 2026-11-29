@@ -650,6 +650,20 @@ impl Journal {
         Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
     }
 
+    /// Every `champ stat` pair the journal holds that the views have no name for, sorted, or "none".
+    fn unnamed_stats(&self) -> Result<String> {
+        let mut stmt = self.conn.prepare("SELECT DISTINCT champ, name FROM char_special ORDER BY champ, name")?;
+        let pairs = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut unnamed = Vec::new();
+        for pair in pairs {
+            let (champ, name) = pair?;
+            if crate::views::special_label(&name).is_none() {
+                unnamed.push(format!("{champ} {name}"));
+            }
+        }
+        Ok(if unnamed.is_empty() { "none".into() } else { unnamed.join(", ") })
+    }
+
     /// The plain-text report. Pinned by the golden snapshot.
     pub fn report(&self, jobs: &[Job]) -> Result<String> {
         let games_in = |state: &str| self.count(&format!("SELECT count(*) FROM games WHERE summary = '{state}'"));
@@ -675,13 +689,14 @@ impl Journal {
         );
         let _ = writeln!(
             out,
-            "anomalies: {} tracking, {} cold start, {} summary, {} store, {} account\n",
+            "anomalies: {} tracking, {} cold start, {} summary, {} store, {} account",
             anomalies_in("tracking")?,
             anomalies_in("cold_start")?,
             anomalies_in("summary")?,
             anomalies_in("store")?,
             anomalies_in("account")?,
         );
+        let _ = writeln!(out, "unnamed stats: {}\n", self.unnamed_stats()?);
 
         let mut sets = self.conn.prepare(
             "SELECT s.series_id, s.started_at, s.wins, s.losses, s.end, s.lobby, \
@@ -785,6 +800,20 @@ mod tests {
         let row: (Option<String>, Option<String>) =
             j.conn.query_row("SELECT region, line_id FROM runs WHERE run = 'run-1'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(row, (Some("eu".to_string()), Some("00000000-0000-5000-8000-000000000001".to_string())));
+    }
+
+    #[test]
+    fn lbl_report_lists_the_unnamed_stats() {
+        use crate::testdata::{fresh, play_set, rec};
+        let (_tmp, mut j) = fresh();
+        play_set(&mut j, "s0", 1_000, &[rec("g0", "s0", ["lux", "jinx"], ["ekko", "vi"], true, 100)], true);
+        assert!(j.report(&[]).unwrap().contains("\nunnamed stats: none\n"));
+        let mut g = rec("g1", "s1", ["akali", "lux"], ["ekko", "vi"], true, 100);
+        g.me.champs[0].special = vec![("kunaihits".into(), 4), ("madeupkey".into(), 9)];
+        g.me.champs[1].special = vec![("other".into(), 1)];
+        play_set(&mut j, "s1", 2_000, &[g], true);
+        let report = j.report(&[]).unwrap();
+        assert!(report.contains("\nunnamed stats: akali madeupkey, lux other\n\n"), "{report}");
     }
 
     #[test]

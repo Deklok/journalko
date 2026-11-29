@@ -108,7 +108,16 @@ export async function shellView(account?: string | null): Promise<ShellView> {
     status: 'Watching',
     // The preview is not a placed copy; `#notice=1` shows the first-start notice anyway.
     firstStartNotice: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('notice') === '1' && !noticeGone,
+    // The preview has no feedback address either; `#feedback=1` shows the button anyway.
+    canFeedback: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('feedback') === '1',
   };
+}
+
+// `#fail=<text>` makes the send fail with that text, to see the dialog's error.
+export async function sendFeedback(_message: string): Promise<void> {
+  await new Promise((done) => setTimeout(done, 600));
+  const fail = new URLSearchParams(window.location.hash.slice(1)).get('fail');
+  if (fail) throw fail;
 }
 
 export function dismissFirstStartNotice(): void {

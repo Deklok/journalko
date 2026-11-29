@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub use build::{history_row, set_detail};
+pub(crate) use board::special_label;
 pub use characters::{CharSort, CharacterDetail, CharactersView, PartnerRow, Range, RosterEntry, Stat, VersusRow};
 pub use home::{HomeView, HomeWindow, MainCard, SetChip, TeamRow, Today, Week, WeekDay};
 pub use account::AccountRow;

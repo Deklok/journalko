@@ -20,7 +20,7 @@ expression: all
   perGame:
     - label: Damage
       value: 1.9k
-    - label: Clean hits
+    - label: Hits
       value: "68"
     - label: Punishes
       value: "2.0"
@@ -290,7 +290,7 @@ expression: all
   perGame:
     - label: Damage
       value: 1.9k
-    - label: Clean hits
+    - label: Hits
       value: "68"
     - label: Punishes
       value: "2.0"
@@ -560,7 +560,7 @@ all:
   perGame:
     - label: Damage
       value: 1.9k
-    - label: Clean hits
+    - label: Hits
       value: "68"
     - label: Punishes
       value: "2.0"

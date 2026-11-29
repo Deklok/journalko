@@ -10,6 +10,12 @@ describe('first-start notice', () => {
     expect(PARAGRAPHS[0]).toContain('You use it at your own risk.');
   });
 
+  it('FB-words: the third paragraph names feedback as the one exception', () => {
+    expect(PARAGRAPHS[2]).toBe(
+      "Your journal stays on this PC. JournalKO sends it nowhere. It asks the internet whether a newer version of itself exists, and when you press Send in Send feedback, it sends your message and its diagnostic files to the developer. Nothing else leaves.",
+    );
+  });
+
   it('calls the dismiss function once and then goes away', async () => {
     let calls = 0;
     const gone = await dismissFirstStart(async () => void calls++);

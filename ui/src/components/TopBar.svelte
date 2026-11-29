@@ -6,13 +6,21 @@
   import { sinceLabel } from '../lib/when';
   import { showPicker } from '../lib/account';
   import AccountPicker from './AccountPicker.svelte';
+  import { OPEN as FEEDBACK } from '../lib/feedback';
 
   let {
     shell,
     tab,
     ontab,
     onaccount,
-  }: { shell: ShellView | null; tab: Tab; ontab: (tab: Tab) => void; onaccount: (id: string) => void } = $props();
+    onfeedback,
+  }: {
+    shell: ShellView | null;
+    tab: Tab;
+    ontab: (tab: Tab) => void;
+    onaccount: (id: string) => void;
+    onfeedback: () => void;
+  } = $props();
 
   const NAMES: Record<Tab, string> = { home: 'Home', history: 'History', characters: 'Characters', training: 'Training', rivals: 'Rivals' };
 
@@ -43,6 +51,7 @@
       </div>
     {/if}
     <div class="status" class:busy class:problem use:tooltip={status}><i></i><span>{status}</span></div>
+    {#if shell?.canFeedback}<button class="feedback" onclick={onfeedback}>{FEEDBACK}</button>{/if}
   </div>
 </header>
 
@@ -153,5 +162,21 @@
   }
   .status.problem i {
     background: var(--them);
+  }
+  .feedback {
+    all: unset;
+    cursor: pointer;
+    color: var(--dim);
+    font: italic 700 11px var(--disp);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .feedback:hover {
+    color: var(--txt);
+  }
+  .feedback:focus-visible {
+    outline: 1px solid var(--txt);
+    outline-offset: 2px;
   }
 </style>

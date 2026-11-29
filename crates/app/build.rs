@@ -21,6 +21,8 @@ fn main() {
                 "lab_sessions_page",
                 "rivals_view",
                 "rival_detail",
+                "send_feedback",
+                "take_feedback_request",
             ])),
     )
     .unwrap();

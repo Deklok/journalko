@@ -11,3 +11,6 @@ dist/
 __pycache__/
 /ui/public/faces/
 /ui/public/fuses/
+# the feedback Worker's packages and local state
+/feedback/worker/node_modules/
+.wrangler/

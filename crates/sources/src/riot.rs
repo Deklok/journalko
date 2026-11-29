@@ -239,7 +239,7 @@ fn read_lock(path: &Path) -> Option<Lock> {
     Some(Lock { port: port.parse().ok().filter(|p| *p != 0)?, password: Secret::new(password.to_string()) })
 }
 
-fn agent(local: bool) -> ureq::Agent {
+pub(crate) fn agent(local: bool) -> ureq::Agent {
     let mut tls = ureq::tls::TlsConfig::builder();
     if local {
         tls = tls.disable_verification(true);

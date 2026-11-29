@@ -64,6 +64,8 @@ export type ShellView = {
   firstStartNotice: boolean;
   account: string;
   accounts: AccountRow[];
+  // The copy has somewhere to send feedback: the top bar shows Feedback.
+  canFeedback: boolean;
 };
 
 export type Banner = { text: string };

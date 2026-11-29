@@ -1,7 +1,16 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { dismissFirstStartNotice, onJournalChanged, onStatusChanged, setDetail, shellView, useAccount } from './lib/api';
+  import {
+    dismissFirstStartNotice,
+    onFeedbackRequested,
+    onJournalChanged,
+    onStatusChanged,
+    setDetail,
+    shellView,
+    takeFeedbackRequest,
+    useAccount,
+  } from './lib/api';
   import { initialAccount, step as accountStep, type AccountState } from './lib/account';
   import { dismissFirstStart } from './lib/firstStart';
   import { latest } from './lib/latest';
@@ -15,6 +24,7 @@
   import { parseDeepLink } from './lib/deeplink';
   import SetDetail from './screens/SetDetail.svelte';
   import FirstStartNotice from './components/FirstStartNotice.svelte';
+  import FeedbackDialog from './components/FeedbackDialog.svelte';
   import TopBar from './components/TopBar.svelte';
   import Tooltip from './components/Tooltip.svelte';
   import { contextMenuAllowed } from './lib/tip';
@@ -35,6 +45,17 @@
   let tiles = 0;
   let pendingScope: number | null = null;
   let history: ReturnType<typeof History> | undefined = $state();
+  // Send feedback is open. When the first-start notice is also due, the notice shows first.
+  let feedbackOpen = $state(false);
+
+  // The tray asked for the dialog (once per click; the answer is false otherwise).
+  async function trayFeedback() {
+    try {
+      if (await takeFeedbackRequest()) feedbackOpen = true;
+    } catch {
+      // No request read: the tray item can be clicked again.
+    }
+  }
 
   async function send(e: ScreenEvent) {
     const before = screen.set;
@@ -73,7 +94,8 @@
   }
 
   function onkeydown(ev: KeyboardEvent) {
-    if (typing(ev.target) || screen.tab !== 'history') return;
+    // A dialog is open: the keys are its own, not the list's behind it.
+    if (feedbackOpen || shell?.firstStartNotice || typing(ev.target) || screen.tab !== 'history') return;
     if (ev.key === 'Escape' || ev.key === 'Backspace') {
       // Wide: the set stays beside the list; there is nothing to go back to.
       if (!wide) send({ t: 'back' });
@@ -125,6 +147,7 @@
     // Both listeners read once as soon as they are registered; outside the app, read here.
     const offJournal = onJournalChanged(loadShell);
     const offStatus = onStatusChanged(loadShell);
+    const offFeedback = onFeedbackRequested(trayFeedback);
     if (!('__TAURI_INTERNALS__' in window)) loadShell();
     // Dev builds only: the hash can name a set to open at load. The scope waits for the tile count.
     if (import.meta.env.DEV) {
@@ -152,6 +175,7 @@
       shells.stop();
       offJournal();
       offStatus();
+      offFeedback();
     };
   });
 
@@ -176,7 +200,7 @@
 <svelte:window bind:innerWidth={width} {onkeydown} {oncontextmenu} />
 
 <div class="app" class:wide>
-  <TopBar {shell} tab={screen.tab} ontab={(tab) => send({ t: 'tab', tab })} onaccount={pickAccount} />
+  <TopBar {shell} tab={screen.tab} ontab={(tab) => send({ t: 'tab', tab })} onaccount={pickAccount} onfeedback={() => (feedbackOpen = true)} />
   <!-- Rebuilt on a switch of account, so no filter, search or place in a list carries over. -->
   {#key account.switches}
   {#if screen.tab === 'home'}
@@ -239,7 +263,8 @@
   {/if}
   {/key}
 </div>
-{#if shell?.firstStartNotice}<FirstStartNotice ondismiss={gotIt} />{/if}
+{#if shell?.firstStartNotice}<FirstStartNotice ondismiss={gotIt} />
+{:else if feedbackOpen && shell}<FeedbackDialog onclose={() => (feedbackOpen = false)} />{/if}
 <Tooltip />
 
 <style>

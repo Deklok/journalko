@@ -8,7 +8,7 @@ use tauri::{
 
 use crate::runtime::Status;
 use crate::watcher::WatcherHandle;
-use crate::{applog, commands, update, window};
+use crate::{applog, commands, feedback, update, window};
 
 /// The menu items that change after the menu is built.
 pub struct TrayItems {
@@ -78,8 +78,11 @@ pub fn set_status(app: &AppHandle, status: &Status) {
 
 /// The menu, top to bottom. The switch is there only for a copy that can start with Windows, the
 /// update item only for a copy that can update itself.
-fn menu_ids(startup: bool, update: bool) -> Vec<&'static str> {
+fn menu_ids(startup: bool, update: bool, can_feedback: bool) -> Vec<&'static str> {
     let mut ids = vec!["open", "status", "rebuild"];
+    if can_feedback {
+        ids.push("feedback");
+    }
     if startup {
         ids.push("startup");
     }
@@ -147,10 +150,12 @@ fn toggle_startup(app: &AppHandle) {
 
 /// `startup`: the copy can start with Windows, so the switch is shown (unchecked until the registry
 /// has been read). `update`: the copy can update itself, so the update item is shown.
-pub fn build(app: &AppHandle, startup: bool, update: bool) -> tauri::Result<()> {
+/// `can_feedback`: the copy has somewhere to send a report, so Send feedback… is shown.
+pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", OPEN_TEXT, true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", "Status: Watching", false, None::<&str>)?;
     let rebuild = MenuItem::with_id(app, "rebuild", "Rebuild journal", true, None::<&str>)?;
+    let send_feedback = MenuItem::with_id(app, "feedback", "Send feedback…", true, None::<&str>)?;
     let switch = if startup {
         Some(CheckMenuItem::with_id(app, "startup", "Start with Windows", true, false, None::<&str>)?)
     } else {
@@ -163,13 +168,14 @@ pub fn build(app: &AppHandle, startup: bool, update: bool) -> tauri::Result<()> 
         None
     };
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let items: Vec<&dyn IsMenuItem<Wry>> = menu_ids(startup, update)
+    let items: Vec<&dyn IsMenuItem<Wry>> = menu_ids(startup, update, can_feedback)
         .into_iter()
         .filter_map(|id| -> Option<&dyn IsMenuItem<Wry>> {
             match id {
                 "open" => Some(&open),
                 "status" => Some(&status),
                 "rebuild" => Some(&rebuild),
+                "feedback" => Some(&send_feedback),
                 "startup" => switch.as_ref().map(|s| s as &dyn IsMenuItem<Wry>),
                 "update" => updater.as_ref().map(|u| u as &dyn IsMenuItem<Wry>),
                 "quit" => Some(&quit),
@@ -189,6 +195,12 @@ pub fn build(app: &AppHandle, startup: bool, update: bool) -> tauri::Result<()> 
             if let Some(watcher) = app.try_state::<WatcherHandle>() {
                 watcher.rebuild();
             }
+        }
+        "feedback" => {
+            // The flag reaches a window this click creates; the event, one already open.
+            feedback::mark_requested();
+            window::open_logged(app);
+            let _ = app.emit("feedback-requested", ());
         }
         "startup" => toggle_startup(app),
         "update" => click_update(app),
@@ -232,10 +244,16 @@ mod tests {
 
     #[test]
     fn the_update_item_sits_between_the_switch_and_quit() {
-        assert_eq!(menu_ids(true, true), ["open", "status", "rebuild", "startup", "update", "quit"]);
-        assert_eq!(menu_ids(false, true), ["open", "status", "rebuild", "update", "quit"]);
-        assert_eq!(menu_ids(true, false), ["open", "status", "rebuild", "startup", "quit"]);
-        assert_eq!(menu_ids(false, false), ["open", "status", "rebuild", "quit"]);
+        assert_eq!(menu_ids(true, true, false), ["open", "status", "rebuild", "startup", "update", "quit"]);
+        assert_eq!(menu_ids(false, true, false), ["open", "status", "rebuild", "update", "quit"]);
+        assert_eq!(menu_ids(true, false, false), ["open", "status", "rebuild", "startup", "quit"]);
+        assert_eq!(menu_ids(false, false, false), ["open", "status", "rebuild", "quit"]);
+    }
+
+    #[test]
+    fn fb_entry_send_feedback_sits_between_rebuild_and_the_switch() {
+        assert_eq!(menu_ids(true, true, true), ["open", "status", "rebuild", "feedback", "startup", "update", "quit"]);
+        assert_eq!(menu_ids(false, false, true), ["open", "status", "rebuild", "feedback", "quit"]);
     }
 
     #[test]

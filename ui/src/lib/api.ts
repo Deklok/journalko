@@ -54,6 +54,24 @@ export async function dismissFirstStartNotice(): Promise<void> {
   return noApp();
 }
 
+// Send feedback. A failure is thrown as the text the dialog shows.
+export async function sendFeedback(message: string): Promise<void> {
+  if (inApp()) return invoke<void>('send_feedback', { message });
+  if (import.meta.env.DEV) return (await import('../dev/mock')).sendFeedback(message);
+  return noApp();
+}
+
+// The tray's Send feedback… was clicked: on a request (and once at start, for a window the click
+// created), `cb` hears whether to open the dialog. True once per click.
+export function onFeedbackRequested(cb: () => void): () => void {
+  return onEvent('feedback-requested', cb);
+}
+
+export async function takeFeedbackRequest(): Promise<boolean> {
+  if (inApp()) return invoke<boolean>('take_feedback_request');
+  return false;
+}
+
 export async function setDetail(seriesId: string): Promise<SetDetail | null> {
   if (inApp()) return invoke<SetDetail | null>('set_detail', { seriesId });
   if (import.meta.env.DEV) return (await import('../dev/mock')).setDetail(seriesId);

@@ -392,13 +392,16 @@ impl Reader {
         let g = unsigned(games);
         let mut per_game = vec![
             Stat { label: "Damage".into(), value: average(unsigned(n.damage), g) },
-            Stat { label: "Clean hits".into(), value: average(unsigned(n.clean_hits), g) },
+            Stat { label: "Hits".into(), value: average(unsigned(n.clean_hits), g) },
             Stat { label: "Punishes".into(), value: average(unsigned(n.punish_hits), g) },
             Stat { label: "Throws".into(), value: average(unsigned(n.throws), g) },
             Stat { label: "Dyn. saves".into(), value: average(unsigned(n.saves), g) },
         ];
         for (name, total, games) in specials {
-            per_game.push(Stat { label: special_label(name), value: average(unsigned(*total), unsigned(*games)) });
+            let Some(label) = special_label(name) else {
+                continue; // no name yet: hidden here, listed by the report
+            };
+            per_game.push(Stat { label: label.into(), value: average(unsigned(*total), unsigned(*games)) });
         }
         let fuses = self.partner_fuses(slug, from)?;
         let played_with = partners
@@ -610,12 +613,27 @@ mod tests {
     }
 
     #[test]
+    fn lbl_hidden_an_unnamed_key_is_absent_from_characters() {
+        let (tmp, mut j) = fresh();
+        let mut g = rec("a-0", "a", ["akali", "lux"], ["ekko", "vi"], true, 100);
+        g.me.champs[0].special = vec![("kunaihits".into(), 4), ("madeupkey".into(), 9)];
+        play_set(&mut j, "a", NOW - DAY, &[g], true);
+        let r = reader(&tmp);
+        for range in [Range::All, Range::Days7] {
+            let d = r.character_detail("akali", range, LogTime(NOW)).unwrap().unwrap();
+            let rows: Vec<(&str, &str)> = d.per_game.iter().map(|s| (s.label.as_str(), s.value.as_str())).collect();
+            assert_eq!(rows[1].0, "Hits", "{range:?}");
+            assert_eq!(rows[5..], [("Kunai hits", "4.0")], "{range:?}");
+        }
+    }
+
+    #[test]
     fn per_game_lists_the_fixed_stats_then_specials() {
         let (tmp, mut j) = fresh();
         three_ranges(&mut j);
         let d = reader(&tmp).character_detail("thresh", Range::All, LogTime(NOW)).unwrap().unwrap();
         let labels: Vec<&str> = d.per_game.iter().map(|s| s.label.as_str()).collect();
-        assert_eq!(labels, ["Damage", "Clean hits", "Punishes", "Throws", "Dyn. saves", "Hooks landed"]);
+        assert_eq!(labels, ["Damage", "Hits", "Punishes", "Throws", "Dyn. saves", "Hooks landed"]);
         let values: Vec<&str> = d.per_game.iter().map(|s| s.value.as_str()).collect();
         assert_eq!(values, ["1.0k", "10", "2.0", "1.0", "1.0", "3.0"]);
         assert_eq!(d.on_point, "4m");

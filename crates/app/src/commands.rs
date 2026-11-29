@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::runtime::{Clock, SystemClock};
 use crate::startup::{self, RunKey, StartupView, UNAVAILABLE};
-use crate::{applog, first_start, tray};
+use crate::{applog, feedback, first_start, tray};
 use crate::watcher::store_error_text;
 use crate::window::OpenTimer;
 
@@ -104,6 +104,8 @@ pub struct ShellView {
     /// Every account in the journal, the one that played last first. With fewer than two the top
     /// bar shows no picker.
     pub accounts: Vec<AccountRow>,
+    /// The copy has somewhere to send feedback: the top bar shows Feedback.
+    pub can_feedback: bool,
 }
 
 /// Never an error: without a readable journal (not tracking, none yet, being rebuilt) the bar
@@ -124,6 +126,7 @@ fn shell_for(data: Option<&DataDir>, status: String, account: Option<&str>) -> S
             first_start_notice: false,
             account,
             accounts,
+            can_feedback: false,
         },
         None => {
             let roster = Roster::bundled().champions().into_iter().map(|(slug, name)| Face { slug, name }).collect();
@@ -136,6 +139,7 @@ fn shell_for(data: Option<&DataDir>, status: String, account: Option<&str>) -> S
                 first_start_notice: false,
                 account: String::new(),
                 accounts: Vec::new(),
+                can_feedback: false,
             }
         }
     }
@@ -309,12 +313,47 @@ pub fn history_page(
 #[tauri::command(async)]
 pub fn shell_view(app: AppHandle, account: Option<String>) -> Result<ShellView, String> {
     let data = app.try_state::<DataDir>();
+    let placement = app.try_state::<Placement>();
+    let placed = placement.as_ref().is_some_and(|p| p.placed());
     let mut view = shell_for(data.as_deref(), tray::last_status(), account.as_deref());
+    view.can_feedback = feedback::can_send(placed);
     // Without a tracked data folder the choice could not be stored, so the notice would stay for good.
-    if let (Some(data), Some(placement)) = (data.as_deref(), app.try_state::<Placement>()) {
-        view.first_start_notice = first_start::notice(placement.placed(), first_start::dismissed_this_run(), || first_start::stored(data));
+    if let (Some(data), Some(_)) = (data.as_deref(), placement) {
+        view.first_start_notice = first_start::notice(placed, first_start::dismissed_this_run(), || first_start::stored(data));
     }
     Ok(view)
+}
+
+/// True once after the tray's Send feedback: the window then opens the dialog.
+#[tauri::command(async)]
+pub fn take_feedback_request() -> bool {
+    feedback::take_request()
+}
+
+/// Sends one feedback report and answers the text the dialog shows when it did not go out.
+/// A copy with no target (not placed, and no test address in a test build) sends nothing.
+#[tauri::command(async)]
+pub fn send_feedback(app: AppHandle, message: String) -> Result<(), String> {
+    use journal_sources::feedback::send;
+    let placed = app.try_state::<Placement>().is_some_and(|p| p.placed());
+    let Some(url) = feedback::target(placed) else {
+        return Err("Couldn't send: this copy has no feedback address".into());
+    };
+    let data = app.try_state::<DataDir>().map(|d| d.inner().clone());
+    let status = tray::last_status();
+    let not_tracking = status.strip_prefix("Problem: ").unwrap_or(&status);
+    let body = feedback::bundle(&message, data.as_ref().ok_or(not_tracking), &feedback::windows_version())
+        .map_err(|e| format!("Couldn't send: {e}"))?;
+    match send(&url, &body, std::time::Duration::from_secs(20)) {
+        Ok(()) => {
+            applog::info("feedback sent");
+            Ok(())
+        }
+        Err(e) => {
+            applog::warn(&format!("feedback not sent: {e:?}"));
+            Err(e.to_string())
+        }
+    }
 }
 
 #[tauri::command(async)]
@@ -584,7 +623,7 @@ mod tests {
         let json = serde_json::to_value(&view).unwrap();
         let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["account", "accounts", "firstStartNotice", "player", "roster", "sets", "sinceMs", "status"]);
+        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "player", "roster", "sets", "sinceMs", "status"]);
     }
 
     /// The fixtures' last day (Sunday 2026-11-08, UTC) and its week.

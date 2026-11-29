@@ -9,7 +9,7 @@ pub(super) type Scope<'a> = [(&'a GameFacts, &'a GameRecord)];
 
 const LABELS: [&str; 7] = [
     "Damage",
-    "Clean hits",
+    "Hits",
     "Punishes",
     "Best combo",
     "Throws",
@@ -163,14 +163,16 @@ fn cards(side: &[Total], team: &TeamRecord, games_in_scope: usize, whole: bool, 
             special: t
                 .special
                 .iter()
-                .map(|(k, v)| (special_label(k), v.to_string()))
+                .filter_map(|(k, v)| special_label(k).map(|label| (label.to_string(), v.to_string())))
                 .collect(),
         })
         .collect()
 }
 
-pub(crate) fn special_label(key: &str) -> String {
-    match key {
+/// The readable name of a character's own stat, keyed by Riot's name with the character prefix
+/// stripped. `None` for a stat with no name yet: the views leave it out, the report lists it.
+pub(crate) fn special_label(key: &str) -> Option<&'static str> {
+    Some(match key {
         "hooksuccess" => "Hooks landed",
         "teleportsuccess" => "Lantern teleports",
         "rocketgrabsuccesses" => "Rocket grabs",
@@ -182,9 +184,33 @@ pub(crate) fn special_label(key: &str) -> String {
         "bloodlustactivations" => "Bloodlusts",
         "bloodlusthealing" => "Bloodlust heal",
         "vaultfollowups" => "Vault follow-ups",
-        other => other,
-    }
-    .to_string()
+        "foxfirehits" => "Fox-Fire hits",
+        "spiritrushhits" => "Spirit Rush hits",
+        "damagewithfollowupnormals" => "Follow-up damage",
+        "kunaicleanhits" => "Kunai clean hits",
+        "kunaidamage" => "Kunai damage",
+        "kunaihits" => "Kunai hits",
+        "smokespecialdamage" => "Smoke damage",
+        "smokespecialuse" => "Smokes used",
+        "walljumps" => "Wall jumps",
+        "apprehendsuccess" => "Apprehends",
+        "bleedsuccess" => "Bleeds applied",
+        "opponentslows" => "Slows applied",
+        "rewindhits" => "Rewind hits",
+        "tentaclesspawned" => "Tentacles spawned",
+        "tentaclefollowupdamagedealt" => "Tentacle damage",
+        "bulletdamagedealt" => "Bullet damage",
+        "hitwithexplosion" => "Explosion hits",
+        "daredevilimpulsedamagedealt" => "Daredevil damage",
+        "stylegaugegradeincreases" => "Style grade-ups",
+        "piercinglightsuccess" => "Piercing Lights",
+        "wraithactivations" => "Wraiths raised",
+        "hextechblastsuccess" => "Hextech blasts",
+        "vaultbreakersuccess" => "Vault Breakers",
+        "hitwithcalmattack" => "Calm hits",
+        "windwalldamagedealt" => "Wind Wall damage",
+        _ => return None,
+    })
 }
 
 /// "G1-3" for a run, "G4" for one game, parts joined by spaces. Expects ascending numbers.
@@ -266,9 +292,29 @@ mod tests {
     }
 
     #[test]
-    fn special_keys_have_labels_and_unknown_ones_pass_through() {
-        assert_eq!(special_label("hooksuccess"), "Hooks landed");
-        assert_eq!(special_label("vaultfollowups"), "Vault follow-ups");
-        assert_eq!(special_label("somethingnew"), "somethingnew");
+    fn lbl_named_every_key_in_the_table_has_a_name() {
+        let keys = [
+            "hooksuccess", "teleportsuccess", "rocketgrabsuccesses", "steamattackslanded", "cupcaketrapsuccess",
+            "bolacapturesuccess", "geysersuccess", "minisparksuccess", "bloodlustactivations", "bloodlusthealing",
+            "vaultfollowups", "foxfirehits", "spiritrushhits", "damagewithfollowupnormals", "kunaicleanhits",
+            "kunaidamage", "kunaihits", "smokespecialdamage", "smokespecialuse", "walljumps", "apprehendsuccess",
+            "bleedsuccess", "opponentslows", "rewindhits", "tentaclesspawned", "tentaclefollowupdamagedealt",
+            "bulletdamagedealt", "hitwithexplosion", "daredevilimpulsedamagedealt", "stylegaugegradeincreases",
+            "piercinglightsuccess", "wraithactivations", "hextechblastsuccess", "vaultbreakersuccess",
+            "hitwithcalmattack", "windwalldamagedealt",
+        ];
+        assert_eq!(keys.len(), 36);
+        for key in keys {
+            let label = special_label(key).unwrap_or_else(|| panic!("{key} has no name"));
+            assert!(label.len() <= 20, "{key}: {label} is longer than 20 characters");
+        }
+        assert_eq!(special_label("hooksuccess"), Some("Hooks landed"));
+        assert_eq!(special_label("kunaihits"), Some("Kunai hits"));
+    }
+
+    #[test]
+    fn lbl_hidden_an_unnamed_key_has_no_label() {
+        assert_eq!(special_label("somethingnew"), None);
+        assert_eq!(special_label(""), None);
     }
 }

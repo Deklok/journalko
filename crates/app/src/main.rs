@@ -3,8 +3,10 @@
 
 mod applog;
 mod commands;
+mod feedback;
 mod first_start;
 mod folders;
+mod report;
 mod runtime;
 mod startup;
 #[cfg(test)]
@@ -14,9 +16,7 @@ mod update;
 mod watcher;
 mod window;
 
-use journal_store::journal::Journal;
 use journal_store::paths::DataDir;
-use journal_store::state::StateDb;
 use tauri::{Emitter, Manager};
 
 use runtime::Status;
@@ -97,7 +97,9 @@ fn main() {
             commands::training_view,
             commands::lab_sessions_page,
             commands::rivals_view,
-            commands::rival_detail
+            commands::rival_detail,
+            commands::send_feedback,
+            commands::take_feedback_request
         ])
         .setup(move |app| {
             // No copy was running: nothing to close, and nothing may start.
@@ -114,7 +116,7 @@ fn main() {
             if let Some(placement) = placement {
                 app.manage(placement);
             }
-            tray::build(app.handle(), can_start_with_windows, can_update)?;
+            tray::build(app.handle(), can_start_with_windows, can_update, feedback::can_send(can_update))?;
             if can_update {
                 app.manage(update::Updates::default());
             }
@@ -218,25 +220,10 @@ fn write_report() -> i32 {
     // A half-isolated run writes nothing, and neither does one whose old data folder cannot move.
     let Ok((places, _)) = places_after_move().0 else { return 1 };
     let data = places.data;
-    let text = match report_text(&data) {
-        Ok(text) => text,
-        Err(e) => format!("report failed: {}\n", watcher::store_error_text(&e)),
-    };
+    let text = report::report_text(&data, false);
     let written = std::fs::create_dir_all(data.diagnostics())
         .and_then(|()| std::fs::write(data.diagnostics().join("report.txt"), text.as_bytes()));
     i32::from(written.is_err() || text.starts_with("report failed"))
-}
-
-fn report_text(data: &DataDir) -> journal_store::Result<String> {
-    let Some(journal) = Journal::open(&data.journal_db())? else {
-        return Ok(if data.journal_db().exists() {
-            "journal needs a rebuild: start the app once\n".into()
-        } else {
-            "no journal yet\n".into()
-        });
-    };
-    let state = StateDb::open(&data.state_db())?;
-    journal.report(&state.open_jobs()?)
 }
 
 #[cfg(test)]
@@ -328,9 +315,10 @@ mod tests {
     fn the_report_tells_a_missing_journal_from_one_that_needs_a_rebuild() {
         let tmp = tempfile::tempdir().unwrap();
         let data = DataDir::at(tmp.path());
-        assert_eq!(report_text(&data).unwrap(), "no journal yet\n");
+        assert_eq!(report::report_text(&data, false), "no journal yet\n");
         std::fs::write(data.journal_db(), b"this is not a database").unwrap();
-        assert_eq!(report_text(&data).unwrap(), "journal needs a rebuild: start the app once\n");
+        assert_eq!(report::report_text(&data, false), "journal needs a rebuild: start the app once\n");
+        assert_eq!(report::report_text(&data, true), "journal is being rebuilt\n");
     }
 
     /// The installer template is a copy of the Tauri CLI's own, for one exact version. A newer CLI
