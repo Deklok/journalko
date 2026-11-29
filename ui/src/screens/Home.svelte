@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { homeView, onJournalChanged, setDetail, setMainTeam, teamList } from '../lib/api';
   import { latest } from '../lib/latest';
   import type { HistoryFilter, HomeView, SetDetail, TeamRow } from '../lib/types';
@@ -27,7 +27,6 @@
   let live = $state<SetDetail | null>(null);
   let allTeams = $state<TeamRow[] | null>(null);
   let failed = $state(false);
-  let teamsEl: HTMLElement | undefined = $state();
 
   const reads = latest();
   // Today's column and the day the shown Home is for: Home moves to the new day by itself at local 00:00 (a
@@ -81,11 +80,6 @@
     }
   }
 
-  async function change() {
-    await tick();
-    teamsEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
   onMount(() => {
     load().then(() => requestAnimationFrame(() => requestAnimationFrame(() => onready())));
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -133,13 +127,13 @@
     {/if}
 
     <div class="top" class:withcard={view.main !== null}>
-      {#if view.main}<TeamCard card={view.main} large={!view.live} onchange={change} />{/if}
+      {#if view.main}<TeamCard card={view.main} large={!view.live} />{/if}
       <DayBlocks today={view.today} week={view.week} todayIndex={todayIndex} onopen={(seriesId) => onhistory({ seriesId })} />
     </div>
 
     {#if !nothing}
       <div class="bottom">
-        <div bind:this={teamsEl}>
+        <div>
           {#if view.teams.length > 0}
             <TeamRows teams={view.teams} total={view.teamsTotal} all={allTeams} onstar={star} onall={showAll} onfewer={() => (allTeams = null)} />
           {/if}

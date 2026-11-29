@@ -86,7 +86,13 @@ today:
         - slug: ekko
           name: Ekko
   more: 0
-  line: 4-1 sets · 4h 08m matches · 41m lab
+  totals:
+    sets:
+      won: "4"
+      lost: "1"
+    live: 0
+    matches: 4h 08m
+    lab: 41m
 week:
   days:
     - outcomes: []
@@ -99,7 +105,9 @@ week:
         - none
         - none
       more: 0
-      record: 0-0
+      record:
+        won: "0"
+        lost: "0"
       lab: 36m
     - outcomes:
         - none
@@ -110,7 +118,9 @@ week:
         - none
         - none
       more: 0
-      record: 0-0
+      record:
+        won: "0"
+        lost: "0"
       lab: 40m
     - outcomes:
         - none
@@ -118,7 +128,9 @@ week:
         - none
         - none
       more: 0
-      record: 0-0
+      record:
+        won: "0"
+        lost: "0"
       lab: 36m
     - outcomes:
         - none
@@ -127,7 +139,9 @@ week:
         - none
         - none
       more: 0
-      record: 0-0
+      record:
+        won: "0"
+        lost: "0"
       lab: 12m
     - outcomes:
         - none
@@ -138,7 +152,9 @@ week:
         - none
         - none
       more: 0
-      record: 0-0
+      record:
+        won: "0"
+        lost: "0"
       lab: 47m
     - outcomes:
         - win
@@ -148,9 +164,17 @@ week:
         - win
         - even
       more: 0
-      record: 4-1
+      record:
+        won: "4"
+        lost: "1"
       lab: 41m
-  line: 4-1 sets · 4h 08m matches · 3h 34m lab
+  totals:
+    sets:
+      won: "4"
+      lost: "1"
+    live: 0
+    matches: 4h 08m
+    lab: 3h 34m
 teams:
   - team: lux+thresh
     faces:

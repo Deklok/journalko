@@ -3,10 +3,11 @@
   import Face from './Face.svelte';
   import Fuse from './Fuse.svelte';
   import Ring from './Ring.svelte';
+  import WinLoss from './WinLoss.svelte';
 
   // The main team: large portraits with everything about the team beside them.
   // `large`: with no set running; small under a live set.
-  let { card, large, onchange }: { card: MainCard; large: boolean; onchange: () => void } = $props();
+  let { card, large }: { card: MainCard; large: boolean } = $props();
   let row = $derived(card.row);
 </script>
 
@@ -17,17 +18,16 @@
   <div class="info">
     <div class="top">
       <span class="star">★ Main team</span>
-      <button class="change" onclick={onchange}><span>Change</span></button>
+      <small class="share">{card.share}</small>
     </div>
-    <small class="share">{card.share}</small>
     <h2>{#each row.faces as face, i (i)}{#if i > 0}<i>+</i>{/if}{face.name}{/each}</h2>
     {#if row.fuse}<Fuse name={row.fuse} />{/if}
     <div class="nums">
       <div>
-        <span class="rv"><b><span class="w">{row.sets.split('-')[0]}</span>-<span class="l">{row.sets.split('-')[1]}</span></b><Ring win={row.setsWin} pct={row.setsPct} what="sets" size={large ? 20 : 18} /></span><small>Sets</small>
+        <span class="rv"><b><WinLoss value={row.sets} /></b><Ring win={row.setsWin} pct={row.setsPct} what="sets" size={large ? 20 : 18} /></span><small>Sets</small>
       </div>
       <div>
-        <span class="rv"><b><span class="w">{row.gamesRecord.split('-')[0]}</span>-<span class="l">{row.gamesRecord.split('-')[1]}</span></b><Ring win={row.gamesWin} pct={row.gamesPct} what="games" size={large ? 20 : 18} /></span><small>Games</small>
+        <span class="rv"><b><WinLoss value={row.gamesRecord} /></b><Ring win={row.gamesWin} pct={row.gamesPct} what="games" size={large ? 20 : 18} /></span><small>Games</small>
       </div>
       <div><b>{row.played}</b><small>Played</small></div>
       {#if row.lab}<div><b class="lab">{row.lab}</b><small>In the lab</small></div>{/if}
@@ -56,31 +56,26 @@
   }
   .top {
     display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 10px;
+    align-items: baseline;
+    gap: 12px;
     font: italic 700 10px var(--disp);
     letter-spacing: 0.1em;
     text-transform: uppercase;
+    white-space: nowrap;
   }
   .star {
     color: var(--gold);
+    font-size: 13px;
   }
-  .change {
-    all: unset;
-    cursor: pointer;
-    color: var(--dim);
-  }
-  .change:hover,
-  .change:focus-visible {
-    color: var(--txt);
+  .large .star {
+    font-size: 15px;
   }
   .share {
-    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--dim);
-    font: italic 700 10px var(--disp);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font: inherit;
   }
   h2 {
     margin: 2px 0 0;
@@ -130,12 +125,6 @@
     letter-spacing: 0.12em;
     text-transform: uppercase;
     white-space: nowrap;
-  }
-  .w {
-    color: var(--me);
-  }
-  .l {
-    color: var(--them);
   }
   .lab {
     color: var(--casual);

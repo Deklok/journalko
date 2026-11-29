@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { Outcome, Today, Week } from '../lib/types';
+  import type { DayTotals, Outcome, Today, Week } from '../lib/types';
   import Face from './Face.svelte';
+  import WinLoss from './WinLoss.svelte';
 
   // Today as one chip per set; this week as one column per day with one block per set.
   // `todayIndex`: which column is today (0 = Monday).
@@ -15,10 +16,16 @@
   const kind = (o: Outcome) => (o === 'win' ? 'w' : o === 'loss' ? 'l' : o === 'open' ? 'o' : o === 'even' ? 'e' : 'n');
 </script>
 
+{#snippet totalsLine(t: DayTotals, none: string)}
+  <span class="line">
+    {#if t.sets}<b><WinLoss value={t.sets} /></b> sets{#if t.live > 0}<i>·</i><b class="live">{t.live}</b> live{/if}<i>·</i><b>{t.matches}</b> matches{:else}{none}{/if}{#if t.lab}<i>·</i><b class="lab">{t.lab}</b> lab{/if}
+  </span>
+{/snippet}
+
 <section class="days">
   <div class="head">
     <span class="h">Today · by set</span>
-    <span class="line">{today.line}</span>
+    {@render totalsLine(today.totals, 'No sets yet today')}
   </div>
   <div class="chips">
     {#each today.chips as chip (chip.seriesId)}
@@ -33,12 +40,12 @@
 
   <div class="head week">
     <span class="h">This week · by set</span>
-    <span class="line">{week.line}</span>
+    {@render totalsLine(week.totals, 'No sets this week')}
   </div>
   <div class="cols">
     {#each week.days as day, i (i)}
       <div class="col" class:now={i === todayIndex}>
-        <span class="rec">{day.record ?? ''}</span>
+        <span class="rec">{#if day.record}<WinLoss value={day.record} />{/if}</span>
         {#if day.more > 0}<span class="more">+{day.more}</span>{/if}
         <div class="stack">
           {#each day.outcomes as o, j (j)}<i class="blk {kind(o)}"></i>{/each}
@@ -77,6 +84,20 @@
   .line {
     overflow: hidden;
     text-overflow: ellipsis;
+    color: var(--dim);
+  }
+  .line b {
+    color: var(--txt);
+    font-size: 11px;
+  }
+  .line i {
+    margin: 0 6px;
+  }
+  .line b.live {
+    color: var(--gold);
+  }
+  .line b.lab {
+    color: var(--casual);
   }
   .chips {
     display: flex;
@@ -154,7 +175,7 @@
   .rec {
     height: 14px;
     text-align: center;
-    font: italic 700 10px var(--disp);
+    font: italic 700 11px var(--disp);
     white-space: nowrap;
   }
   .col .more {

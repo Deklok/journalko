@@ -4,6 +4,7 @@
   import Face from './Face.svelte';
   import Fuse from './Fuse.svelte';
   import Ring from './Ring.svelte';
+  import WinLoss from './WinLoss.svelte';
 
   // Teams: the main one first, then the most played. A star picks the main team; "All N teams"
   // opens the whole list in place, in its own scroll, and "Fewer" closes it again.
@@ -49,9 +50,9 @@
         >
         <span class="faces">{#each t.faces as face, i (i)}<Face {face} size="sm" side="me" />{/each}</span>
         <span class="fuse">{#if t.fuse}<Fuse name={t.fuse} />{/if}</span>
-        <span class="num"><small>Sets</small><b>{t.sets}</b><Ring win={t.setsWin} pct={t.setsPct} what="sets" /></span>
+        <span class="num"><small>Sets</small><b><WinLoss value={t.sets} /></b><Ring win={t.setsWin} pct={t.setsPct} what="sets" /></span>
         <span class="num"><b class="g">{t.games}</b><small>games</small></span>
-        <span class="num rec"><b>{t.gamesRecord}</b><Ring win={t.gamesWin} pct={t.gamesPct} what="games" /></span>
+        <span class="num rec"><b><WinLoss value={t.gamesRecord} /></b><Ring win={t.gamesWin} pct={t.gamesPct} what="games" /></span>
       </div>
     {/each}
   </div>
@@ -161,7 +162,6 @@
     font-size: 12px;
   }
   .rec b {
-    color: var(--me);
     font-size: 17px;
   }
 </style>

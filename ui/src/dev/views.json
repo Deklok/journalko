@@ -6798,8 +6798,16 @@
           ]
         }
       ],
-      "line": "4-1 sets · 4h 08m matches · 41m lab",
-      "more": 0
+      "more": 0,
+      "totals": {
+        "lab": "41m",
+        "live": 0,
+        "matches": "4h 08m",
+        "sets": {
+          "lost": "1",
+          "won": "4"
+        }
+      }
     },
     "week": {
       "days": [
@@ -6818,7 +6826,10 @@
             "none",
             "none"
           ],
-          "record": "0-0"
+          "record": {
+            "lost": "0",
+            "won": "0"
+          }
         },
         {
           "lab": "40m",
@@ -6832,7 +6843,10 @@
             "none",
             "none"
           ],
-          "record": "0-0"
+          "record": {
+            "lost": "0",
+            "won": "0"
+          }
         },
         {
           "lab": "36m",
@@ -6843,7 +6857,10 @@
             "none",
             "none"
           ],
-          "record": "0-0"
+          "record": {
+            "lost": "0",
+            "won": "0"
+          }
         },
         {
           "lab": "12m",
@@ -6855,7 +6872,10 @@
             "none",
             "none"
           ],
-          "record": "0-0"
+          "record": {
+            "lost": "0",
+            "won": "0"
+          }
         },
         {
           "lab": "47m",
@@ -6869,7 +6889,10 @@
             "none",
             "none"
           ],
-          "record": "0-0"
+          "record": {
+            "lost": "0",
+            "won": "0"
+          }
         },
         {
           "lab": "41m",
@@ -6882,10 +6905,21 @@
             "win",
             "even"
           ],
-          "record": "4-1"
+          "record": {
+            "lost": "1",
+            "won": "4"
+          }
         }
       ],
-      "line": "4-1 sets · 4h 08m matches · 3h 34m lab"
+      "totals": {
+        "lab": "3h 34m",
+        "live": 0,
+        "matches": "4h 08m",
+        "sets": {
+          "lost": "1",
+          "won": "4"
+        }
+      }
     }
   },
   "labSessions": {

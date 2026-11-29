@@ -27,6 +27,8 @@
   let status = $derived(shell?.status ?? 'Watching');
   let busy = $derived(status === 'Game running' || status === 'Fetching results');
   let problem = $derived(status.startsWith('Problem'));
+  // With one account the picker is not shown, so its region tag goes beside the plain name.
+  let region = $derived(shell?.accounts.find((a) => a.id === shell.account)?.tag ?? null);
 </script>
 
 <header class="bar">
@@ -46,12 +48,12 @@
       <AccountPicker {shell} onpick={onaccount} />
     {:else if shell?.player || shell?.sinceMs}
       <div class="id">
-        {#if shell?.player}<b>{shell.player}</b>{/if}
+        {#if shell?.player}<b><span class="name">{shell.player}</span>{#if region}<span class="tag">{region}</span>{/if}</b>{/if}
         {#if shell?.sinceMs}<small>Tracking since {sinceLabel(shell.sinceMs)}</small>{/if}
       </div>
     {/if}
     <div class="status" class:busy class:problem use:tooltip={status}><i></i><span>{status}</span></div>
-    {#if shell?.canFeedback}<button class="feedback" onclick={onfeedback}>{FEEDBACK}</button>{/if}
+    {#if shell?.canFeedback}<button class="feedback" onclick={onfeedback}><span>{FEEDBACK}</span></button>{/if}
   </div>
 </header>
 
@@ -116,13 +118,27 @@
     min-width: 0;
   }
   .id b {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
     font: italic 700 14px var(--disp);
     letter-spacing: 0.04em;
     text-transform: uppercase;
     white-space: nowrap;
+  }
+  .id .name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .id .tag {
+    flex: none;
+    font: 700 11px var(--disp);
+    letter-spacing: 0.06em;
+    color: var(--dim);
+    border: 1px solid var(--line);
+    padding: 0 4px;
   }
   .id small {
     color: var(--dim);
@@ -166,14 +182,24 @@
   .feedback {
     all: unset;
     cursor: pointer;
-    color: var(--dim);
+    padding: 5px 12px;
+    transform: skewX(-10deg);
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--txt);
     font: italic 700 11px var(--disp);
     letter-spacing: 0.1em;
     text-transform: uppercase;
     white-space: nowrap;
   }
+  .feedback span {
+    display: block;
+    transform: skewX(10deg);
+  }
   .feedback:hover {
-    color: var(--txt);
+    background: var(--lime);
+    border-color: var(--lime);
+    color: var(--ink);
   }
   .feedback:focus-visible {
     outline: 1px solid var(--txt);

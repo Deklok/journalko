@@ -25,8 +25,7 @@ import type {
   TeamRow,
   TeamVsRow,
   TrainingView,
-  TrainingWindow,
-} from '../lib/types';
+  TrainingWindow, DayTotals } from '../lib/types';
 
 type Views = {
   history: HistoryPage;
@@ -147,11 +146,12 @@ export async function startupView(): Promise<StartupView> {
 
 // Home, Teams and Characters come from the exported fixtures; the preview may pick a sample by hash
 // (`#home=empty`).
+const NO_SETS: DayTotals = { sets: null, live: 0, matches: null, lab: null };
 const EMPTY_HOME: HomeView = {
   live: null,
   main: null,
-  today: { chips: [], more: 0, line: 'No sets yet today' },
-  week: { days: Array.from({ length: 7 }, () => ({ outcomes: [], more: 0, record: null, lab: null })), line: 'No sets this week' },
+  today: { chips: [], more: 0, totals: NO_SETS },
+  week: { days: Array.from({ length: 7 }, () => ({ outcomes: [], more: 0, record: null, lab: null })), totals: NO_SETS },
   teams: [],
   teamsTotal: 0,
   recent: [],

@@ -148,9 +148,13 @@ export type TeamRow = {
 };
 export type MainCard = { row: TeamRow; share: string };
 export type SetChip = { seriesId: string; outcome: Outcome; score: [number, number] | null; theirFaces: Face[] };
-export type Today = { chips: SetChip[]; more: number; line: string };
-export type WeekDay = { outcomes: Outcome[]; more: number; record: string | null; lab: string | null };
-export type Week = { days: WeekDay[]; line: string };
+// A sets record with its halves apart. Mirrors WonLost in crates/store/src/views/home.rs.
+export type WonLost = { won: string; lost: string };
+// Today's or this week's numbers; `sets` and `matches` are null with no sets. Mirrors DayTotals.
+export type DayTotals = { sets: WonLost | null; live: number; matches: string | null; lab: string | null };
+export type Today = { chips: SetChip[]; more: number; totals: DayTotals };
+export type WeekDay = { outcomes: Outcome[]; more: number; record: WonLost | null; lab: string | null };
+export type Week = { days: WeekDay[]; totals: DayTotals };
 export type HomeView = {
   live: string | null;
   main: MainCard | null;

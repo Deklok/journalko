@@ -68,8 +68,28 @@ pub struct Today {
     pub chips: Vec<SetChip>,
     /// Today's sets not shown as a chip.
     pub more: u32,
-    /// `4-2 sets · 1h 52m matches`.
-    pub line: String,
+    pub totals: DayTotals,
+}
+
+/// A sets record with its halves apart, so the UI can colour wins and losses: `{won: "4", lost: "2"}`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WonLost {
+    pub won: String,
+    pub lost: String,
+}
+
+/// Today's or this week's numbers, each apart so the UI can colour and word them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayTotals {
+    /// Closed sets won and lost; `None` with no sets at all.
+    pub sets: Option<WonLost>,
+    /// Sets still being played.
+    pub live: u32,
+    /// Match time, `1h 52m`; `None` with no sets.
+    pub matches: Option<String>,
+    /// Active lab time, `25m`; `None` with none.
+    pub lab: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -79,7 +99,7 @@ pub struct WeekDay {
     pub outcomes: Vec<Outcome>,
     pub more: u32,
     /// That day's sets record; `None` with no sets.
-    pub record: Option<String>,
+    pub record: Option<WonLost>,
     /// That day's active lab time; `None` with none.
     pub lab: Option<String>,
 }
@@ -89,7 +109,7 @@ pub struct WeekDay {
 pub struct Week {
     /// Seven days, Monday first.
     pub days: Vec<WeekDay>,
-    pub line: String,
+    pub totals: DayTotals,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -122,8 +142,8 @@ impl HomeView {
         HomeView {
             live: None,
             main: None,
-            today: Today { chips: Vec::new(), more: 0, line: NO_SETS_TODAY.to_string() },
-            week: Week { days: (0..7).map(|_| empty_day()).collect(), line: NO_SETS_WEEK.to_string() },
+            today: Today { chips: Vec::new(), more: 0, totals: no_sets() },
+            week: Week { days: (0..7).map(|_| empty_day()).collect(), totals: no_sets() },
             teams: Vec::new(),
             teams_total: 0,
             recent: Vec::new(),
@@ -132,8 +152,9 @@ impl HomeView {
     }
 }
 
-const NO_SETS_TODAY: &str = "No sets yet today";
-const NO_SETS_WEEK: &str = "No sets this week";
+fn no_sets() -> DayTotals {
+    DayTotals { sets: None, live: 0, matches: None, lab: None }
+}
 
 fn empty_day() -> WeekDay {
     WeekDay { outcomes: Vec::new(), more: 0, record: None, lab: None }
@@ -160,24 +181,26 @@ impl SetLine {
     }
 }
 
-/// `4-2 sets · 1 live · 1h 52m matches`: closed sets won and lost, open ones, match time.
-fn day_line(sets: &[SetLine], match_s: u64) -> String {
-    let won = sets.iter().filter(|s| s.outcome() == Outcome::Win).count() as u64;
-    let lost = sets.iter().filter(|s| s.outcome() == Outcome::Loss).count() as u64;
+/// Closed sets won and lost, open ones, match time.
+fn day_totals(sets: &[SetLine], match_s: u64) -> DayTotals {
     let live = sets.iter().filter(|s| !s.closed).count();
-    let live = if live > 0 { format!(" · {live} live") } else { String::new() };
-    format!("{} sets{live} · {} matches", record(won, lost), duration(match_s))
+    DayTotals {
+        sets: Some(day_record(sets)),
+        live: u32::try_from(live).unwrap_or(u32::MAX),
+        matches: Some(duration(match_s)),
+        lab: None,
+    }
 }
 
-/// ` · 25m lab` when there was lab time, else nothing.
-fn lab_part(ms: i64) -> String {
-    if ms > 0 { format!(" · {} lab", lab_text(ms)) } else { String::new() }
+/// Active lab time as text, `None` with none.
+fn lab_part(ms: i64) -> Option<String> {
+    (ms > 0).then(|| lab_text(ms))
 }
 
-fn day_record(sets: &[SetLine]) -> String {
+fn day_record(sets: &[SetLine]) -> WonLost {
     let won = sets.iter().filter(|s| s.outcome() == Outcome::Win).count() as u64;
     let lost = sets.iter().filter(|s| s.outcome() == Outcome::Loss).count() as u64;
-    record(won, lost)
+    WonLost { won: thousands(won), lost: thousands(lost) }
 }
 
 /// The kept numbers of one team.
@@ -347,16 +370,16 @@ impl Reader {
                 .map(|r| SetChip { series_id: r.series_id, outcome: r.outcome, score: r.score, their_faces: r.their_faces })
                 .collect();
             view.today.more = u32::try_from(today.len() - shown.len()).unwrap_or(u32::MAX);
-            view.today.line = day_line(&today, self.match_seconds(from, to)?);
+            view.today.totals = day_totals(&today, self.match_seconds(from, to)?);
         }
-        view.today.line.push_str(&lab_part(self.lab_ms_between(from, to)?));
+        view.today.totals.lab = lab_part(self.lab_ms_between(from, to)?);
 
         let mut week_sets = Vec::new();
         let day_labs = self.lab_ms_by_day(&window.week)?;
         for (i, day) in view.week.days.iter_mut().enumerate() {
             let (Some(&from), Some(&to)) = (window.week.get(i), window.week.get(i + 1)) else { break };
             let lab_ms = day_labs.get(i).copied().unwrap_or(0);
-            day.lab = (lab_ms > 0).then(|| lab_text(lab_ms));
+            day.lab = lab_part(lab_ms);
             let sets = self.sets_between(from, to)?;
             if sets.is_empty() {
                 continue;
@@ -369,9 +392,9 @@ impl Reader {
         }
         if let (Some(&from), Some(&to)) = (window.week.first(), window.week.get(7)) {
             if !week_sets.is_empty() {
-                view.week.line = day_line(&week_sets, self.match_seconds(from, to)?);
+                view.week.totals = day_totals(&week_sets, self.match_seconds(from, to)?);
             }
-            view.week.line.push_str(&lab_part(self.lab_ms_between(from, to)?));
+            view.week.totals.lab = lab_part(self.lab_ms_between(from, to)?);
         }
 
         let teams = self.team_list(main_team)?;
@@ -413,6 +436,14 @@ mod tests {
     use crate::journal::Journal;
     use crate::testdata::*;
     use journal_core::ids::SeriesId;
+
+    fn won_lost(won: u64, lost: u64) -> WonLost {
+        WonLost { won: won.to_string(), lost: lost.to_string() }
+    }
+
+    fn totals(sets: (u64, u64), live: u32, matches: &str, lab: Option<&str>) -> DayTotals {
+        DayTotals { sets: Some(won_lost(sets.0, sets.1)), live, matches: Some(matches.into()), lab: lab.map(Into::into) }
+    }
 
     const HOUR: i64 = 3_600_000;
     const MINUTE: i64 = 60_000;
@@ -524,15 +555,15 @@ mod tests {
         lab(&mut j, "l1", Some("lux"), Some("thresh"), None, MON + 8 * HOUR, 25 * MINUTE);
         lab(&mut j, "l2", Some("lux"), Some("thresh"), None, MON + 2 * DAY + HOUR, 10 * MINUTE);
         let home = reader(&tmp).home(&window(MON), None, LogTime(MON + 12 * HOUR)).unwrap();
-        assert_eq!(home.today.line, "1-0 sets · 0m matches · 25m lab");
-        assert_eq!(home.week.line, "1-0 sets · 0m matches · 35m lab");
+        assert_eq!(home.today.totals, totals((1, 0), 0, "0m", Some("25m")));
+        assert_eq!(home.week.totals, totals((1, 0), 0, "0m", Some("35m")));
         let labs: Vec<Option<&str>> = home.week.days.iter().map(|d| d.lab.as_deref()).collect();
         assert_eq!(labs, [Some("25m"), None, Some("10m"), None, None, None, None]);
         assert_eq!(home.week.days[2].record, None, "a lab-only day has no sets record");
         let wed = reader(&tmp).home(&window(MON + 2 * DAY), None, LogTime(MON + 2 * DAY + 5 * HOUR)).unwrap();
-        assert_eq!(wed.today.line, "No sets yet today · 10m lab");
+        assert_eq!(wed.today.totals, DayTotals { lab: Some("10m".into()), ..no_sets() }, "no sets, still the lab time");
         let thu = reader(&tmp).home(&window(MON + 3 * DAY), None, LogTime(MON + 3 * DAY + 5 * HOUR)).unwrap();
-        assert_eq!(thu.today.line, "No sets yet today", "no lab time today, no lab part");
+        assert_eq!(thu.today.totals, no_sets(), "no lab time today, no lab part");
     }
 
     #[test]
@@ -580,12 +611,12 @@ mod tests {
         assert_eq!(home.week.days[0].outcomes, [Outcome::Win]);
         assert_eq!(home.week.days[2].outcomes, [Outcome::Loss]);
         assert_eq!(home.week.days[3].outcomes, [Outcome::Even]);
-        assert_eq!(home.week.days[0].record.as_deref(), Some("1-0"));
+        assert_eq!(home.week.days[0].record, Some(won_lost(1, 0)));
         assert_eq!(home.week.days[1].record, None);
-        assert_eq!(home.week.line, "1-1 sets · 0m matches");
+        assert_eq!(home.week.totals, totals((1, 1), 0, "0m", None));
         assert_eq!(home.today.chips.len(), 1, "Wednesday 23:59 is not today (Thursday)");
         assert_eq!(home.today.chips[0].series_id, "thu");
-        assert_eq!(home.today.line, "0-0 sets · 0m matches");
+        assert_eq!(home.today.totals, totals((0, 0), 0, "0m", None));
     }
 
     #[test]
@@ -603,11 +634,11 @@ mod tests {
         let home = reader(&tmp).home(&window(sat), None, LogTime(sat + 21 * HOUR)).unwrap();
         let friday = &home.week.days[4];
         assert_eq!((friday.outcomes.len(), friday.more), (8, 3));
-        assert_eq!(friday.record.as_deref(), Some("11-0"));
+        assert_eq!(friday.record, Some(won_lost(11, 0)));
         assert_eq!((home.today.chips.len(), home.today.more), (12, 2));
         assert_eq!(home.today.chips[0].series_id, "sat02", "the newest twelve, oldest of them first");
         assert_eq!(home.today.chips.last().map(|c| (c.series_id.as_str(), c.outcome)), Some(("sat-live", Outcome::Open)));
-        assert_eq!(home.today.line, "0-13 sets · 1 live · 0m matches");
+        assert_eq!(home.today.totals, totals((0, 13), 1, "0m", None));
         assert_eq!(home.live.as_deref(), Some("sat-live"));
         assert_eq!(home.week.days[5].outcomes.last(), Some(&Outcome::Open));
     }
@@ -617,8 +648,8 @@ mod tests {
         let (tmp, mut j) = fresh();
         team_set(&mut j, "s1", MON + HOUR, LT, 3);
         let home = reader(&tmp).home(&window(MON), None, LogTime(MON)).unwrap();
-        assert_eq!(home.today.line, "1-0 sets · 5m matches");
-        assert_eq!(home.week.line, "1-0 sets · 5m matches");
+        assert_eq!(home.today.totals, totals((1, 0), 0, "5m", None));
+        assert_eq!(home.week.totals, totals((1, 0), 0, "5m", None));
     }
 
     #[test]
@@ -628,10 +659,10 @@ mod tests {
         assert_eq!(home.live, None);
         assert!(home.main.is_none());
         assert!(home.today.chips.is_empty());
-        assert_eq!(home.today.line, "No sets yet today");
+        assert_eq!(home.today.totals, no_sets());
         assert_eq!(home.week.days.len(), 7);
         assert!(home.week.days.iter().all(|d| d.outcomes.is_empty() && d.record.is_none() && d.more == 0));
-        assert_eq!(home.week.line, "No sets this week");
+        assert_eq!(home.week.totals, no_sets());
         assert!(home.recent.is_empty() && home.teams.is_empty());
         assert_eq!((home.teams_total, home.sets_total), (0, 0));
         assert_eq!(home, HomeView::empty());
