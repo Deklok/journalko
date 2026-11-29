@@ -6,8 +6,10 @@ mod commands;
 mod feedback;
 mod first_start;
 mod folders;
+mod lang;
 mod report;
 mod runtime;
+mod settings;
 mod startup;
 #[cfg(test)]
 mod testkit;
@@ -101,7 +103,8 @@ fn main() {
             commands::rival_detail,
             commands::send_feedback,
             commands::take_feedback_request,
-            commands::dismiss_trouble
+            commands::dismiss_trouble,
+            commands::set_language
         ])
         .setup(move |app| {
             // No copy was running: nothing to close, and nothing may start.
@@ -109,6 +112,11 @@ fn main() {
                 std::process::exit(0);
             }
             let (places, moved) = places_after_move();
+            // Before the tray, which is worded in it. Without a data folder there is nothing stored.
+            let (stored, unread) = lang::stored_at_start(places.as_ref().ok().map(|(places, _)| &places.data));
+            let (language, junk) = lang::resolve(stored.as_deref());
+            let junk = unread.or(junk);
+            lang::set(language);
             let placement = std::env::current_exe()
                 .ok()
                 .map(|exe| commands::Placement { exe, overridden: folders::overridden_from_env() });
@@ -126,6 +134,7 @@ fn main() {
                 Ok((places, riot_dir)) => {
                     applog::init(&places.data.diagnostics());
                     applog::info(concat!("JournalKO ", env!("CARGO_PKG_VERSION")));
+                    lang::log_pick(language, stored.as_deref(), junk.as_deref());
                     match moved {
                         Some(folders::DataMove::Moved) => applog::info("data folder moved to the new name"),
                         Some(folders::DataMove::BothExist) => {
@@ -171,9 +180,10 @@ fn main() {
                     if let Some(dir) = std::env::var_os(folders::DATA_VAR) {
                         applog::init(&DataDir::at(dir).diagnostics());
                         applog::info(concat!("JournalKO ", env!("CARGO_PKG_VERSION")));
+                        lang::log_pick(language, stored.as_deref(), junk.as_deref());
                     }
                     applog::error(&format!("not tracking: {e}"));
-                    tray::set_status(app.handle(), &Status::Problem(e.to_string()));
+                    tray::set_status(app.handle(), &Status::Problem(runtime::Problem { kind: runtime::ProblemKind::NotTracking, detail: Some(e.to_string()) }));
                 }
             }
             if can_update {

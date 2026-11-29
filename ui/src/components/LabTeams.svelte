@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { t as w } from '../lib/i18n/lang.svelte';
   import { tooltip } from '../lib/tooltip.svelte';
   import type { LabTeamCard, LabTeamRow, Range } from '../lib/types';
+  import { RANGES } from '../lib/types';
   import { lastLabel } from '../lib/when';
   import Face from './Face.svelte';
   import Fuse from './Fuse.svelte';
@@ -21,11 +23,6 @@
     onstar: (team: string) => void;
   } = $props();
 
-  const RANGES: [Range, string][] = [
-    ['7d', '7 days'],
-    ['30d', '30 days'],
-    ['all', 'All time'],
-  ];
   const ROWS = 4;
   let open = $state(false);
   let shown = $derived(open ? rows : rows.slice(0, ROWS));
@@ -35,10 +32,10 @@
 
 <section class="teams">
   <div class="head">
-    <span class="h">Lab time by team <small>active time only, next to how much you play each one</small></span>
-    <div class="seg" role="group" aria-label="Range">
-      {#each RANGES as [r, name] (r)}
-        <button class:on={r === range} aria-pressed={r === range} onclick={() => onrange(r)}><span>{name}</span></button>
+    <span class="h">{w().labByTeam} <small>{w().labByTeamSub}</small></span>
+    <div class="seg" role="group" aria-label={w().range}>
+      {#each RANGES as r (r)}
+        <button class:on={r === range} aria-pressed={r === range} onclick={() => onrange(r)}><span>{w().ranges[r]}</span></button>
       {/each}
     </div>
   </div>
@@ -50,10 +47,10 @@
         <h3>{#each c.faces as face, i (i)}{#if i > 0}<i>+</i>{/if}{face.name}{/each}</h3>
         {#if c.fuse}<Fuse name={c.fuse} />{/if}
         <div class="nums">
-          <div><b class="lab">{c.lab}</b><small>In the lab</small></div>
-          <div><b>{c.matches}</b><small>In matches</small></div>
-          <div><b>{c.sessions}</b><small>Sessions</small></div>
-          <div><b>{lastLabel(c.lastMs, now)}</b><small>Last labbed</small></div>
+          <div><b class="lab">{c.lab}</b><small>{w().inTheLab}</small></div>
+          <div><b>{c.matches}</b><small>{w().inMatches}</small></div>
+          <div><b>{c.sessions}</b><small>{w().sessions}</small></div>
+          <div><b>{lastLabel(c.lastMs, now)}</b><small>{w().lastLabbed}</small></div>
         </div>
       </div>
       <div class="side">
@@ -61,8 +58,8 @@
           class="star"
           class:on={c.main}
           aria-pressed={c.main}
-          use:tooltip={c.main ? 'Your main team' : 'Make this your main team'}
-          aria-label={c.main ? 'Your main team' : 'Make this your main team'}
+          use:tooltip={c.main ? w().yourMainTeam : w().makeMain}
+          aria-label={c.main ? w().yourMainTeam : w().makeMain}
           onclick={() => !c.main && onstar(c.team)}>{c.main ? '★' : '☆'}</button
         >
         <p class="note">{c.note}</p>
@@ -72,15 +69,15 @@
 
   {#if rows.length > 0}
     <div class="head sub">
-      <span class="h">Other teams · sorted by lab time</span>
-      <span class="cols"><span>Lab</span><span>Matches</span><span></span></span>
+      <span class="h">{w().otherTeams}</span>
+      <span class="cols"><span>{w().lab}</span><span>{w().matches}</span><span></span></span>
     </div>
     <div class="list" class:open>
       {#each shown as t (t.team)}
         <div class="row" class:main={t.main}>
           <span class="faces">{#each t.faces as face, i (i)}<Face {face} size="sm" side="me" />{/each}</span>
           <span class="fuse">{#if t.fuse}<Fuse name={t.fuse} />{/if}</span>
-          <span class="meta">{t.sessions} {t.sessions === '1' ? 'session' : 'sessions'} · last {lastLabel(t.lastMs, now)}</span>
+          <span class="meta">{w().sessionsLast(t.sessions, lastLabel(t.lastMs, now))}</span>
           <span class="cols">
             <b class="lab">{t.lab}</b>
             <b>{t.matches}</b>
@@ -88,8 +85,8 @@
               class="star"
               class:on={t.main}
               aria-pressed={t.main}
-              use:tooltip={t.main ? 'Your main team' : 'Make this your main team'}
-          aria-label={t.main ? 'Your main team' : 'Make this your main team'}
+              use:tooltip={t.main ? w().yourMainTeam : w().makeMain}
+          aria-label={t.main ? w().yourMainTeam : w().makeMain}
               onclick={() => !t.main && onstar(t.team)}>{t.main ? '★' : '☆'}</button
             >
           </span>
@@ -98,7 +95,7 @@
     </div>
     {#if rows.length > ROWS}
       <button class="more" onclick={() => (open = !open)}>
-        <span>{open ? 'Fewer ▴' : `Show all ${fmt.format(rows.length + cards.length)} teams ▾`}</span>
+        <span>{open ? w().fewerUp : w().showAllTeams(fmt.format(rows.length + cards.length))}</span>
       </button>
     {/if}
   {/if}

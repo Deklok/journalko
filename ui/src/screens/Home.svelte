@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { onMount } from 'svelte';
   import { homeView, onJournalChanged, setDetail, setMainTeam, teamList } from '../lib/api';
   import { latest } from '../lib/latest';
@@ -108,13 +109,13 @@
 
 <div class="home">
   {#if failed}
-    <p class="note">The journal could not be read.</p>
+    <p class="note">{t().journalUnreadable}</p>
   {:else if view}
     {#if view.live && live}
       <div class="livebar">
-        <span class="tag">● Live set</span>
-        <span class="since">Started {started}{#if running} · game {running} in progress{/if}</span>
-        <button class="open" onclick={() => onhistory({ seriesId: live?.seriesId })}><span>Open full set ▸</span></button>
+        <span class="tag">{t().liveSet}</span>
+        <span class="since">{t().started(started)}{#if running}{t().gameInProgress(running)}{/if}</span>
+        <button class="open" onclick={() => onhistory({ seriesId: live?.seriesId })}><span>{t().openFullSet}</span></button>
       </div>
       <div class="live">
         <VersusHeader {board} {fallback} scope={0} label={false} {onrival} />
@@ -123,7 +124,7 @@
     {/if}
 
     {#if nothing}
-      <p class="note">Your sets will show here after your first online set.</p>
+      <p class="note">{t().homeEmpty}</p>
     {/if}
 
     <div class="top" class:withcard={view.main !== null}>

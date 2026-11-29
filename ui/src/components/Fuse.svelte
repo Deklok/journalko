@@ -1,10 +1,11 @@
 <script lang="ts">
   import { tooltip } from '../lib/tooltip.svelte';
-  import { fuseArt } from '../lib/fuse';
+  import { fuseArt, fuseLabel } from '../lib/fuse';
 
   let { name }: { name: string } = $props();
 
   let art = $derived(fuseArt(name));
+  let label = $derived(fuseLabel(name));
   let failed = $state(false);
   $effect(() => {
     name;
@@ -14,10 +15,10 @@
 
 {#if art && !failed}
   <span class="fuse known" style:--fc={art.colour}
-    ><img src="/fuses/{art.slug}.png" alt="" use:tooltip={name} onerror={() => (failed = true)} />{name}</span
+    ><img src="/fuses/{art.slug}.png" alt="" use:tooltip={label} onerror={() => (failed = true)} />{label}</span
   >
 {:else}
-  <span class="fuse">{name}</span>
+  <span class="fuse">{label}</span>
 {/if}
 
 <style>

@@ -3,6 +3,7 @@
 //! reset); active time is the only lab number shown.
 //! All time reads the kept lab tables; 7 and 30 days group `lab_games` by start.
 
+use super::words::{lab_note, Lang, LabNote};
 use std::collections::{BTreeMap, HashMap};
 
 use journal_core::ids::LogTime;
@@ -153,22 +154,22 @@ fn range_from(range: Range, now: LogTime) -> Option<i64> {
 }
 
 /// How lab time compares with match time in the range.
-fn note(lab_ms: i64, match_ms: i64, played_ever: bool, range: Range) -> String {
-    if match_ms <= 0 {
-        return match (range, played_ever) {
-            (Range::Days7, true) => "not taken into a match in 7 days".to_string(),
-            (Range::Days30, true) => "not taken into a match in 30 days".to_string(),
-            (Range::All | Range::Days7 | Range::Days30, _) => "never taken into a match".to_string(),
-        };
-    }
+fn note(lab_ms: i64, match_ms: i64, played_ever: bool, range: Range, lang: Lang) -> String {
+    let note = if match_ms <= 0 {
+        match (range, played_ever) {
+            (Range::Days7, true) => LabNote::NotPlayedIn7Days,
+            (Range::Days30, true) => LabNote::NotPlayedIn30Days,
+            (Range::All | Range::Days7 | Range::Days30, _) => LabNote::NeverPlayed,
+        }
     // Ratios on whole milliseconds: 1.1× is the line on either side.
-    if lab_ms * 10 >= match_ms * 11 {
-        format!("labbed {:.1}× more than played", lab_ms as f64 / match_ms as f64)
+    } else if lab_ms * 10 >= match_ms * 11 {
+        LabNote::LabbedMore(lab_ms as f64 / match_ms as f64)
     } else if match_ms * 10 >= lab_ms * 11 {
-        format!("played {:.1}× more than labbed", match_ms as f64 / lab_ms.max(1) as f64)
+        LabNote::PlayedMore(match_ms as f64 / lab_ms.max(1) as f64)
     } else {
-        "labbed about as much as played".to_string()
-    }
+        LabNote::AboutTheSame
+    };
+    lab_note(note, lang)
 }
 
 /// One team's lab numbers in a range.
@@ -352,7 +353,7 @@ impl Reader {
             let lab = lab_text(t.active_ms);
             let match_text = duration(u64::try_from(match_s).unwrap_or(0));
             if i < 2 {
-                let mut text = note(t.active_ms, match_s * 1000, played_ever.get(&t.team).is_some_and(|s| *s > 0), range);
+                let mut text = note(t.active_ms, match_s * 1000, played_ever.get(&t.team).is_some_and(|s| *s > 0), range, self.lang);
                 if is_main {
                     text = format!("Main · {text}");
                 }

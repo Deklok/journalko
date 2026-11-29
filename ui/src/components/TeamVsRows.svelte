@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { fuseArt } from '../lib/fuse';
+  import { t } from '../lib/i18n/lang.svelte';
+  import { fuseArt, fuseLabel } from '../lib/fuse';
   import { tooltip } from '../lib/tooltip.svelte';
   import type { TeamVsRow } from '../lib/types';
   import Face from './Face.svelte';
@@ -20,16 +21,16 @@
 <section class="tv">
   <div class="h">
     {title}
-    {#if rows.length > SHOWN}<button class="all" onclick={() => (all = !all)}>{all ? 'Fewer' : `All ${fmt.format(rows.length)}`}</button>{/if}
+    {#if rows.length > SHOWN}<button class="all" onclick={() => (all = !all)}>{all ? t().fewer : t().allN(fmt.format(rows.length))}</button>{/if}
   </div>
   {#each shown as r (r.key)}
     {@const art = r.fuse ? fuseArt(r.fuse) : null}
     <div class="row">
       <span class="faces">{#each r.faces as face, i (i)}<Face {face} size="xs" {side} />{/each}</span>
       <span class="fz">
-        {#if art}<img src="/fuses/{art.slug}.png" alt={r.fuse} use:tooltip={r.fuse} />{/if}
+        {#if art}<img src="/fuses/{art.slug}.png" alt={fuseLabel(r.fuse ?? '')} use:tooltip={fuseLabel(r.fuse ?? '')} />{/if}
       </span>
-      <span class="tn" use:tooltip={r.fuse ? `${names(r)} · ${r.fuse}` : names(r)}>{names(r)}</span>
+      <span class="tn" use:tooltip={r.fuse ? `${names(r)} · ${fuseLabel(r.fuse)}` : names(r)}>{names(r)}</span>
       <span class="cnt">{r.sets} {r.sets === '1' ? 'set' : 'sets'}</span>
       <span class="rec" class:none={r.win === null}
         ><b><span class="w">{half(r.record, 0)}</span>-<span class="l">{half(r.record, 1)}</span></b><Ring

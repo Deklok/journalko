@@ -7,6 +7,7 @@ use journal_core::ids::LogTime;
 use serde::{Deserialize, Serialize};
 
 use super::build::{history_row, name_of};
+use super::words;
 use super::characters::Range;
 use super::read::Reader;
 use super::text::{pct, record, thousands, win_share};
@@ -207,10 +208,6 @@ impl Tally {
     }
 }
 
-fn plural(n: u64, one: &str, many: &str) -> String {
-    format!("{} {}", thousands(n), if n == 1 { one } else { many })
-}
-
 fn unsigned(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
@@ -248,7 +245,7 @@ impl Reader {
                 let result: Option<String> = row.get(2)?;
                 let started: i64 = row.get(3)?;
                 let t = by_id.entry(id.clone()).or_insert_with(|| Tally {
-                    name: name_of(&names, &id),
+                    name: name_of(&names, &id, self.lang),
                     id,
                     won: 0,
                     lost: 0,
@@ -308,8 +305,8 @@ impl Reader {
                     .get(&t.id)
                     .map(|team| face_cache.entry(team.as_str()).or_insert_with(|| self.team_faces(team)).clone())
                     .unwrap_or_default(),
-                sets: plural(t.closed, "set", "sets"),
-                games: plural(t.games, "game", "games"),
+                sets: words::sets(t.closed, &thousands(t.closed)),
+                games: words::games(t.games, &thousands(t.games), self.lang),
                 record: record(t.won, t.lost),
                 pct: pct(t.won, t.lost),
                 win: win_share(t.won, t.lost),
@@ -496,7 +493,7 @@ impl Reader {
         }
         let facts = self.facts(&wanted)?;
         let names = self.names_of(&facts)?;
-        let rows: HashMap<&str, HistoryRow> = facts.iter().map(|f| (f.series_id.as_str(), history_row(f, &names, &self.roster))).collect();
+        let rows: HashMap<&str, HistoryRow> = facts.iter().map(|f| (f.series_id.as_str(), history_row(f, &names, &self.roster, self.lang))).collect();
         let steps = line
             .iter()
             .map(|s| RivalStep {
@@ -510,7 +507,7 @@ impl Reader {
 
         let latest = self.latest_names()?;
         Ok(Some(RivalDetail {
-            name: name_of(&latest, &id),
+            name: name_of(&latest, &id, self.lang),
             id,
             faces,
             first_at_ms,

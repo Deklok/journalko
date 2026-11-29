@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { sendFeedback } from '../lib/api';
-  import { ATTACHED, CANCEL, LEAD, MESSAGE_MAX, NEVER, SEND, SENDING, SENT, TITLE, canSend, escapeCloses, submit } from '../lib/feedback';
+  import { MESSAGE_MAX, canSend, escapeCloses, submit } from '../lib/feedback';
   // `prefill`: the trouble the app ran into, written in for the player; it can be sent as it is.
   let { onclose, prefill = '' }: { onclose: () => void; prefill?: string } = $props();
   // How long "Sent. Thanks!" stays before the dialog closes.
@@ -41,20 +42,20 @@
 <div class="scrim">
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="feedback-title" tabindex="-1" {onkeydown}>
-    <h2 id="feedback-title">{TITLE}</h2>
+    <h2 id="feedback-title">{t().feedbackTitle}</h2>
     {#if sent}
-      <p class="sent" role="status">{SENT}</p>
+      <p class="sent" role="status">{t().sent}</p>
     {:else}
-      <textarea bind:this={box} bind:value={message} maxlength={MESSAGE_MAX} rows="6" disabled={sending} aria-label="Your message"></textarea>
-      <p>{LEAD}</p>
+      <textarea bind:this={box} bind:value={message} maxlength={MESSAGE_MAX} rows="6" disabled={sending} aria-label={t().yourMessage}></textarea>
+      <p>{t().feedbackLead}</p>
       <ul>
-        {#each ATTACHED as item}<li>{item}</li>{/each}
+        {#each t().feedbackAttached as item}<li>{item}</li>{/each}
       </ul>
-      <p class="never">{NEVER}</p>
+      <p class="never">{t().feedbackNever}</p>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="buttons">
-        <button class="quiet" onclick={onclose} disabled={sending}>{CANCEL}</button>
-        <button onclick={send} disabled={!canSend(message, sending)}>{sending ? SENDING : SEND}</button>
+        <button class="quiet" onclick={onclose} disabled={sending}>{t().cancel}</button>
+        <button onclick={send} disabled={!canSend(message, sending)}>{sending ? t().sending : t().send}</button>
       </div>
     {/if}
   </div>

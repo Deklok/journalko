@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { tooltip } from '../lib/tooltip.svelte';
   import type { HistoryRow } from '../lib/types';
   import { nameParts } from '../lib/names';
@@ -37,8 +38,6 @@
     onrival?: (id: string) => void;
   } = $props();
 
-  const WORD = { win: 'WIN', loss: 'LOSS', even: 'EVEN', open: 'LIVE', none: '' };
-
   let when = $derived(whenLabel(row.startedAtMs, Date.now()));
   // No opponent means no stats were saved: the row stays, dim and compact.
   let bare = $derived(row.theirNames.length === 0 && row.theirFaces.length === 0);
@@ -52,8 +51,8 @@
   <span class="top"
     ><b>{row.score ? `${row.score[0]}-${row.score[1]}` : '–'}</b>{#if row.unscored > 0}<i
         class="unscored"
-        use:tooltip={'Games without stats'}
-        aria-label="Games without stats">+{row.unscored}?</i
+        use:tooltip={t().gamesWithoutStats}
+        aria-label={t().gamesWithoutStats}>+{row.unscored}?</i
       >{/if}</span
   >
 {/snippet}
@@ -74,15 +73,15 @@
   >
     <span class="res">
       {@render score()}
-      <small>{WORD[row.outcome]}</small>
+      <small>{t().outcome[row.outcome]}</small>
     </span>
     {#if showMine}
       <span class="team">{#each row.myFaces as face}<Face {face} size="xs" side="me" />{/each}</span>
-      <span class="vs">{bare ? '' : 'VS'}</span>
+      <span class="vs">{bare ? '' : t().vs}</span>
     {/if}
     <span class="team">{#each row.theirFaces as face}<Face {face} size="xs" side="them" />{/each}</span>
     <span class="who">
-      <span class="nm" use:tooltip={row.theirNames.join(' + ')}>{#if bare}no stats saved{:else}{#each parts as p, i}{#if i > 0}{' + '}{/if}<RivalName name={p.name} id={p.id} {onrival} />{/each}{/if}</span>
+      <span class="nm" use:tooltip={row.theirNames.join(' + ')}>{#if bare}{t().noStatsSaved}{:else}{#each parts as p, i}{#if i > 0}{' + '}{/if}<RivalName name={p.name} id={p.id} {onrival} />{/each}{/if}</span>
       <small use:tooltip={sub}>{sub}</small>
     </span>
     <span class="ln"><MomentumLine line={row.line} size="row" /></span>
@@ -102,21 +101,21 @@
 >
   <span class="res">
     {@render score()}
-    <small>{WORD[row.outcome]}</small>
+    <small>{t().outcome[row.outcome]}</small>
   </span>
   {#if showMine}
     <span class="team">{#each row.myFaces as face}<Face {face} size="md" side="me" />{/each}</span>
-    <span class="vs">{bare ? '' : 'VS'}</span>
+    <span class="vs">{bare ? '' : t().vs}</span>
   {/if}
   <span class="team">{#each row.theirFaces as face}<Face {face} size="md" side="them" />{/each}</span>
-  <span class="nm">{#if bare}no stats saved{:else}{#each parts as p, i}{#if i > 0}{' + '}{/if}<RivalName name={p.name} id={p.id} {onrival} />{/each}{/if}</span>
+  <span class="nm">{#if bare}{t().noStatsSaved}{:else}{#each parts as p, i}{#if i > 0}{' + '}{/if}<RivalName name={p.name} id={p.id} {onrival} />{/each}{/if}</span>
   <span class="ln"><MomentumLine line={row.line} size="row" /></span>
   <span class="tags">
     {#if tag}<span class="tg last">{tag}</span>{/if}
-    {#if row.swap}<span class="tg sw">⇄ Swap</span>{/if}
-    {#if row.duoPartner}<span class="tg du">Duo · {row.duoPartner}</span>{/if}
+    {#if row.swap}<span class="tg sw">{t().swapTag}</span>{/if}
+    {#if row.duoPartner}<span class="tg du">{t().duoTag(row.duoPartner)}</span>{/if}
   </span>
-  <span class="md">{#if row.lobby}<Mode text={row.lobby} />{/if}</span>
+  <span class="md">{#if row.lobby}<Mode text={row.lobby} kind={row.lobbyKind} />{/if}</span>
   <span class="when"><b>{when[0]}</b>{when[1]}</span>
 </button>
 {/if}

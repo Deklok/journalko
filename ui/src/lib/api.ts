@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import type { Lang } from './i18n/lang.svelte';
 import { localDays, trainingWindow } from './when';
 import type {
   CharacterDetail,
@@ -54,17 +55,17 @@ export async function dismissFirstStartNotice(): Promise<void> {
   return noApp();
 }
 
-// Sends a bug report. A failure is thrown as the text the dialog shows.
+// Sends a bug report. A failure is thrown as the app's FeedbackError.
 export async function sendFeedback(message: string): Promise<void> {
   if (inApp()) return invoke<void>('send_feedback', { message });
   if (import.meta.env.DEV) return (await import('../dev/mock')).sendFeedback(message);
   return noApp();
 }
 
-// The strip's ×: the app keeps that reason hidden for the rest of its run.
-export async function dismissTrouble(reason: string): Promise<void> {
-  if (inApp()) return invoke<void>('dismiss_trouble', { reason });
-  if (import.meta.env.DEV) return (await import('../dev/mock')).dismissTrouble(reason);
+// The strip's ×: the app keeps that reason (by its id) hidden for the rest of its run.
+export async function dismissTrouble(id: string): Promise<void> {
+  if (inApp()) return invoke<void>('dismiss_trouble', { id });
+  if (import.meta.env.DEV) return (await import('../dev/mock')).dismissTrouble(id);
   return noApp();
 }
 
@@ -162,7 +163,26 @@ export async function dismissStartupNotice(): Promise<StartupView> {
   return noApp();
 }
 
+// Outside the app nothing emits events; a language switch in the preview stands in for the app's
+// `journal-changed`, so the screens read their words again.
+const previewChanged = new Set<() => void>();
+
+// The language switch: the app switches this run (tray included) and stores it for the next start.
+export async function setLanguage(lang: Lang): Promise<void> {
+  if (inApp()) return invoke<void>('set_language', { lang });
+  if (import.meta.env.DEV) {
+    // After the window has switched its own words, as the app's event arrives after the answer.
+    setTimeout(() => previewChanged.forEach((cb) => cb()), 0);
+    return;
+  }
+  return noApp();
+}
+
 export function onJournalChanged(cb: () => void): () => void {
+  if (!inApp() && import.meta.env.DEV) {
+    previewChanged.add(cb);
+    return () => previewChanged.delete(cb);
+  }
   return onEvent('journal-changed', cb);
 }
 

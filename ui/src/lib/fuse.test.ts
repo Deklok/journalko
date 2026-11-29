@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { fuseArt } from './fuse';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fuseArt, fuseLabel } from './fuse';
+import { setLanguage } from './i18n/lang.svelte';
 
 describe('fuseArt', () => {
   it('knows the six fuses', () => {
@@ -21,5 +22,17 @@ describe('fuseArt', () => {
     expect(fuseArt('Tag Team')).toBeNull();
     expect(fuseArt('')).toBeNull();
     expect(fuseArt('constructor')).toBeNull();
+  });
+});
+
+describe('fuseLabel', () => {
+  afterEach(() => setLanguage('en'));
+
+  it('I18N-keys: fuse names follow the language; the art keeps its English key', () => {
+    setLanguage('es');
+    expect([fuseLabel('Double Down'), fuseLabel('2X Assist'), fuseLabel('Teamfight')], 'fuse names read Spanish').toEqual(['Dúo dinámico', 'Asistencia x2', 'Pelea en equipo']);
+    expect(fuseLabel('Fuse desconocido')).toBe('Fuse desconocido');
+    setLanguage('en');
+    expect(fuseLabel('Double Down')).toBe('Double Down');
   });
 });

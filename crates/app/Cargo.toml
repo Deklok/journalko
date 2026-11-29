@@ -1,6 +1,6 @@
 [package]
 name = "journalko"
-version = "0.9.5"
+version = "0.9.6"
 edition.workspace = true
 
 [build-dependencies]
@@ -12,6 +12,8 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 # The start-with-Windows value in the per-user Run key.
 windows-registry = "0.6"
+# The display language and region, to pick the app's language on a first start.
+windows = { version = "0.62", features = ["Win32_Globalization"] }
 journal-core = { path = "../core" }
 journal-sources = { path = "../sources" }
 journal-store = { path = "../store" }

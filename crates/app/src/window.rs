@@ -22,6 +22,8 @@ pub fn open_or_focus(app: &AppHandle) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
         .title("JournalKO")
         .inner_size(DEFAULT_SIZE.0, DEFAULT_SIZE.1)
+        // Before any page script, so the page mounts in the language with no round trip.
+        .initialization_script(crate::lang::boot_script(crate::lang::current()))
         .build()?;
 
     match app.try_state::<OpenTimer>() {

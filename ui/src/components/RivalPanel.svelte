@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import type { Range, RivalDetail } from '../lib/types';
+  import { RANGES } from '../lib/types';
   import { dayLabel } from '../lib/when';
   import Face from './Face.svelte';
   import HistoryRow from './HistoryRow.svelte';
@@ -23,15 +25,10 @@
     onall: () => void;
   } = $props();
 
-  const RANGES: [Range, string][] = [
-    ['7d', '7 days'],
-    ['30d', '30 days'],
-    ['all', 'All time'],
-  ];
   const fmt = new Intl.NumberFormat('en-US');
   const now = Date.now();
   let emptyText = $derived(
-    `No sets against ${detail.name} ${range === '7d' ? 'in the last 7 days' : range === '30d' ? 'in the last 30 days' : 'yet'}.`,
+    t().noSetsAgainst(detail.name, range),
   );
   const half = (record: string, i: number) => record.split('-')[i] ?? '';
 </script>
@@ -42,7 +39,7 @@
       <span class="faces">{#each detail.faces as face, i (i)}<Face {face} size="xl" side="them" />{/each}</span>
     {/if}
     <div class="info">
-      <small class="kick">Rival · first met {dayLabel(detail.firstAtMs, now)} · last {dayLabel(detail.lastAtMs, now)}</small>
+      <small class="kick">{t().rivalKick(dayLabel(detail.firstAtMs, now), dayLabel(detail.lastAtMs, now))}</small>
       <h2>{detail.name}</h2>
       <div class="nums">
         <div>
@@ -53,7 +50,7 @@
               what="sets"
               size={18}
             /></span
-          ><small>Sets</small>
+          ><small>{t().sets}</small>
         </div>
         <div>
           <span class="rv" class:none={detail.gamesWin === null}
@@ -63,15 +60,15 @@
               what="games"
               size={18}
             /></span
-          ><small>Games</small>
+          ><small>{t().games}</small>
         </div>
-        <div><b>{detail.setsPlayed}</b><small>Sets played</small></div>
-        <div><b>{detail.gamesPlayed}</b><small>Games played</small></div>
+        <div><b>{detail.setsPlayed}</b><small>{t().setsPlayed}</small></div>
+        <div><b>{detail.gamesPlayed}</b><small>{t().gamesPlayed}</small></div>
       </div>
     </div>
-    <div class="seg" role="group" aria-label="Range">
-      {#each RANGES as [r, name] (r)}
-        <button class:on={r === range} aria-pressed={r === range} onclick={() => onrange(r)}><span>{name}</span></button>
+    <div class="seg" role="group" aria-label={t().range}>
+      {#each RANGES as r (r)}
+        <button class:on={r === range} aria-pressed={r === range} onclick={() => onrange(r)}><span>{t().ranges[r]}</span></button>
       {/each}
     </div>
   </header>
@@ -82,12 +79,12 @@
     <RivalryLine steps={detail.steps} total={detail.stepsTotal} />
     {#key detail.id}
       <div class="blocks">
-        <TeamVsRows title="Their teams" rows={detail.theirTeams} side="them" />
-        <TeamVsRows title="Your teams vs them" rows={detail.myTeams} side="me" />
+        <TeamVsRows title={t().theirTeams} rows={detail.theirTeams} side="them" />
+        <TeamVsRows title={t().yourTeamsVs} rows={detail.myTeams} side="me" />
         <div class="sets">
           <div class="h">
-            Sets
-            {#if detail.setsTotal > 0}<button class="all" onclick={onall}>All {fmt.format(detail.setsTotal)} ▸</button>{/if}
+            {t().sets}
+            {#if detail.setsTotal > 0}<button class="all" onclick={onall}>{t().allNArrow(fmt.format(detail.setsTotal))}</button>{/if}
           </div>
           {#each detail.setsRows as row (row.seriesId)}
             <HistoryRow {row} showMine={false} {onopen} compact dated />

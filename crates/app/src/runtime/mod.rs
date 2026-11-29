@@ -80,7 +80,47 @@ pub enum Status {
     Watching,
     GameRunning,
     Fetching,
-    Problem(String),
+    Problem(Problem),
+}
+
+/// Why tracking is in trouble: what it is, and the technical text for the few kinds that have one.
+/// Worded only where it is shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub kind: ProblemKind,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProblemKind {
+    GameLog,
+    Tracking,
+    Disk,
+    Database,
+    Restarting,
+    /// Tracking never started; the detail says why, in English.
+    NotTracking,
+}
+
+impl ProblemKind {
+    /// Its name in the window's trouble id: `problem-<id>`.
+    pub fn id(self) -> &'static str {
+        match self {
+            ProblemKind::GameLog => "game-log",
+            ProblemKind::Tracking => "tracking",
+            ProblemKind::Disk => "disk",
+            ProblemKind::Database => "database",
+            ProblemKind::Restarting => "restarting",
+            ProblemKind::NotTracking => "not-tracking",
+        }
+    }
+}
+
+impl Status {
+    /// A problem with no detail.
+    pub fn problem(kind: ProblemKind) -> Status {
+        Status::Problem(Problem { kind, detail: None })
+    }
 }
 
 /// Something that happened during a turn that the caller may want to log. Ids and counts only:
@@ -521,11 +561,11 @@ impl Runtime {
             self.mark_changed();
         }
         if blocked_long_enough(self.blocked_since, now) {
-            return Ok(Status::Problem("can't read the game log".into()));
+            return Ok(Status::problem(ProblemKind::GameLog));
         }
         if let Some(run) = self.sink.open_run() {
             if journal_of(&mut self.journal)?.tracking_anomalies(&run)? > 0 {
-                return Ok(Status::Problem("tracking may be broken".into()));
+                return Ok(Status::problem(ProblemKind::Tracking));
             }
         }
         if self.fetch_in_flight()? {

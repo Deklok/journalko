@@ -1,4 +1,5 @@
 // Fuse names the app sends, mapped to their art in /fuses/ and the colour of that art.
+import { t } from './i18n/lang.svelte';
 
 const FUSES: Record<string, { slug: string; colour: string }> = {
   doubledown: { slug: 'double-down', colour: '#6868f8' },
@@ -12,4 +13,11 @@ const FUSES: Record<string, { slug: string; colour: string }> = {
 export function fuseArt(name: string): { slug: string; colour: string } | null {
   const key = name.toLowerCase().replace(/\s+/g, '');
   return Object.prototype.hasOwnProperty.call(FUSES, key) ? FUSES[key] : null;
+}
+
+// What a fuse is called in the window's language. The app sends the game's (English) name, which
+// stays the key for the art; a fuse with no art keeps the name it was sent.
+export function fuseLabel(name: string): string {
+  const art = fuseArt(name);
+  return (art && t().fuseNames[art.slug]) || name;
 }

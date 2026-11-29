@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BUTTON, PARAGRAPHS, TITLE, dismissFirstStart } from './firstStart';
+import { dismissFirstStart } from './firstStart';
+import { en } from './i18n/en';
+
+const { firstTitle: TITLE, gotIt: BUTTON, firstParagraphs: PARAGRAPHS } = en;
 
 describe('first-start notice', () => {
   it('says the agreed words', () => {

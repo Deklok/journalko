@@ -6,7 +6,9 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use journal_sources::feedback::SendError;
 use journal_store::paths::DataDir;
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::report::report_text;
@@ -56,14 +58,50 @@ pub(crate) fn feedback_target(placed: bool, test_url: Option<String>) -> Option<
     }
 }
 
+/// Why a report did not go out, as a kind the window words; `detail` carries the server's code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FeedbackError {
+    pub kind: FeedbackKind,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FeedbackKind {
+    NoConnection,
+    Timeout,
+    TooMany,
+    Server,
+    Empty,
+    TooLong,
+    NoTarget,
+}
+
+impl FeedbackError {
+    pub fn of(kind: FeedbackKind) -> FeedbackError {
+        FeedbackError { kind, detail: None }
+    }
+}
+
+impl From<SendError> for FeedbackError {
+    fn from(e: SendError) -> FeedbackError {
+        match e {
+            SendError::NoConnection => FeedbackError::of(FeedbackKind::NoConnection),
+            SendError::Timeout => FeedbackError::of(FeedbackKind::Timeout),
+            SendError::TooMany => FeedbackError::of(FeedbackKind::TooMany),
+            SendError::Server(code) => FeedbackError { kind: FeedbackKind::Server, detail: Some(code.to_string()) },
+        }
+    }
+}
+
 /// The report body. `data` is the tracked data folder, or why this copy is not tracking.
-pub(crate) fn bundle(message: &str, data: Result<&DataDir, &str>, windows: &str) -> Result<Value, String> {
+pub(crate) fn bundle(message: &str, data: Result<&DataDir, &str>, windows: &str) -> Result<Value, FeedbackError> {
     let message = message.trim();
     if message.is_empty() {
-        return Err("write a message first".into());
+        return Err(FeedbackError::of(FeedbackKind::Empty));
     }
     if message.chars().count() > MESSAGE_MAX_CHARS {
-        return Err("the message is over 4,000 characters".into());
+        return Err(FeedbackError::of(FeedbackKind::TooLong));
     }
     let (report, log, log_old) = match data {
         Ok(data) => {
@@ -253,9 +291,9 @@ mod tests {
 
     #[test]
     fn fb_bundle_message_is_1_to_4000_characters() {
-        assert!(bundle("   ", Err("x"), "unknown").is_err());
+        assert_eq!(bundle("   ", Err("x"), "unknown").unwrap_err(), FeedbackError::of(FeedbackKind::Empty));
         assert!(bundle(&"é".repeat(4_000), Err("x"), "unknown").is_ok());
-        assert!(bundle(&"é".repeat(4_001), Err("x"), "unknown").is_err());
+        assert_eq!(bundle(&"é".repeat(4_001), Err("x"), "unknown").unwrap_err(), FeedbackError::of(FeedbackKind::TooLong));
     }
 
     #[test]
@@ -272,5 +310,18 @@ mod tests {
         assert!(FEEDBACK_URL.starts_with("https://"));
         assert_eq!(feedback_target(false, None), None, "an unplaced copy has no target");
         assert_eq!(feedback_target(false, Some("http://127.0.0.1:1/".into())).as_deref(), Some("http://127.0.0.1:1/"));
+    }
+
+    #[test]
+    fn i18n_kinds_report_a_bug_errors_travel_as_kinds() {
+        // I18N-kinds: the window words these, so each must arrive as its kind, never as a sentence.
+        let json = |e: SendError| serde_json::to_value(FeedbackError::from(e)).unwrap();
+        assert_eq!(json(SendError::NoConnection), json!({ "kind": "noConnection", "detail": null }), "Report a bug errors read Spanish");
+        assert_eq!(json(SendError::Timeout), json!({ "kind": "timeout", "detail": null }), "Report a bug errors read Spanish");
+        assert_eq!(json(SendError::TooMany), json!({ "kind": "tooMany", "detail": null }), "Report a bug errors read Spanish");
+        assert_eq!(json(SendError::Server(503)), json!({ "kind": "server", "detail": "503" }), "Report a bug errors read Spanish");
+        assert_eq!(serde_json::to_value(FeedbackError::of(FeedbackKind::NoTarget)).unwrap()["kind"], "noTarget");
+        assert_eq!(serde_json::to_value(FeedbackError::of(FeedbackKind::TooLong)).unwrap()["kind"], "tooLong");
+        assert_eq!(serde_json::to_value(FeedbackError::of(FeedbackKind::Empty)).unwrap()["kind"], "empty");
     }
 }

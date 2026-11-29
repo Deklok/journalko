@@ -1,5 +1,6 @@
 //! Writes the history and every set detail of the recorded fixtures as JSON, for the UI preview:
-//! `cargo run -p journal-store --example export_views -- ui/src/dev/views.json`.
+//! `cargo run -p journal-store --example export_views -- ui/src/dev/views.json`, and in Spanish
+//! `… -- ui/src/dev/views.es.json --lang es`.
 //! The fixtures hold fake player ids only; the names given here are made up.
 
 #[path = "../tests/common/mod.rs"]
@@ -13,6 +14,7 @@ use journal_core::summary::GameRecord;
 use journal_store::paths::DataDir;
 use journal_store::rebuild::rebuild;
 use journal_store::state::StateDb;
+use journal_store::views::words::Lang;
 use journal_store::views::{CharSort, HistoryFilter, HomeWindow, Range, Reader, TrainingWindow};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -59,7 +61,8 @@ fn long_name_player(data: &DataDir) -> String {
 }
 
 fn main() {
-    let out = std::env::args().nth(1).expect("usage: export_views <out.json>");
+    let out = std::env::args().nth(1).expect("usage: export_views <out.json> [--lang en|es]");
+    let lang = std::env::args().skip_while(|a| a != "--lang").nth(1).map_or(Lang::En, |l| Lang::parse(&l).expect("--lang is en or es"));
     let (_tmp, data) = fixture_data_dir();
 
     // Once to learn who the opponent of the long set is, once more with every name written.
@@ -82,7 +85,8 @@ fn main() {
     }
     rebuilt(&data);
 
-    let reader = Reader::open(&data.journal_db()).unwrap().expect("the rebuilt journal opens");
+    let mut reader = Reader::open(&data.journal_db()).unwrap().expect("the rebuilt journal opens");
+    reader.use_lang(lang);
     let history = reader.history_page(None, u32::MAX - 1, LogTime(i64::MAX / 2), &HistoryFilter::default()).unwrap();
     let mut sets = BTreeMap::new();
     for row in &history.rows {

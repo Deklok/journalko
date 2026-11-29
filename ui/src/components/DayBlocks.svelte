@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import type { DayTotals, Outcome, Today, Week } from '../lib/types';
   import Face from './Face.svelte';
   import WinLoss from './WinLoss.svelte';
@@ -12,20 +13,21 @@
     onopen,
   }: { today: Today; week: Week; todayIndex: number; onopen: (seriesId: string) => void } = $props();
 
-  const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  // Monday first; the language's list starts on Sunday.
+  let days = $derived([...t().weekdays.slice(1), t().weekdays[0]]);
   const kind = (o: Outcome) => (o === 'win' ? 'w' : o === 'loss' ? 'l' : o === 'open' ? 'o' : o === 'even' ? 'e' : 'n');
 </script>
 
-{#snippet totalsLine(t: DayTotals, none: string)}
+{#snippet totalsLine(d: DayTotals, none: string)}
   <span class="line">
-    {#if t.sets}<b><WinLoss value={t.sets} /></b> sets{#if t.live > 0}<i>·</i><b class="live">{t.live}</b> live{/if}<i>·</i><b>{t.matches}</b> matches{:else}{none}{/if}{#if t.lab}<i>·</i><b class="lab">{t.lab}</b> lab{/if}
+    {#if d.sets}<b><WinLoss value={d.sets} /></b> {t().totalsSets}{#if d.live > 0}<i>·</i><b class="live">{d.live}</b> {t().totalsLive}{/if}<i>·</i><b>{d.matches}</b> {t().totalsMatches}{:else}{none}{/if}{#if d.lab}<i>·</i><b class="lab">{d.lab}</b> {t().totalsLab}{/if}
   </span>
 {/snippet}
 
 <section class="days">
   <div class="head">
-    <span class="h">Today · by set</span>
-    {@render totalsLine(today.totals, 'No sets yet today')}
+    <span class="h">{t().todayBySet}</span>
+    {@render totalsLine(today.totals, t().noSetsToday)}
   </div>
   <div class="chips">
     {#each today.chips as chip (chip.seriesId)}
@@ -39,8 +41,8 @@
   </div>
 
   <div class="head week">
-    <span class="h">This week · by set</span>
-    {@render totalsLine(week.totals, 'No sets this week')}
+    <span class="h">{t().weekBySet}</span>
+    {@render totalsLine(week.totals, t().noSetsWeek)}
   </div>
   <div class="cols">
     {#each week.days as day, i (i)}
@@ -50,7 +52,7 @@
         <div class="stack">
           {#each day.outcomes as o, j (j)}<i class="blk {kind(o)}"></i>{/each}
         </div>
-        <span class="lbl">{DAYS[i]}{#if day.lab}<small>lab {day.lab}</small>{/if}</span>
+        <span class="lbl">{days[i]}{#if day.lab}<small>lab {day.lab}</small>{/if}</span>
       </div>
     {/each}
   </div>

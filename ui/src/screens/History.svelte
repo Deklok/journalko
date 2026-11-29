@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { language, t } from '../lib/i18n/lang.svelte';
   import { onMount, untrack } from 'svelte';
   import { dismissStartupNotice, historyPage, onJournalChanged, onStartupChanged, setStartup, startupView } from '../lib/api';
   import { groupByDay } from '../lib/days';
@@ -52,7 +53,13 @@
       const newest = s.rows[0]?.seriesId ?? null;
       if (s.loaded && newest !== newestBefore) onnewest(newest);
     },
+    untrack(() => language.current),
   );
+  // A language switch: the list starts again at its first page, in the new words.
+  $effect(() => {
+    const lang = language.current;
+    untrack(() => pages.switched(lang));
+  });
 
   let groups = $derived(groupByDay(list.rows, list.nextBefore === null, new Date()));
   let filtered = $derived(isFiltered(filter));
@@ -178,18 +185,18 @@
   />
   {#if list.failed}
     <div class="note">
-      <p>The journal could not be read.</p>
-      <button class="retry" onclick={pages.first}>Try again</button>
+      <p>{t().journalUnreadable}</p>
+      <button class="retry" onclick={pages.first}>{t().tryAgain}</button>
     </div>
   {:else if list.loaded}
     {#if list.banner}<Banner text={list.banner.text} />{/if}
     {#if list.rebuilding}
-      <p class="note">Rebuilding the journal…</p>
+      <p class="note">{t().rebuilding}</p>
     {:else if list.rows.length === 0}
       {#if filtered}
-        <p class="note">No sets match.</p>
+        <p class="note">{t().noSetsMatch}</p>
       {:else}
-        <p class="note">No sets yet. Play an online set with the journal running and it shows up here.</p>
+        <p class="note">{t().noSetsYet}</p>
       {/if}
     {:else}
       {#each groups as g (g.key)}

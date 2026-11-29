@@ -1,6 +1,7 @@
 //! Builds the generated large data folder (1,500 sets, 5,000 games, 40 teams) with a rebuilt
 //! journal, for measuring the screens at scale: `cargo run -p journal-store --release --example big_data_dir -- <empty folder>`.
 //! With `--split` after the folder, the last third of its days is played by a second account.
+//! `--lang en|es` stores the app's language in `state.db`.
 //! Made-up ids and names only.
 
 #[path = "../tests/common/big.rs"]
@@ -14,10 +15,12 @@ use journal_core::ids::LogTime;
 use journal_store::paths::DataDir;
 use journal_store::rebuild::rebuild;
 use journal_store::state::StateDb;
+use journal_store::views::words::Lang;
 
 fn main() {
-    let out = std::env::args().nth(1).expect("usage: big_data_dir <empty folder> [--split]");
-    let split = std::env::args().nth(2).as_deref() == Some("--split");
+    let out = std::env::args().nth(1).expect("usage: big_data_dir <empty folder> [--split] [--lang en|es]");
+    let split = std::env::args().any(|a| a == "--split");
+    let lang = std::env::args().skip_while(|a| a != "--lang").nth(1).map(|l| Lang::parse(&l).expect("--lang is en or es"));
     let root = Path::new(&out);
     if root.join("journal.db").exists() || root.join("raw").exists() {
         panic!("{out} already holds a data folder; give an empty one");
@@ -30,6 +33,9 @@ fn main() {
     state.add_identity(BIG_SELF, LogTime(0)).unwrap();
     if split {
         state.add_identity(BIG_SECOND, LogTime(0)).unwrap();
+    }
+    if let Some(lang) = lang {
+        state.set_setting(Lang::SETTING_KEY, lang.key()).unwrap();
     }
     let started = Instant::now();
     drop(rebuild(&data, &state).unwrap());

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import type { HistoryRow as Row } from '../lib/types';
   import HistoryRow from './HistoryRow.svelte';
 
@@ -17,11 +18,11 @@
 
 <section class="recent">
   <div class="head">
-    <span class="h">Recent sets</span>
-    {#if total > 0}<button class="all" onclick={onall}><span>All {fmt.format(total)} sets ▸</span></button>{/if}
+    <span class="h">{t().recentSets}</span>
+    {#if total > 0}<button class="all" onclick={onall}><span>{t().allSets(fmt.format(total))}</span></button>{/if}
   </div>
   {#each rows as row, i (row.seriesId)}
-    <HistoryRow {row} showMine={false} {onopen} {onrival} tight tag={i === 0 && !live ? 'Last set' : null} />
+    <HistoryRow {row} showMine={false} {onopen} {onrival} tight tag={i === 0 && !live ? t().lastSet : null} />
   {/each}
 </section>
 

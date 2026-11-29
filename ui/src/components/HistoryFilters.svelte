@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { untrack } from 'svelte';
   import type { Face, HistoryFilter } from '../lib/types';
 
@@ -47,8 +48,8 @@
   <div class="line">
     {#if filter.opponentId}
       <span class="chip"
-        ><span class="who">Opponent: {filter.opponentName ?? filter.opponentId}</span><button
-          aria-label="Show every opponent"
+        ><span class="who">{t().opponentChip(filter.opponentName ?? filter.opponentId ?? '')}</span><button
+          aria-label={t().showEveryOpponent}
           onclick={clearOpponent}>✕</button
         ></span
       >
@@ -57,49 +58,49 @@
       <input
         class="search"
         type="search"
-        placeholder="Search an opponent…"
-        aria-label="Search an opponent"
+        placeholder={t().searchOpponent}
+        aria-label={t().searchOpponentLabel}
         bind:value={text}
         oninput={typed}
       />
     {/if}
-    <div class="seg" role="group" aria-label="Characters shown">
-      <button class:on={!showMine} aria-pressed={!showMine} onclick={() => onshowmine(false)}><span>Opponent</span></button>
-      <button class:on={showMine} aria-pressed={showMine} onclick={() => onshowmine(true)}><span>+ My team</span></button>
+    <div class="seg" role="group" aria-label={t().charactersShown}>
+      <button class:on={!showMine} aria-pressed={!showMine} onclick={() => onshowmine(false)}><span>{t().opponent}</span></button>
+      <button class:on={showMine} aria-pressed={showMine} onclick={() => onshowmine(true)}><span>{t().myTeam}</span></button>
     </div>
   </div>
   <div class="line">
-    <div class="seg" role="group" aria-label="Result">
+    <div class="seg" role="group" aria-label={t().result}>
       <button class:on={!filter.result} aria-pressed={!filter.result} onclick={() => set({ result: undefined })}
-        ><span>All{#if total !== null}&nbsp;{fmt.format(total)}{/if}</span></button
+        ><span>{t().all}{#if total !== null}&nbsp;{fmt.format(total)}{/if}</span></button
       >
       <button class:on={filter.result === 'win'} aria-pressed={filter.result === 'win'} onclick={() => set({ result: 'win' })}
-        ><span>Wins</span></button
+        ><span>{t().wins}</span></button
       >
       <button class:on={filter.result === 'loss'} aria-pressed={filter.result === 'loss'} onclick={() => set({ result: 'loss' })}
-        ><span>Losses</span></button
+        ><span>{t().losses}</span></button
       >
     </div>
     <label class="menu" class:on={filter.lobby}>
       <select
-        aria-label="Mode"
+        aria-label={t().mode}
         value={filter.lobby ?? ''}
         onchange={(e) => set({ lobby: (e.currentTarget.value || undefined) as HistoryFilter['lobby'] })}
       >
-        <option value="">Mode</option>
-        <option value="casual">Casual</option>
-        <option value="private">Private</option>
+        <option value="">{t().mode}</option>
+        <option value="casual">{t().casual}</option>
+        <option value="private">{t().private}</option>
       </select>
     </label>
     <label class="menu" class:on={filter.character}>
       <select
-        aria-label="Character"
+        aria-label={t().character}
         value={filter.character ?? ''}
         onchange={(e) => set({ character: e.currentTarget.value || undefined, mine: undefined })}
       >
-        <option value="">Character</option>
+        <option value="">{t().character}</option>
         {#each roster as face (face.slug)}<option value={face.slug}
-            >{filter.mine && filter.character === face.slug ? `${face.name}, played by me` : face.name}</option
+            >{filter.mine && filter.character === face.slug ? t().playedByMe(face.name) : face.name}</option
           >{/each}
       </select>
     </label>
@@ -113,14 +114,17 @@
     gap: 8px;
     margin-bottom: 12px;
   }
+  /* A filter that does not fit moves to the next line rather than squeezing its words. */
   .line {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 6px 8px;
     min-width: 0;
   }
   .search {
-    flex: 1 1 auto;
+    /* From zero, so the search gives way first and the buttons beside it stay on its line. */
+    flex: 1 1 0;
     min-width: 0;
     height: 28px;
     box-sizing: border-box;
@@ -213,8 +217,7 @@
     color: var(--ink);
   }
   .menu {
-    flex: 0 1 auto;
-    min-width: 0;
+    flex: none;
     transform: skewX(-10deg);
     border: 1px solid var(--line);
     background: var(--panel);

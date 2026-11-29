@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import type { CharacterDetail, Range } from '../lib/types';
+  import { RANGES } from '../lib/types';
   import Face from './Face.svelte';
   import Fuse from './Fuse.svelte';
   import HistoryRow from './HistoryRow.svelte';
@@ -22,11 +24,6 @@
     onrival?: (id: string) => void;
   } = $props();
 
-  const RANGES: [Range, string][] = [
-    ['7d', '7 days'],
-    ['30d', '30 days'],
-    ['all', 'All time'],
-  ];
   const SHOWN = 3;
   const fmt = new Intl.NumberFormat('en-US');
   let allWith = $state(false);
@@ -38,9 +35,7 @@
   });
   let withRows = $derived(allWith ? detail.playedWith : detail.playedWith.slice(0, SHOWN));
   let againstRows = $derived(allAgainst ? detail.against : detail.against.slice(0, SHOWN));
-  let emptyText = $derived(
-    `No games with ${detail.face.name} ${range === '7d' ? 'in the last 7 days' : range === '30d' ? 'in the last 30 days' : 'yet'}.`,
-  );
+  let emptyText = $derived(t().noGamesWith(detail.face.name, range));
   const half = (record: string, i: number) => record.split('-')[i] ?? '';
 </script>
 
@@ -50,23 +45,23 @@
     <div class="info">
       <div class="top">
         <small class="share">{detail.share}</small>
-        <div class="seg" role="group" aria-label="Range">
-          {#each RANGES as [r, name] (r)}
-            <button class:on={r === range} aria-pressed={r === range} onclick={() => onrange(r)}><span>{name}</span></button>
+        <div class="seg" role="group" aria-label={t().range}>
+          {#each RANGES as r (r)}
+            <button class:on={r === range} aria-pressed={r === range} onclick={() => onrange(r)}><span>{t().ranges[r]}</span></button>
           {/each}
         </div>
       </div>
       <h2>{detail.face.name}</h2>
       <div class="nums">
         <div>
-          <span class="rv"><b><span class="w">{half(detail.sets, 0)}</span>-<span class="l">{half(detail.sets, 1)}</span></b><Ring win={detail.setsWin} pct={detail.setsPct} what="sets" size={18} /></span><small>Sets</small>
+          <span class="rv"><b><span class="w">{half(detail.sets, 0)}</span>-<span class="l">{half(detail.sets, 1)}</span></b><Ring win={detail.setsWin} pct={detail.setsPct} what="sets" size={18} /></span><small>{t().sets}</small>
         </div>
         <div>
-          <span class="rv"><b><span class="w">{half(detail.games, 0)}</span>-<span class="l">{half(detail.games, 1)}</span></b><Ring win={detail.gamesWin} pct={detail.gamesPct} what="games" size={18} /></span><small>Games</small>
+          <span class="rv"><b><span class="w">{half(detail.games, 0)}</span>-<span class="l">{half(detail.games, 1)}</span></b><Ring win={detail.gamesWin} pct={detail.gamesPct} what="games" size={18} /></span><small>{t().games}</small>
         </div>
-        <div><b>{detail.onPoint}</b><small>On point</small></div>
-        <div><b>{detail.bestCombo}</b><small>Best combo</small></div>
-        {#if detail.lab}<div><b class="lab">{detail.lab}</b><small>In the lab</small></div>{/if}
+        <div><b>{detail.onPoint}</b><small>{t().onPoint}</small></div>
+        <div><b>{detail.bestCombo}</b><small>{t().bestCombo}</small></div>
+        {#if detail.lab}<div><b class="lab">{detail.lab}</b><small>{t().inTheLab}</small></div>{/if}
       </div>
     </div>
   </header>
@@ -76,38 +71,38 @@
   {:else}
     <div class="blocks">
       <div class="block">
-        <div class="h">Per game</div>
+        <div class="h">{t().perGame}</div>
         {#each detail.perGame as s (s.label)}
           <div class="stat"><span>{s.label}</span><b>{s.value}</b></div>
         {/each}
       </div>
       <div class="block">
         <div class="h">
-          Played with
+          {t().playedWith}
           {#if detail.playedWith.length > SHOWN}<button class="all" onclick={() => (allWith = !allWith)}
-              >{allWith ? 'Fewer' : `All ${fmt.format(detail.playedWith.length)}`}</button
+              >{allWith ? t().fewer : t().allN(fmt.format(detail.playedWith.length))}</button
             >{/if}
         </div>
         {#each withRows as p (p.key)}
           <div class="pair">
             <Face face={p.face} size="xs" side="me" />
             <span class="fz">{#if p.fuse}<Fuse name={p.fuse} />{/if}</span>
-            <span class="g">{p.games} games</span>
+            <span class="g">{p.games} {t().gamesLower}</span>
             <span class="rec">{p.record}</span>
             <Ring win={p.win} pct={p.pct} what="games" />
           </div>
         {/each}
         <div class="h gap">
-          Against <small>most faced</small>
+          {t().against} <small>{t().mostFaced}</small>
           {#if detail.against.length > SHOWN}<button class="all" onclick={() => (allAgainst = !allAgainst)}
-              >{allAgainst ? 'Fewer' : `All ${fmt.format(detail.against.length)}`}</button
+              >{allAgainst ? t().fewer : t().allN(fmt.format(detail.against.length))}</button
             >{/if}
         </div>
         {#each againstRows as v (v.key)}
           <div class="pair">
             <Face face={v.face} size="xs" side="them" />
             <span class="fz nm">{v.face.name}</span>
-            <span class="g">{v.games} games</span>
+            <span class="g">{v.games} {t().gamesLower}</span>
             <span class="rec">{v.record}</span>
             <Ring win={v.win} pct={v.pct} what="games" />
           </div>
@@ -115,8 +110,8 @@
       </div>
       <div class="block sets">
         <div class="h">
-          Sets with {detail.face.name}
-          {#if detail.setsTotal > 0}<button class="all" onclick={onall}>All {fmt.format(detail.setsTotal)} ▸</button>{/if}
+          {t().setsWith(detail.face.name)}
+          {#if detail.setsTotal > 0}<button class="all" onclick={onall}>{t().allNArrow(fmt.format(detail.setsTotal))}</button>{/if}
         </div>
         {#each detail.setsRows as row (row.seriesId)}
           <HistoryRow {row} showMine={false} {onopen} {onrival} compact dated />

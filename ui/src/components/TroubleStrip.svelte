@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { OPEN, STRIP_CLOSE, stripText } from '../lib/feedback';
+  import { t } from '../lib/i18n/lang.svelte';
   let { reason, onreport, ondismiss }: { reason: string; onreport: () => void; ondismiss: () => void } = $props();
 </script>
 
 <div class="strip" role="status">
-  <span>{stripText(reason)}</span>
-  <button class="report" onclick={onreport}>{OPEN}</button>
-  <button class="close" onclick={ondismiss} aria-label={STRIP_CLOSE}>×</button>
+  <span>{t().somethingWrong(reason)}</span>
+  <button class="report" onclick={onreport}>{t().reportBug}</button>
+  <button class="close" onclick={ondismiss} aria-label={t().hideThis}>×</button>
 </div>
 
 <style>

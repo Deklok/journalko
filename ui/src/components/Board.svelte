@@ -1,16 +1,18 @@
 <script lang="ts">
-  import { tooltip } from '../lib/tooltip.svelte';
+  import { t } from '../lib/i18n/lang.svelte';
   import type { Board } from '../lib/types';
   import Face from './Face.svelte';
 
   let { board }: { board: Board } = $props();
 
-  // Every card is the same width; the middle three columns are the totals and the labels.
+  // Cards are at least 88 px and grow to their longest champion stat name (Spanish names run longer)
+  // while the panel has room; past that a name breaks onto a second line. None is cut. The middle three
+  // columns are the totals and the labels.
   let cols = $derived(
     [
-      board.left.length ? `repeat(${board.left.length}, 88px)` : '',
+      board.left.length ? `repeat(${board.left.length}, minmax(88px, max-content))` : '',
       '74px 118px 74px',
-      board.right.length ? `repeat(${board.right.length}, 88px)` : '',
+      board.right.length ? `repeat(${board.right.length}, minmax(88px, max-content))` : '',
     ]
       .filter(Boolean)
       .join(' '),
@@ -62,7 +64,7 @@
         {@render special(c.special, 'm')}
       {/each}
       <div class="gap"></div>
-      <div class="lb spl">Champ specific</div>
+      <div class="lb spl">{t().champSpecific}</div>
       <div class="gap"></div>
       {#each board.right as c}
         {@render special(c.special, 't')}
@@ -74,7 +76,7 @@
 {#snippet special(stats: [string, string][], s: 'm' | 't')}
   <div class="cd sp {s}" class:none={stats.length === 0}>
     {#each stats as [k, v]}
-      <span class="st"><em use:tooltip={k}>{k}</em><b>{v}</b></span>
+      <span class="st"><em>{k}</em><b>{v}</b></span>
     {:else}
       –
     {/each}
@@ -89,6 +91,7 @@
   .board {
     display: grid;
     width: max-content;
+    max-width: 100%;
     margin: 0 auto;
     column-gap: 6px;
     font-variant-numeric: tabular-nums;
@@ -230,13 +233,10 @@
     font-size: 11px;
   }
   .st em {
-    min-width: 0;
     font-style: normal;
     font-size: 10px;
+    line-height: 1.2;
     color: var(--dim);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .st b {
     flex: none;

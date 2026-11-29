@@ -4,9 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use journal_store::paths::DataDir;
-use journal_store::state::StateDb;
 
-use crate::watcher::store_error_text;
 
 /// The `state.db` setting that marks the notice as dismissed. Any value counts.
 pub const KEY: &str = "first_start_notice_dismissed";
@@ -35,17 +33,14 @@ pub fn notice(placed: bool, dismissed_this_run: bool, stored: impl FnOnce() -> O
 
 /// The stored value, if any. A `state.db` that is missing or cannot be read counts as not dismissed.
 pub fn stored(data: &DataDir) -> Option<String> {
-    if !data.state_db().exists() {
-        return None;
-    }
-    StateDb::open(&data.state_db()).ok().and_then(|s| s.setting(KEY).ok().flatten())
+    // Unreadable counts as not dismissed: the notice shows again, which loses nothing, and the shell
+    // asks on every load, so a log line here would repeat.
+    crate::settings::read(data, KEY).unwrap_or(None)
 }
 
 /// Marks the notice as dismissed. A failure is returned; the caller logs it.
 pub fn dismiss(data: &DataDir) -> Result<(), String> {
-    data.create().map_err(|e| format!("data folder: {:?}", e.kind()))?;
-    let mut state = StateDb::open(&data.state_db()).map_err(|e| store_error_text(&e))?;
-    state.set_setting(KEY, "1").map_err(|e| store_error_text(&e))
+    crate::settings::write(data, KEY, "1")
 }
 
 #[cfg(test)]

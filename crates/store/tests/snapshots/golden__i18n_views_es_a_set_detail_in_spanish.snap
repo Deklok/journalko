@@ -1,0 +1,512 @@
+---
+source: crates/store/tests/golden.rs
+expression: detail
+---
+seriesId: e248ef72-f362-4f66-8621-2769e35a3178
+account: 00000000-0000-5000-8000-000000000001
+startedAtMs: 1794151435888
+live: false
+tiles:
+  - label: P1
+    state: recorded
+    won: true
+    rounds: 2-0
+    swap: false
+    myFaces:
+      - slug: lux
+        name: Lux
+      - slug: thresh
+        name: Thresh
+    theirFaces:
+      - slug: caitlyn
+        name: Caitlyn
+      - slug: lux
+        name: Lux
+  - label: P2
+    state: recorded
+    won: true
+    rounds: 2-0
+    swap: false
+    myFaces:
+      - slug: lux
+        name: Lux
+      - slug: thresh
+        name: Thresh
+    theirFaces:
+      - slug: caitlyn
+        name: Caitlyn
+      - slug: lux
+        name: Lux
+boards:
+  - score:
+      - 2
+      - 0
+    meta: Casual · 2 partidas
+    lobbyKind: casual
+    me:
+      - name: Desconocido
+        id: ~
+        fuse: 2X Assist
+        faces:
+          - slug: lux
+            name: Lux
+          - slug: thresh
+            name: Thresh
+    them:
+      - name: Desconocido
+        id: 00000000-0000-5000-8000-000000000103
+        fuse: Freestyle
+        faces:
+          - slug: caitlyn
+            name: Caitlyn
+          - slug: lux
+            name: Lux
+    myTotalLabel: TOTAL
+    theirTotalLabel: TOTAL
+    left:
+      - face:
+          slug: thresh
+          name: Thresh
+        player: ~
+        games: ~
+        cells:
+          - text: 3.4k
+            best: false
+          - text: "124"
+            best: false
+          - text: "3"
+            best: false
+          - text: 34+
+            best: true
+          - text: "0"
+            best: false
+          - text: "1"
+            best: false
+          - text: "2:51"
+            best: false
+        special:
+          - - Ganchos acertados
+            - "6"
+          - - Teleports con linterna
+            - "4"
+      - face:
+          slug: lux
+          name: Lux
+        player: ~
+        games: ~
+        cells:
+          - text: 4.7k
+            best: true
+          - text: "148"
+            best: true
+          - text: "6"
+            best: true
+          - text: 21+
+            best: false
+          - text: "1"
+            best: true
+          - text: "2"
+            best: true
+          - text: "3:13"
+            best: true
+        special:
+          - - Mini chispas
+            - "1"
+          - - Géiseres acertados
+            - "9"
+    right:
+      - face:
+          slug: caitlyn
+          name: Caitlyn
+        player: ~
+        games: ~
+        cells:
+          - text: 3.7k
+            best: true
+          - text: "70"
+            best: true
+          - text: "6"
+            best: true
+          - text: 8+
+            best: true
+          - text: "0"
+            best: false
+          - text: "1"
+            best: false
+          - text: "3:13"
+            best: true
+        special:
+          - - Atrapados en trampa
+            - "9"
+          - - Atrapados con bola
+            - "2"
+      - face:
+          slug: lux
+          name: Lux
+        player: ~
+        games: ~
+        cells:
+          - text: 0.9k
+            best: false
+          - text: "22"
+            best: false
+          - text: "2"
+            best: false
+          - text: 5+
+            best: false
+          - text: "0"
+            best: false
+          - text: "2"
+            best: true
+          - text: "2:08"
+            best: false
+        special:
+          - - Mini chispas
+            - "0"
+          - - Géiseres acertados
+            - "0"
+    rows:
+      - label: Daño
+        mine: 8.1k
+        theirs: 4.7k
+        lead: me
+      - label: Golpes
+        mine: "272"
+        theirs: "92"
+        lead: me
+      - label: Castigos
+        mine: "9"
+        theirs: "8"
+        lead: me
+      - label: Mejor combo
+        mine: 34+
+        theirs: 8+
+        lead: me
+      - label: Agarres
+        mine: "1"
+        theirs: "0"
+        lead: me
+      - label: Dyn. saves
+        mine: "3"
+        theirs: "3"
+        lead: none
+      - label: Tiempo activo
+        mine: "6:04"
+        theirs: "5:21"
+        lead: me
+  - score:
+      - 2
+      - 0
+    meta: "Partida 1 de 2 · 3:39"
+    lobbyKind: casual
+    me:
+      - name: Desconocido
+        id: ~
+        fuse: 2X Assist
+        faces:
+          - slug: lux
+            name: Lux
+          - slug: thresh
+            name: Thresh
+    them:
+      - name: Desconocido
+        id: 00000000-0000-5000-8000-000000000103
+        fuse: Freestyle
+        faces:
+          - slug: caitlyn
+            name: Caitlyn
+          - slug: lux
+            name: Lux
+    myTotalLabel: TOTAL
+    theirTotalLabel: TOTAL
+    left:
+      - face:
+          slug: thresh
+          name: Thresh
+        player: ~
+        games: ~
+        cells:
+          - text: 2.7k
+            best: true
+          - text: "84"
+            best: true
+          - text: "3"
+            best: true
+          - text: 21+
+            best: true
+          - text: "0"
+            best: false
+          - text: "1"
+            best: false
+          - text: "2:07"
+            best: true
+        special:
+          - - Ganchos acertados
+            - "5"
+          - - Teleports con linterna
+            - "2"
+      - face:
+          slug: lux
+          name: Lux
+        player: ~
+        games: ~
+        cells:
+          - text: 1.4k
+            best: false
+          - text: "40"
+            best: false
+          - text: "2"
+            best: false
+          - text: 8+
+            best: false
+          - text: "0"
+            best: false
+          - text: "1"
+            best: false
+          - text: "1:38"
+            best: false
+        special:
+          - - Mini chispas
+            - "0"
+          - - Géiseres acertados
+            - "3"
+    right:
+      - face:
+          slug: caitlyn
+          name: Caitlyn
+        player: ~
+        games: ~
+        cells:
+          - text: 3.0k
+            best: true
+          - text: "59"
+            best: true
+          - text: "4"
+            best: true
+          - text: 8+
+            best: true
+          - text: "0"
+            best: false
+          - text: "0"
+            best: false
+          - text: "2:14"
+            best: true
+        special:
+          - - Atrapados en trampa
+            - "6"
+          - - Atrapados con bola
+            - "1"
+      - face:
+          slug: lux
+          name: Lux
+        player: ~
+        games: ~
+        cells:
+          - text: 0.5k
+            best: false
+          - text: "13"
+            best: false
+          - text: "1"
+            best: false
+          - text: 5+
+            best: false
+          - text: "0"
+            best: false
+          - text: "1"
+            best: true
+          - text: "1:08"
+            best: false
+        special:
+          - - Mini chispas
+            - "0"
+          - - Géiseres acertados
+            - "0"
+    rows:
+      - label: Daño
+        mine: 4.0k
+        theirs: 3.5k
+        lead: me
+      - label: Golpes
+        mine: "124"
+        theirs: "72"
+        lead: me
+      - label: Castigos
+        mine: "5"
+        theirs: "5"
+        lead: none
+      - label: Mejor combo
+        mine: 21+
+        theirs: 8+
+        lead: me
+      - label: Agarres
+        mine: "0"
+        theirs: "0"
+        lead: none
+      - label: Dyn. saves
+        mine: "2"
+        theirs: "1"
+        lead: me
+      - label: Tiempo activo
+        mine: "3:45"
+        theirs: "3:22"
+        lead: me
+  - score:
+      - 2
+      - 0
+    meta: "Partida 2 de 2 · 2:20"
+    lobbyKind: casual
+    me:
+      - name: Desconocido
+        id: ~
+        fuse: 2X Assist
+        faces:
+          - slug: lux
+            name: Lux
+          - slug: thresh
+            name: Thresh
+    them:
+      - name: Desconocido
+        id: 00000000-0000-5000-8000-000000000103
+        fuse: Freestyle
+        faces:
+          - slug: caitlyn
+            name: Caitlyn
+          - slug: lux
+            name: Lux
+    myTotalLabel: TOTAL
+    theirTotalLabel: TOTAL
+    left:
+      - face:
+          slug: thresh
+          name: Thresh
+        player: ~
+        games: ~
+        cells:
+          - text: 0.8k
+            best: false
+          - text: "40"
+            best: false
+          - text: "0"
+            best: false
+          - text: 34+
+            best: true
+          - text: "0"
+            best: false
+          - text: "0"
+            best: false
+          - text: "0:44"
+            best: false
+        special:
+          - - Ganchos acertados
+            - "1"
+          - - Teleports con linterna
+            - "2"
+      - face:
+          slug: lux
+          name: Lux
+        player: ~
+        games: ~
+        cells:
+          - text: 3.3k
+            best: true
+          - text: "108"
+            best: true
+          - text: "4"
+            best: true
+          - text: 21+
+            best: false
+          - text: "1"
+            best: true
+          - text: "1"
+            best: true
+          - text: "1:35"
+            best: true
+        special:
+          - - Mini chispas
+            - "1"
+          - - Géiseres acertados
+            - "6"
+    right:
+      - face:
+          slug: caitlyn
+          name: Caitlyn
+        player: ~
+        games: ~
+        cells:
+          - text: 0.7k
+            best: true
+          - text: "11"
+            best: true
+          - text: "2"
+            best: true
+          - text: 3+
+            best: false
+          - text: "0"
+            best: false
+          - text: "1"
+            best: false
+          - text: "0:59"
+            best: false
+        special:
+          - - Atrapados en trampa
+            - "3"
+          - - Atrapados con bola
+            - "1"
+      - face:
+          slug: lux
+          name: Lux
+        player: ~
+        games: ~
+        cells:
+          - text: 0.5k
+            best: false
+          - text: "9"
+            best: false
+          - text: "1"
+            best: false
+          - text: 3+
+            best: false
+          - text: "0"
+            best: false
+          - text: "1"
+            best: false
+          - text: "1:00"
+            best: true
+        special:
+          - - Mini chispas
+            - "0"
+          - - Géiseres acertados
+            - "0"
+    rows:
+      - label: Daño
+        mine: 4.1k
+        theirs: 1.2k
+        lead: me
+      - label: Golpes
+        mine: "148"
+        theirs: "20"
+        lead: me
+      - label: Castigos
+        mine: "4"
+        theirs: "3"
+        lead: me
+      - label: Mejor combo
+        mine: 34+
+        theirs: 3+
+        lead: me
+      - label: Agarres
+        mine: "1"
+        theirs: "0"
+        lead: me
+      - label: Dyn. saves
+        mine: "1"
+        theirs: "2"
+        lead: them
+      - label: Tiempo activo
+        mine: "2:19"
+        theirs: "1:59"
+        lead: me
+notes:
+  - ~
+  - ~
+  - ~

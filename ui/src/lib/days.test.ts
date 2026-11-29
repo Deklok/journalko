@@ -14,6 +14,7 @@ function row(id: string, startedAtMs: number, outcome: Outcome): HistoryRow {
     games: 0,
     unscored: 0,
     lobby: null,
+    lobbyKind: null,
     theirFaces: [],
     theirNames: [],
     theirIds: [],

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { onMount } from 'svelte';
   import { characterDetail, charactersView, onJournalChanged } from '../lib/api';
   import { latest } from '../lib/latest';
@@ -81,7 +82,7 @@
 
 <div class="chars">
   {#if failed}
-    <p class="note">The journal could not be read.</p>
+    <p class="note">{t().journalUnreadable}</p>
   {:else}
     <Roster
       {roster}
@@ -112,7 +113,8 @@
 <style>
   .chars {
     display: grid;
-    grid-template-columns: 320px minmax(0, 1fr);
+    /* The roster is at least 320 px and as wide as its sort row, whose Spanish words run longer. */
+    grid-template-columns: minmax(320px, max-content) minmax(0, 1fr);
     gap: 18px;
     padding: 6px 16px 30px;
     align-items: start;
@@ -122,5 +124,11 @@
     color: var(--dim);
     text-align: center;
     margin: 48px 0;
+  }
+  /* A narrow window: the roster above the character's panel, so neither is squeezed. */
+  @media (max-width: 900px) {
+    .chars {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

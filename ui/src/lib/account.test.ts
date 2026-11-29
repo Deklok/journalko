@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { initialAccount, lastPlayed, showPicker, step, type AccountState } from './account';
 import type { AccountRow } from './types';
+import { setLanguage } from './i18n/lang.svelte';
 
 const row = (id: string): AccountRow => ({ id, label: id, name: id, tag: 'NA', lastPlayedMs: 0 });
 const on = (current: string, switches = 0): AccountState => ({ current, switches });
@@ -57,5 +58,18 @@ describe('the picker', () => {
     expect(lastPlayed(Date.UTC(2026, 10, 25, 3, 0), now, 'UTC')).toBe('Today');
     expect(lastPlayed(Date.UTC(2026, 10, 24, 23, 0), now, 'UTC')).toBe('Nov 24');
     expect(lastPlayed(Date.UTC(2025, 11, 31, 12, 0), now, 'UTC')).toBe('Dec 31 2025');
+  });
+});
+
+describe('I18N-dates: lastPlayed in Spanish', () => {
+  it('I18N-dates: today reads Hoy, another day its date', () => {
+    const now = Date.UTC(2026, 10, 25, 12, 0);
+    setLanguage('es');
+    try {
+      expect(lastPlayed(Date.UTC(2026, 10, 25, 3, 0), now, 'UTC')).toBe('Hoy');
+      expect(lastPlayed(Date.UTC(2026, 10, 24, 23, 0), now, 'UTC')).toBe('24 nov');
+    } finally {
+      setLanguage('en');
+    }
   });
 });

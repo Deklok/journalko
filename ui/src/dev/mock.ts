@@ -2,6 +2,8 @@
 // fixture sets. Never part of the production bundle.
 import samples from './samples.json';
 import recorded from './views.json';
+import recordedEs from './views.es.json';
+import { language } from '../lib/i18n/lang.svelte';
 import type {
   AccountRow,
   CharacterDetail,
@@ -41,14 +43,15 @@ type Views = {
 
 const PAGE = 100;
 const own = samples as unknown as Views;
-const fixtures = recorded as unknown as Views;
+// The recorded fixtures in the preview's language (`#lang=es`, or the switch).
+const fx = () => (language.current === 'es' ? recordedEs : recorded) as unknown as Views;
 
 // A series in both files shows once, as the sample.
 const sampleIds = new Set(own.history.rows.map((r) => r.seriesId));
-const all = [...own.history.rows, ...fixtures.history.rows.filter((r) => !sampleIds.has(r.seriesId))];
+const allRows = () => [...own.history.rows, ...fx().history.rows.filter((r) => !sampleIds.has(r.seriesId))];
 
 function detailOf(seriesId: string): SetDetail | null {
-  return own.sets[seriesId] ?? fixtures.sets[seriesId] ?? null;
+  return own.sets[seriesId] ?? fx().sets[seriesId] ?? null;
 }
 
 // Every champion of the set, either side, any game: what the store's tags hold.
@@ -74,7 +77,7 @@ function matches(row: HistoryRow, f: HistoryFilter): boolean {
 }
 
 export async function historyPage(before?: number, filter: HistoryFilter = {}): Promise<HistoryPage> {
-  const pool = all.filter((r) => matches(r, filter));
+  const pool = allRows().filter((r) => matches(r, filter));
   // The two lists are each newest first, so a cut by start time keeps their order.
   const rows = (before === undefined ? pool : pool.filter((r) => r.startedAtMs < before)).slice(0, PAGE);
   const more = rows.length === PAGE && pool.some((r) => r.startedAtMs < rows[rows.length - 1].startedAtMs);
@@ -86,8 +89,9 @@ let noticeGone = false;
 // Two made-up accounts, so the picker shows in the preview: the first has the fixtures' name, the
 // second has none yet. Both show the same sets; the preview has only one journal.
 function mockAccounts(): AccountRow[] {
+  const all = allRows();
   const newest = all.length ? Math.max(...all.map((r) => r.startedAtMs)) : 0;
-  const name = fixtures.shell?.player ?? null;
+  const name = fx().shell?.player ?? null;
   return [
     { id: 'preview-first', label: name ?? 'NA account', name, tag: 'NA', lastPlayedMs: newest },
     { id: 'preview-second', label: 'EU account', name: null, tag: 'EU', lastPlayedMs: newest - 17 * 86_400_000 },
@@ -97,38 +101,41 @@ function mockAccounts(): AccountRow[] {
 export async function shellView(account?: string | null): Promise<ShellView> {
   const accounts = mockAccounts();
   const on = accounts.find((a) => a.id === account) ?? accounts[0];
+  const all = allRows();
   return {
     account: on.id,
     accounts,
     player: on.name,
     sinceMs: all.length ? Math.min(...all.map((r) => r.startedAtMs)) : null,
     sets: all.length,
-    roster: fixtures.shell?.roster ?? [],
-    status: 'Watching',
+    roster: fx().shell?.roster ?? [],
+    status: language.current === 'es' ? 'Esperando' : 'Watching',
+    statusKind: 'watching',
     // The preview is not a placed copy; `#notice=1` shows the first-start notice anyway.
     firstStartNotice: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('notice') === '1' && !noticeGone,
     // The preview has no feedback address either; `#feedback=1` shows the button anyway.
     canFeedback: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('feedback') === '1',
-    // `#trouble=<text>` shows the trouble strip with that reason until its × is pressed.
+    // `#trouble=<text>` shows the trouble strip with that reason (its id is the text) until its × is pressed.
     trouble: mockTrouble(),
   };
 }
 
-// `#fail=<text>` makes the send fail with that text, to see the dialog's error.
+// `#fail=<kind>` (or `#fail=server` with `#code=503`) makes the send fail with that kind.
 export async function sendFeedback(_message: string): Promise<void> {
   await new Promise((done) => setTimeout(done, 600));
-  const fail = new URLSearchParams(window.location.hash.slice(1)).get('fail');
-  if (fail) throw fail;
+  const hash = new URLSearchParams(window.location.hash.slice(1));
+  const fail = hash.get('fail');
+  if (fail) throw { kind: fail, detail: hash.get('code') };
 }
 
 let troubleGone = '';
-function mockTrouble(): string | null {
+function mockTrouble(): { id: string; text: string } | null {
   const reason = typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('trouble');
-  return reason && reason !== troubleGone ? reason : null;
+  return reason && reason !== troubleGone ? { id: reason, text: reason } : null;
 }
 
-export function dismissTrouble(reason: string): void {
-  troubleGone = reason;
+export function dismissTrouble(id: string): void {
+  troubleGone = id;
 }
 
 export function dismissFirstStartNotice(): void {
@@ -168,7 +175,7 @@ function withMain<T extends { team: string; main: boolean }>(rows: T[]): T[] {
 export async function homeView(): Promise<HomeView> {
   const variant = new URLSearchParams(window.location.hash.slice(1)).get('home');
   if (variant === 'empty') return EMPTY_HOME;
-  const base = fixtures.home ?? EMPTY_HOME;
+  const base = fx().home ?? EMPTY_HOME;
   if (variant === 'live') {
     // The hand-made sample's live set, on top of the fixtures' Home.
     const row = own.history.rows.find((r) => r.live);
@@ -178,7 +185,7 @@ export async function homeView(): Promise<HomeView> {
 }
 
 export async function teamList(): Promise<TeamRow[]> {
-  return withMain(own.teams ?? fixtures.teams ?? []);
+  return withMain(own.teams ?? fx().teams ?? []);
 }
 
 export async function setMainTeam(team: string): Promise<void> {
@@ -186,11 +193,11 @@ export async function setMainTeam(team: string): Promise<void> {
 }
 
 export async function charactersView(sort: CharSort): Promise<CharactersView> {
-  return fixtures.characters?.[sort] ?? { roster: (fixtures.shell?.roster ?? []).map((face) => ({ key: face.slug, face, played: false, badge: null })) };
+  return fx().characters?.[sort] ?? { roster: (fx().shell?.roster ?? []).map((face) => ({ key: face.slug, face, played: false, badge: null })) };
 }
 
 export async function characterDetail(slug: string, range: Range): Promise<CharacterDetail | null> {
-  return fixtures.details?.[slug]?.[range] ?? null;
+  return fx().details?.[slug]?.[range] ?? null;
 }
 
 // Training from the exported fixtures (November 2026); `#training=empty` shows a new install.
@@ -208,7 +215,7 @@ export async function trainingView(range: Range, window: TrainingWindow): Promis
     allTime: '0m',
     empty: true,
   };
-  const base = fixtures.training?.[range];
+  const base = fx().training?.[range];
   if (variant === 'empty' || !base) return empty;
   // The calendar is November's; another month shows no lab time in the preview.
   const november = window.month.length === 31 && new Date(window.month[15]).getUTCMonth() === 10;
@@ -221,7 +228,7 @@ function window_hash(): string {
 }
 
 export async function labSessionsPage(before?: number): Promise<LabSessionsPage> {
-  const all = fixtures.labSessions?.rows ?? [];
+  const all = fx().labSessions?.rows ?? [];
   const pool = before === undefined ? all : all.filter((s) => s.startedAtMs < before);
   const rows = pool.slice(0, 50);
   const more = rows.length === 50 && pool.length > 50;
@@ -299,6 +306,7 @@ function setRow(step: RivalStep, seed: RivalSeed): HistoryRow {
     games: a + b,
     unscored: 0,
     lobby: step.startedAtMs % 2 === 0 ? 'Casual' : 'Private',
+    lobbyKind: step.startedAtMs % 2 === 0 ? 'casual' : 'private',
     theirFaces: seed.faces,
     theirNames: [seed.name],
     theirIds: [seed.id],

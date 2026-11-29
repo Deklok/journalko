@@ -3,7 +3,8 @@
 // The window opens on the account that played last and then stays on it: it moves only when the
 // player picks another one, or when the account it was on is no longer in the journal.
 import type { AccountRow } from './types';
-import { dayLabel, lastLabel } from './when';
+import { dayLabel, sameDay } from './when';
+import { t } from './i18n/lang.svelte';
 
 // `current`: the account's id; null until the first shell answer. `switches` counts every move to
 // another account after that; the screens are rebuilt when it changes, so filters, searches and
@@ -37,5 +38,5 @@ export function showPicker(accounts: AccountRow[]): boolean {
 
 // "Today", else "Nov 24" (with the year when it is another year): when an account last played.
 export function lastPlayed(ms: number, nowMs: number, timeZone?: string): string {
-  return lastLabel(ms, nowMs, timeZone) === 'Today' ? 'Today' : dayLabel(ms, nowMs, timeZone);
+  return sameDay(ms, nowMs, timeZone) ? t().today : dayLabel(ms, nowMs, timeZone);
 }

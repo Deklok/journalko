@@ -28,7 +28,7 @@ use journal_store::StoreError;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::applog;
-use crate::runtime::{Clock, Event, FetchOrder, Places, Runtime, Status, SystemClock, Turn, Wake};
+use crate::runtime::{Clock, Event, FetchOrder, Places, ProblemKind, Runtime, Status, SystemClock, Turn, Wake};
 
 pub const RESTART_BACKOFF_S: [u64; 4] = [1, 5, 30, 60];
 /// This long without a failure and the next one starts the backoff over.
@@ -251,11 +251,11 @@ impl World {
         let mut last_failure: Option<Instant> = None;
         loop {
             let ran = catch_unwind(AssertUnwindSafe(|| self.run(&mut watches)));
-            let (text, why) = match ran {
+            let (kind, why) = match ran {
                 Ok(Ok(())) => return,
-                Ok(Err(e @ StoreError::Io(_))) => ("can't write to disk", store_error_text(&e)),
-                Ok(Err(e)) => ("database problem", store_error_text(&e)),
-                Err(_) => ("watcher restarting", "panic in the watcher loop".to_string()),
+                Ok(Err(e @ StoreError::Io(_))) => (ProblemKind::Disk, store_error_text(&e)),
+                Ok(Err(e)) => (ProblemKind::Database, store_error_text(&e)),
+                Err(_) => (ProblemKind::Restarting, "panic in the watcher loop".to_string()),
             };
             if last_failure.is_some_and(|t| t.elapsed() >= BACKOFF_RESET) {
                 failures = 0;
@@ -264,7 +264,7 @@ impl World {
             failures += 1;
             last_failure = Some(Instant::now());
             applog::error(&format!("watcher restart in {} ms: {why}", wait.as_millis()));
-            self.notifier.set(Status::Problem(text.into()));
+            self.notifier.set(Status::problem(kind));
             thread::sleep(wait);
             // A fetch worker that is still running would overlap the next runtime's own attempt.
             self.wait_for_workers();
@@ -895,7 +895,7 @@ mod tests {
         release_tx.send(()).unwrap();
 
         wait_for("the problem status", || {
-            world.statuses.lock().unwrap().contains(&Status::Problem("can't write to disk".into()))
+            world.statuses.lock().unwrap().contains(&Status::problem(ProblemKind::Disk))
         });
         let summary = world.places.data.summary(&job.game);
         wait_for("the summary of the lost result on disk", || summary.exists());
@@ -931,7 +931,7 @@ mod tests {
         armed.store(true, Ordering::SeqCst);
         world.game.append(&lines[split..]);
         wait_for("the problem status", || {
-            world.statuses.lock().unwrap().contains(&Status::Problem("can't write to disk".into()))
+            world.statuses.lock().unwrap().contains(&Status::problem(ProblemKind::Disk))
         });
         // The restart has to wait for the fetch: no second one may start meanwhile.
         std::thread::sleep(Duration::from_millis(1_500));
@@ -1014,7 +1014,7 @@ mod tests {
         let held = hold(&db);
         handle.tx.send(Msg::Wake(Wake::Rebuild)).unwrap();
         wait_for_longer("the problem status", || {
-            world.statuses.lock().unwrap().contains(&Status::Problem("can't write to disk".into()))
+            world.statuses.lock().unwrap().contains(&Status::problem(ProblemKind::Disk))
         });
         drop(held);
         wait_for_longer("the rebuild by the next runtime", || world.report().is_some_and(|r| r != marked));
@@ -1048,7 +1048,7 @@ mod tests {
         fail_next.store(true, Ordering::SeqCst);
         open.store(true, Ordering::SeqCst);
 
-        wait_for("the problem status", || world.statuses.lock().unwrap().contains(&Status::Problem("can't write to disk".into())));
+        wait_for("the problem status", || world.statuses.lock().unwrap().contains(&Status::problem(ProblemKind::Disk)));
         wait_for_longer("the rebuild by the next runtime", || world.report().is_some_and(|r| r.contains("0 store")));
     }
 
@@ -1083,7 +1083,7 @@ mod tests {
         let _handle = world.start(fake_riot(), move |inner| Box::new(FailsOnce { inner, armed: flag.clone() }));
         world.game.append(&fixture_lines(A));
         wait_for("the problem status", || {
-            world.statuses.lock().unwrap().contains(&Status::Problem("can't write to disk".into()))
+            world.statuses.lock().unwrap().contains(&Status::problem(ProblemKind::Disk))
         });
         wait_for_longer("the set, once", || world.counts().is_some_and(|c| c == reference));
         assert!(!armed.load(Ordering::SeqCst));

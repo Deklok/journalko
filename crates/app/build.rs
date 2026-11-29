@@ -24,6 +24,7 @@ fn main() {
                 "send_feedback",
                 "take_feedback_request",
                 "dismiss_trouble",
+                "set_language",
             ])),
     )
     .unwrap();

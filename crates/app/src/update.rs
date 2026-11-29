@@ -9,6 +9,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, Updater, UpdaterExt};
 
+use journal_store::views::words::{word, Word};
+
+use crate::lang::Lang;
 use crate::{applog, tray};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -63,12 +66,12 @@ pub fn click(state: &State) -> Option<Event> {
 }
 
 /// The tray item's text and whether it can be clicked.
-pub fn item(state: &State) -> (String, bool) {
+pub fn item(state: &State, lang: Lang) -> (String, bool) {
     let text = match state {
-        State::Idle => "Check for updates".to_string(),
-        State::Checking => "Checking for updates...".to_string(),
-        State::Available { version } => format!("Install update {version}"),
-        State::Installing { version } => format!("Updating to {version}..."),
+        State::Idle => word(Word::CheckForUpdates, lang).to_string(),
+        State::Checking => word(Word::CheckingForUpdates, lang).to_string(),
+        State::Available { version } => format!("{} {version}", word(Word::InstallUpdate, lang)),
+        State::Installing { version } => format!("{} {version}...", word(Word::UpdatingTo, lang)),
     };
     (text, click(state).is_some())
 }
@@ -106,9 +109,9 @@ pub fn send(app: &AppHandle, event: Event) {
         let mut inner = updates.lock();
         let (next, effects) = step(inner.state.clone(), event);
         inner.state = next;
-        (item(&inner.state), effects)
+        (inner.state.clone(), effects)
     };
-    tray::set_update(app, &shown.0, shown.1);
+    tray::set_update(app, shown);
     for effect in effects {
         match effect {
             Effect::StartCheck => start_check(app),
@@ -339,10 +342,14 @@ mod tests {
 
     #[test]
     fn the_tray_item_follows_the_state() {
-        assert_eq!(item(&State::Idle), ("Check for updates".into(), true));
-        assert_eq!(item(&State::Checking), ("Checking for updates...".into(), false));
-        assert_eq!(item(&avail()), ("Install update 0.8.1".into(), true));
-        assert_eq!(item(&installing()), ("Updating to 0.8.1...".into(), false));
+        assert_eq!(item(&State::Idle, Lang::En), ("Check for updates".into(), true));
+        assert_eq!(item(&State::Checking, Lang::En), ("Checking for updates...".into(), false));
+        assert_eq!(item(&avail(), Lang::En), ("Install update 0.8.1".into(), true));
+        assert_eq!(item(&installing(), Lang::En), ("Updating to 0.8.1...".into(), false));
+        assert_eq!(item(&State::Idle, Lang::Es), ("Buscar actualizaciones".into(), true));
+        assert_eq!(item(&State::Checking, Lang::Es), ("Buscando actualizaciones...".into(), false));
+        assert_eq!(item(&avail(), Lang::Es), ("Instalar actualización 0.8.1".into(), true));
+        assert_eq!(item(&installing(), Lang::Es), ("Actualizando a 0.8.1...".into(), false));
         assert_eq!(click(&State::Idle), Some(Event::CheckAsked));
         assert_eq!(click(&avail()), Some(Event::InstallAsked));
         assert_eq!(click(&State::Checking), None);

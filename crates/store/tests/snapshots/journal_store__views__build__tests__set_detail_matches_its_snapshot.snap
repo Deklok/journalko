@@ -42,6 +42,7 @@ boards:
       - 2
       - 0
     meta: Casual · 2 games
+    lobbyKind: casual
     me:
       - name: Unknown
         id: ~
@@ -197,6 +198,7 @@ boards:
       - 2
       - 0
     meta: "Game 1 of 2 · 3:39"
+    lobbyKind: casual
     me:
       - name: Unknown
         id: ~
@@ -352,6 +354,7 @@ boards:
       - 2
       - 0
     meta: "Game 2 of 2 · 2:20"
+    lobbyKind: casual
     me:
       - name: Unknown
         id: ~

@@ -1,12 +1,13 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { tooltip } from '../lib/tooltip.svelte';
   let { onoff, onclose }: { onoff: () => void; onclose: () => void } = $props();
 </script>
 
 <div class="notice" role="status">
-  <span class="text">Journal starts with Windows, so no session is missed.</span>
-  <button class="off" onclick={onoff}>Turn off</button>
-  <button class="close" aria-label="Close" use:tooltip={'Close'} onclick={onclose}>×</button>
+  <span class="text">{t().startupText}</span>
+  <button class="off" onclick={onoff}>{t().turnOff}</button>
+  <button class="close" aria-label={t().close} use:tooltip={t().close} onclick={onclose}>×</button>
 </div>
 
 <style>

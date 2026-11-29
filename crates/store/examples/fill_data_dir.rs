@@ -1,5 +1,6 @@
 //! Builds a data folder with a rebuilt journal from the recorded fixtures, for measuring the window on a
-//! journal with content: `cargo run -p journal-store --example fill_data_dir -- <empty folder>`.
+//! journal with content: `cargo run -p journal-store --example fill_data_dir -- <empty folder> [--lang en|es]`.
+//! `--lang` stores the app's language in `state.db`.
 //! The fixtures hold fake player ids only; the names are made up.
 
 #[path = "../tests/common/mod.rs"]
@@ -12,6 +13,7 @@ use common::{fixture_data_dir, FIXTURE_SELF};
 use journal_core::ids::{GameId, LogTime};
 use journal_store::rebuild::rebuild;
 use journal_store::state::StateDb;
+use journal_store::views::words::Lang;
 use serde_json::Value;
 
 fn copy_all(from: &Path, to: &Path) {
@@ -28,7 +30,8 @@ fn copy_all(from: &Path, to: &Path) {
 }
 
 fn main() {
-    let out = std::env::args().nth(1).expect("usage: fill_data_dir <empty folder>");
+    let out = std::env::args().nth(1).expect("usage: fill_data_dir <empty folder> [--lang en|es]");
+    let lang = std::env::args().skip_while(|a| a != "--lang").nth(1).map(|l| Lang::parse(&l).expect("--lang is en or es"));
     let (tmp, data) = fixture_data_dir();
 
     let mut ids = BTreeSet::new();
@@ -55,6 +58,9 @@ fn main() {
 
     let mut state = StateDb::open(&data.state_db()).unwrap();
     state.add_identity(FIXTURE_SELF, LogTime(0)).unwrap();
+    if let Some(lang) = lang {
+        state.set_setting(Lang::SETTING_KEY, lang.key()).unwrap();
+    }
     drop(rebuild(&data, &state).unwrap());
     drop(state);
 

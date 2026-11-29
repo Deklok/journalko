@@ -1,12 +1,14 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { tooltip } from '../lib/tooltip.svelte';
   import type { Tab } from '../lib/screen';
   import { TABS } from '../lib/screen';
   import type { ShellView } from '../lib/types';
   import { sinceLabel } from '../lib/when';
   import { showPicker } from '../lib/account';
+  import { statusDot } from '../lib/status';
   import AccountPicker from './AccountPicker.svelte';
-  import { OPEN as FEEDBACK } from '../lib/feedback';
+  import LangSwitch from './LangSwitch.svelte';
 
   let {
     shell,
@@ -22,11 +24,9 @@
     onfeedback: () => void;
   } = $props();
 
-  const NAMES: Record<Tab, string> = { home: 'Home', history: 'History', characters: 'Characters', training: 'Training', rivals: 'Rivals' };
-
-  let status = $derived(shell?.status ?? 'Watching');
-  let busy = $derived(status === 'Game running' || status === 'Fetching results');
-  let problem = $derived(status.startsWith('Problem'));
+  let status = $derived(shell?.status ?? '');
+  let busy = $derived(statusDot(shell) === 'busy');
+  let problem = $derived(statusDot(shell) === 'problem');
   // With one account the picker is not shown, so its region tag goes beside the plain name.
   let region = $derived(shell?.accounts.find((a) => a.id === shell.account)?.tag ?? null);
 </script>
@@ -34,10 +34,10 @@
 <header class="bar">
   <div class="brand">JOURNAL<b>KO</b></div>
   {#if TABS.length > 1}
-    <nav class="tabs" aria-label="Tabs">
-      {#each TABS as t (t)}
-        <button class:on={t === tab} aria-current={t === tab ? 'page' : undefined} onclick={() => ontab(t)}
-          ><span>{NAMES[t]}</span></button
+    <nav class="tabs" aria-label={t().tabsLabel}>
+      {#each TABS as tab_ (tab_)}
+        <button class:on={tab_ === tab} aria-current={tab_ === tab ? 'page' : undefined} onclick={() => ontab(tab_)}
+          ><span>{t().tabs[tab_]}</span></button
         >
       {/each}
     </nav>
@@ -49,19 +49,23 @@
     {:else if shell?.player || shell?.sinceMs}
       <div class="id">
         {#if shell?.player}<b><span class="name">{shell.player}</span>{#if region}<span class="tag">{region}</span>{/if}</b>{/if}
-        {#if shell?.sinceMs}<small>Tracking since {sinceLabel(shell.sinceMs)}</small>{/if}
+        {#if shell?.sinceMs}<small>{t().trackingSince(sinceLabel(shell.sinceMs))}</small>{/if}
       </div>
     {/if}
     <div class="status" class:busy class:problem use:tooltip={status}><i></i><span>{status}</span></div>
-    {#if shell?.canFeedback}<button class="feedback" onclick={onfeedback}><span>{FEEDBACK}</span></button>{/if}
+    {#if shell?.canFeedback}<button class="feedback" onclick={onfeedback}><span>{t().reportBug}</span></button>{/if}
+    <LangSwitch />
   </div>
 </header>
 
 <style>
+  /* Too narrow for one row (640 px, either language): the account, status and switch move to a second
+     row on the right rather than cut a label. */
   .bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 18px;
+    gap: 10px 18px;
     padding: 10px 16px;
     min-height: 48px;
     box-sizing: border-box;

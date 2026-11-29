@@ -346,7 +346,7 @@ impl Reader {
         let found: Vec<(String, i64, bool)> = sets.iter().map(|s| (s.series_id.clone(), s.started_at, s.closed)).collect();
         let facts = self.facts(&found)?;
         let names = self.names_of(&facts)?;
-        Ok(facts.iter().map(|s| super::history_row(s, &names, &self.roster)).collect())
+        Ok(facts.iter().map(|s| super::history_row(s, &names, &self.roster, self.lang)).collect())
     }
 
     pub fn home(&self, window: &HomeWindow, main_team: Option<&str>, _now: LogTime) -> Result<HomeView> {
@@ -408,7 +408,7 @@ impl Reader {
                 .unwrap_or(0);
             let recorded: i64 =
                 self.conn.query_row("SELECT count(*) FROM games WHERE summary = 'recorded'", [], |r| r.get(0))?;
-            let share = format!("{} of your {} games", thousands(unsigned(games)), thousands(unsigned(recorded)));
+            let share = super::words::share_of_games(&thousands(unsigned(games)), &thousands(unsigned(recorded)), self.lang);
             view.main = Some(MainCard { row, share });
         }
         view.teams = teams.into_iter().take(HOME_TEAMS).collect();

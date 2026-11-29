@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { momentum } from '../lib/momentum';
 
   // `line`: one letter per game ('w', 'l', 'n'). `size`: 'row' is the small line of a list row,
@@ -25,7 +26,7 @@
   {#if width > 0}
     <svg {width} {height} aria-hidden="true">
       <line class="even" x1="0" y1={m.mid} x2={width} y2={m.mid} />
-      {#if set}<text class="label" x="2" y={m.mid - 5}>EVEN</text>{/if}
+      {#if set}<text class="label" x="2" y={m.mid - 5}>{t().even}</text>{/if}
       {#each m.segs as s, i (i)}
         <line x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={color(s.kind)} stroke-width={stroke} stroke-linecap="round" />
       {/each}

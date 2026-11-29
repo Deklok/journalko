@@ -14,7 +14,7 @@
   } from './lib/api';
   import { initialAccount, step as accountStep, type AccountState } from './lib/account';
   import { dismissFirstStart } from './lib/firstStart';
-  import { prefillFor } from './lib/feedback';
+  import { t } from './lib/i18n/lang.svelte';
   import { latest } from './lib/latest';
   import { initial, step, type Screen, type ScreenEvent } from './lib/screen';
   import type { ShellView } from './lib/types';
@@ -61,13 +61,13 @@
   }
 
   // The strip's ×: hidden at once; the app keeps it hidden for the rest of its run.
-  async function hideTrouble(reason: string) {
+  async function hideTrouble(id: string) {
     // An answer already on its way still holds the reason: it is dropped, and one asked after the
     // dismiss replaces it.
     shells.start();
     if (shell) shell = { ...shell, trouble: null };
     try {
-      await dismissTrouble(reason);
+      await dismissTrouble(id);
     } catch {
       // Not kept by the app: the strip shows again on the next shell answer, and × works again.
     }
@@ -219,8 +219,8 @@
 <div class="app" class:wide>
   <TopBar {shell} tab={screen.tab} ontab={(tab) => send({ t: 'tab', tab })} onaccount={pickAccount} onfeedback={() => (feedbackOpen = true)} />
   {#if shell?.trouble}
-    {@const reason = shell.trouble}
-    <TroubleStrip {reason} onreport={() => (feedbackOpen = true)} ondismiss={() => hideTrouble(reason)} />
+    {@const trouble = shell.trouble}
+    <TroubleStrip reason={trouble.text} onreport={() => (feedbackOpen = true)} ondismiss={() => hideTrouble(trouble.id)} />
   {/if}
   <!-- Rebuilt on a switch of account, so no filter, search or place in a list carries over. -->
   {#key account.switches}
@@ -285,7 +285,7 @@
   {/key}
 </div>
 {#if shell?.firstStartNotice}<FirstStartNotice ondismiss={gotIt} />
-{:else if feedbackOpen && shell}<FeedbackDialog prefill={shell.trouble ? prefillFor(shell.trouble) : ''} onclose={() => (feedbackOpen = false)} />{/if}
+{:else if feedbackOpen && shell}<FeedbackDialog prefill={shell.trouble ? t().appSaid(shell.trouble.text) : ''} onclose={() => (feedbackOpen = false)} />{/if}
 <Tooltip />
 
 <style>

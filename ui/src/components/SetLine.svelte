@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as w } from '../lib/i18n/lang.svelte';
   import { tooltip } from '../lib/tooltip.svelte';
   import { lineOf } from '../lib/momentum';
   import type { Tile } from '../lib/types';
@@ -27,10 +28,10 @@
 
   function second(t: Tile): string {
     if (t.state === 'recorded') return t.rounds ?? '';
-    if (t.state === 'running') return '● now';
+    if (t.state === 'running') return w().tileNow;
     if (t.state === 'pending') return '…';
-    if (t.state === 'logonly') return 'no stats';
-    return 'unread.';
+    if (t.state === 'logonly') return w().tileNoStats;
+    return w().tileUnread;
   }
 </script>
 
@@ -38,14 +39,14 @@
   <div class="grid" class:nowhole={!whole} style:--games={Math.max(tiles.length, 1)}>
     <div class="line"><MomentumLine {line} size="set" slots={tiles.length} /></div>
     {#if whole}<button class="t all" class:sel={scope === 0} aria-pressed={scope === 0} onclick={() => onscope(0)}>
-        <small>Whole</small><b>Set</b>
+        <small>{w().wholeSmall}</small><b>{w().wholeBig}</b>
       </button>{/if}
     {#each tiles as t, i (i)}
       <button
         class="t {kind(t)}"
         class:sel={scope === i + 1}
         aria-pressed={scope === i + 1}
-        use:tooltip={t.swap ? `${t.label}: swap` : t.label}
+        use:tooltip={t.swap ? w().tileSwap(t.label) : t.label}
         onclick={() => onscope(i + 1)}
       >
         {#if t.swap}<span class="swp">⇄</span>{/if}
@@ -64,9 +65,9 @@
   }
   .grid {
     display: grid;
-    /* The whole-set tile needs room for its two words; game columns never go under 34 px, and
-       past that the line and the tiles scroll sideways together. */
-    grid-template-columns: minmax(58px, 1.2fr) repeat(var(--games), minmax(34px, 1fr));
+    /* The whole-set tile is never narrower than its two words (SET COMPLETO); game columns never go
+       under 34 px, and past that the line and the tiles scroll sideways together. */
+    grid-template-columns: minmax(max-content, 1.2fr) repeat(var(--games), minmax(34px, 1fr));
     column-gap: 3px;
     row-gap: 4px;
     min-width: 0;

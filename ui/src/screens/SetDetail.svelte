@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { onMount } from 'svelte';
   import { setDetail, onJournalChanged } from '../lib/api';
   import type { SetDetail as Detail } from '../lib/types';
@@ -73,11 +74,11 @@
 </script>
 
 <section>
-  {#if showBack}<button class="back" onclick={onback}><span>◂ Back</span></button>{/if}
+  {#if showBack}<button class="back" onclick={onback}><span>{t().back}</span></button>{/if}
   {#if failed}
     <div class="note">
-      <p>The set could not be read.</p>
-      <button class="retry" onclick={load}><span>Try again</span></button>
+      <p>{t().setUnreadable}</p>
+      <button class="retry" onclick={load}><span>{t().tryAgain}</span></button>
     </div>
   {:else if detail}
     <VersusHeader {board} {fallback} {scope} {onrival} />

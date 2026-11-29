@@ -13,6 +13,7 @@ const row = (startedAtMs: number, extra: Partial<HistoryRow> = {}): HistoryRow =
   games: 3,
   unscored: 0,
   lobby: 'Casual',
+  lobbyKind: 'casual',
   theirFaces: [],
   theirNames: ['A'],
   theirIds: ['a'],

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as w } from '../lib/i18n/lang.svelte';
   import { tooltip } from '../lib/tooltip.svelte';
   import type { TeamRow } from '../lib/types';
   import Face from './Face.svelte';
@@ -30,11 +31,11 @@
 
 <section class="teams">
   <div class="head">
-    <span class="h">Teams <small>★ picks your main</small></span>
+    <span class="h">{w().teams} <small>{w().picksMain}</small></span>
     {#if total > teams.length && all === null}
-      <button class="all" onclick={onall}><span>All {fmt.format(total)} teams ▸</span></button>
+      <button class="all" onclick={onall}><span>{w().allTeams(fmt.format(total))}</span></button>
     {:else if all !== null}
-      <button class="all" onclick={onfewer}><span>Fewer ▴</span></button>
+      <button class="all" onclick={onfewer}><span>{w().fewerUp}</span></button>
     {/if}
   </div>
   <div class="list" class:open={all !== null}>
@@ -44,14 +45,14 @@
           class="star"
           class:on={t.main}
           aria-pressed={t.main}
-          use:tooltip={t.main ? 'Your main team' : 'Make this your main team'}
-          aria-label={t.main ? 'Your main team' : 'Make this your main team'}
+          use:tooltip={t.main ? w().yourMainTeam : w().makeMain}
+          aria-label={t.main ? w().yourMainTeam : w().makeMain}
           onclick={() => !t.main && onstar(t.team)}>{t.main ? '★' : '☆'}</button
         >
         <span class="faces">{#each t.faces as face, i (i)}<Face {face} size="sm" side="me" />{/each}</span>
         <span class="fuse">{#if t.fuse}<Fuse name={t.fuse} />{/if}</span>
-        <span class="num"><small>Sets</small><b><WinLoss value={t.sets} /></b><Ring win={t.setsWin} pct={t.setsPct} what="sets" /></span>
-        <span class="num"><b class="g">{t.games}</b><small>games</small></span>
+        <span class="num"><small>{w().sets}</small><b><WinLoss value={t.sets} /></b><Ring win={t.setsWin} pct={t.setsPct} what="sets" /></span>
+        <span class="num"><b class="g">{t.games}</b><small>{w().gamesLower}</small></span>
         <span class="num rec"><b><WinLoss value={t.gamesRecord} /></b><Ring win={t.gamesWin} pct={t.gamesPct} what="games" /></span>
       </div>
     {/each}

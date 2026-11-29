@@ -205,6 +205,7 @@ recent:
     games: 16
     unscored: 0
     lobby: Private
+    lobbyKind: private
     theirFaces:
       - slug: akali
         name: Akali
@@ -232,6 +233,7 @@ recent:
     games: 11
     unscored: 0
     lobby: Private
+    lobbyKind: private
     theirFaces:
       - slug: akali
         name: Akali
@@ -259,6 +261,7 @@ recent:
     games: 4
     unscored: 0
     lobby: Casual
+    lobbyKind: casual
     theirFaces:
       - slug: sett
         name: Sett
@@ -286,6 +289,7 @@ recent:
     games: 2
     unscored: 0
     lobby: Casual
+    lobbyKind: casual
     theirFaces:
       - slug: caitlyn
         name: Caitlyn
@@ -313,6 +317,7 @@ recent:
     games: 22
     unscored: 0
     lobby: Private
+    lobbyKind: private
     theirFaces:
       - slug: ekko
         name: Ekko
@@ -340,6 +345,7 @@ recent:
     games: 5
     unscored: 0
     lobby: Casual
+    lobbyKind: casual
     theirFaces:
       - slug: caitlyn
         name: Caitlyn

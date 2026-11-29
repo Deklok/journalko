@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { tooltip } from '../lib/tooltip.svelte';
   import type { CalendarDay } from '../lib/types';
 
@@ -23,9 +24,9 @@
     onnext: () => void;
   } = $props();
 
-  const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-  let name = $derived(new Date(Date.UTC(year, month, 15)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' }));
-  let short = $derived(new Date(Date.UTC(year, month, 15)).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }));
+  let week = $derived(t().calendarDays);
+  let name = $derived(t().monthsLong[month]);
+  let short = $derived(t().months[month]);
   // Blank cells before the 1st: its weekday counted from Monday.
   let lead = $derived((new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7);
 </script>
@@ -33,24 +34,24 @@
 <section class="cal">
   <div class="head">
     <span class="h">{name}{#if year !== new Date().getFullYear()}&nbsp;{year}{/if}</span>
-    <button class="nav" aria-label="Previous month" onclick={onprev}>◂</button>
-    <button class="nav" aria-label="Next month" disabled={!canNext} onclick={onnext}>▸</button>
-    <small>days you labbed</small>
+    <button class="nav" aria-label={t().prevMonth} onclick={onprev}>◂</button>
+    <button class="nav" aria-label={t().nextMonth} disabled={!canNext} onclick={onnext}>▸</button>
+    <small>{t().daysYouLabbed}</small>
   </div>
-  <div class="grid" role="grid" aria-label="Lab time in {name}">
-    {#each WEEK as d, i (i)}<span class="wd">{d}</span>{/each}
+  <div class="grid" role="grid" aria-label={t().labTimeIn(name)}>
+    {#each week as d, i (i)}<span class="wd">{d}</span>{/each}
     {#each Array.from({ length: lead }) as _, i (`b${i}`)}<span></span>{/each}
     {#each days as day, i (i)}
       <span
         class="day l{day.level}"
         class:today={i + 1 === today}
         role="gridcell"
-        use:tooltip={day.active ? `${short} ${i + 1} · ${day.active}` : `${short} ${i + 1} · no lab`}
-        aria-label={day.active ? `${short} ${i + 1} · ${day.active}` : `${short} ${i + 1} · no lab`}>{i + 1}</span
+        use:tooltip={t().dayLab(short, i + 1, day.active)}
+        aria-label={t().dayLab(short, i + 1, day.active)}>{i + 1}</span
       >
     {/each}
   </div>
-  <small class="foot">Brighter = more active minutes.</small>
+  <small class="foot">{t().brighter}</small>
 </section>
 
 <style>

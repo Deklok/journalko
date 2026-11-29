@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { language, t } from '../lib/i18n/lang.svelte';
   import { untrack } from 'svelte';
   import { labSessionsPage } from '../lib/api';
   import type { LabSession } from '../lib/types';
@@ -12,7 +13,7 @@
   let { latest, total }: { latest: LabSession[]; total: number } = $props();
 
   let open = $state(false);
-  let list = $state<LabList>(untrack(() => listFor(latest)));
+  let list = $state<LabList>(untrack(() => listFor(latest, 0, language.current)));
   let loading = $state(false);
   let listEl: HTMLElement | undefined = $state();
   let shown = $derived(open ? list.rows : latest);
@@ -44,9 +45,10 @@
     if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 80) more();
   }
 
-  // Starts the open list again only when a new session arrived; a growing newest session is updated in place.
+  // Starts the open list again when a new session arrived or the language switched; a growing newest
+  // session is updated in place.
   $effect(() => {
-    const next = refreshed(untrack(() => list), latest);
+    const next = refreshed(untrack(() => list), latest, language.current);
     untrack(() => {
       if (next === list) return;
       const restarted = next.gen !== list.gen;
@@ -58,9 +60,9 @@
 
 <section class="sessions">
   <div class="head">
-    <span class="h">Latest sessions</span>
+    <span class="h">{t().latestSessions}</span>
     {#if total > latest.length}
-      <button class="all" onclick={toggle}><span>{open ? 'Fewer ▴' : `All ${fmt.format(total)} sessions ▸`}</span></button>
+      <button class="all" onclick={toggle}><span>{open ? t().fewerUp : t().allSessions(fmt.format(total))}</span></button>
     {/if}
   </div>
   <div class="list" class:open bind:this={listEl} {onscroll}>

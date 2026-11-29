@@ -41,7 +41,8 @@
     ],
     "duoPartner": null,
     "swap": false,
-    "line": "wn"
+    "line": "wn",
+    "lobbyKind": "private"
    },
    {
     "seriesId": "a77e1b04",
@@ -83,7 +84,8 @@
     ],
     "duoPartner": null,
     "swap": true,
-    "line": "wlwlw"
+    "line": "wlwlw",
+    "lobbyKind": "private"
    },
    {
     "seriesId": "d20be9c5",
@@ -123,7 +125,8 @@
     ],
     "duoPartner": "Rival Two",
     "swap": false,
-    "line": "wlw"
+    "line": "wlw",
+    "lobbyKind": "private"
    },
    {
     "seriesId": "e6188f3a",
@@ -149,7 +152,8 @@
     ],
     "duoPartner": null,
     "swap": false,
-    "line": "nn"
+    "line": "nn",
+    "lobbyKind": "private"
    },
    {
     "seriesId": "f4a02d68",
@@ -191,7 +195,8 @@
     ],
     "duoPartner": null,
     "swap": false,
-    "line": "wlwlwlwlwlwlwlwl"
+    "line": "wlwlwlwlwlwlwlwl",
+    "lobbyKind": "casual"
    },
    {
     "seriesId": "ed8451e9",
@@ -233,7 +238,8 @@
     ],
     "duoPartner": null,
     "swap": true,
-    "line": "wllwllwllwllwlwllwlwlw"
+    "line": "wllwllwllwllwlwllwlwlw",
+    "lobbyKind": "private"
    },
    {
     "seriesId": "9b5c7e21",
@@ -275,7 +281,8 @@
     ],
     "duoPartner": null,
     "swap": false,
-    "line": "ww"
+    "line": "ww",
+    "lobbyKind": "casual"
    },
    {
     "duoPartner": null,
@@ -317,7 +324,8 @@
     "theirIds": [
      "big-opp-0008"
     ],
-    "unscored": 1
+    "unscored": 1,
+    "lobbyKind": "casual"
    }
   ],
   "nextBefore": null,
@@ -625,7 +633,8 @@
        "theirs": "1:58",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": "private"
     },
     {
      "score": [
@@ -872,7 +881,8 @@
        "theirs": "1:58",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     null
    ],
@@ -1309,7 +1319,8 @@
        "theirs": "12:38",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": "private"
     },
     {
      "score": [
@@ -1556,7 +1567,8 @@
        "theirs": "2:41",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -1803,7 +1815,8 @@
        "theirs": "1:58",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -2050,7 +2063,8 @@
        "theirs": "2:10",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -2297,7 +2311,8 @@
        "theirs": "3:02",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -2544,7 +2559,8 @@
        "theirs": "2:47",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     }
    ],
    "notes": [
@@ -2913,7 +2929,8 @@
        "theirs": "14:08",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": "private"
     },
     {
      "score": [
@@ -3183,7 +3200,8 @@
        "theirs": "4:40",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -3453,7 +3471,8 @@
        "theirs": "5:50",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -3723,7 +3742,8 @@
        "theirs": "3:38",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     }
    ],
    "notes": [
@@ -4481,7 +4501,8 @@
        "theirs": "36:52",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": "casual"
     },
     {
      "score": [
@@ -4737,7 +4758,8 @@
        "theirs": "2:41",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -4993,7 +5015,8 @@
        "theirs": "2:59",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -5249,7 +5272,8 @@
        "theirs": "2:41",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -5505,7 +5529,8 @@
        "theirs": "2:05",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -5761,7 +5786,8 @@
        "theirs": "2:21",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -6017,7 +6043,8 @@
        "theirs": "1:53",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -6273,7 +6300,8 @@
        "theirs": "1:56",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -6529,7 +6557,8 @@
        "theirs": "1:44",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -6785,7 +6814,8 @@
        "theirs": "2:51",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -7041,7 +7071,8 @@
        "theirs": "2:42",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -7297,7 +7328,8 @@
        "theirs": "1:44",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -7553,7 +7585,8 @@
        "theirs": "2:48",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -7809,7 +7842,8 @@
        "theirs": "2:35",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -8065,7 +8099,8 @@
        "theirs": "1:58",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -8321,7 +8356,8 @@
        "theirs": "1:41",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -8577,7 +8613,8 @@
        "theirs": "2:13",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     }
    ],
    "notes": [
@@ -9539,7 +9576,8 @@
        "theirs": "50:47",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": "private"
     },
     {
      "score": [
@@ -9786,7 +9824,8 @@
        "theirs": "1:57",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -10033,7 +10072,8 @@
        "theirs": "1:31",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -10280,7 +10320,8 @@
        "theirs": "2:24",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -10541,7 +10582,8 @@
        "theirs": "3:05",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -10802,7 +10844,8 @@
        "theirs": "1:45",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -11063,7 +11106,8 @@
        "theirs": "3:06",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -11324,7 +11368,8 @@
        "theirs": "2:31",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -11585,7 +11630,8 @@
        "theirs": "2:29",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -11846,7 +11892,8 @@
        "theirs": "1:45",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -12107,7 +12154,8 @@
        "theirs": "2:39",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -12368,7 +12416,8 @@
        "theirs": "1:40",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -12629,7 +12678,8 @@
        "theirs": "2:18",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -12890,7 +12940,8 @@
        "theirs": "3:03",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -13151,7 +13202,8 @@
        "theirs": "1:52",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -13412,7 +13464,8 @@
        "theirs": "2:17",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -13673,7 +13726,8 @@
        "theirs": "2:04",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -13934,7 +13988,8 @@
        "theirs": "2:41",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -14195,7 +14250,8 @@
        "theirs": "2:07",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -14456,7 +14512,8 @@
        "theirs": "1:46",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -14717,7 +14774,8 @@
        "theirs": "2:12",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -14978,7 +15036,8 @@
        "theirs": "3:08",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -15239,7 +15298,8 @@
        "theirs": "2:27",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     }
    ],
    "notes": [
@@ -15575,7 +15635,8 @@
        "theirs": "4:35",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": "casual"
     },
     {
      "score": [
@@ -15822,7 +15883,8 @@
        "theirs": "2:01",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "score": [
@@ -16069,7 +16131,8 @@
        "theirs": "2:34",
        "lead": "none"
       }
-     ]
+     ],
+     "lobbyKind": null
     }
    ],
    "notes": [
@@ -16352,7 +16415,8 @@
        ],
        "fuse": "Freestyle"
       }
-     ]
+     ],
+     "lobbyKind": "casual"
     },
     {
      "left": [
@@ -16626,7 +16690,8 @@
        ],
        "fuse": "Freestyle"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     {
      "left": [
@@ -16900,7 +16965,8 @@
        ],
        "fuse": "Freestyle"
       }
-     ]
+     ],
+     "lobbyKind": null
     },
     null,
     {
@@ -17175,7 +17241,8 @@
        ],
        "fuse": "Freestyle"
       }
-     ]
+     ],
+     "lobbyKind": null
     }
    ],
    "live": false,

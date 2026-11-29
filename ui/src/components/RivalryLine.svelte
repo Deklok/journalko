@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { hitColumns, monthMarks, rivalryPoints } from '../lib/rivalry';
   import { tooltip } from '../lib/tooltip.svelte';
   import type { RivalStep } from '../lib/types';
@@ -29,14 +30,14 @@
 
 <section class="riv">
   <div class="h">
-    Every set vs them <small>one step per set, up = set won</small>
-    {#if total > steps.length}<span class="cut">last {fmt.format(steps.length)} of {fmt.format(total)}</span>{/if}
+    {t().everySet} <small>{t().everySetSub}</small>
+    {#if total > steps.length}<span class="cut">{t().lastNofM(fmt.format(steps.length), fmt.format(total))}</span>{/if}
   </div>
   <div class="box" style:height="{LINE + MONTHS}px" bind:clientWidth={width}>
     {#if width > 0}
       <svg {width} height={LINE + MONTHS} aria-hidden="true">
         <line class="even" x1="0" y1={mid} x2={width} y2={mid} />
-        <text class="label" x="2" y={mid - 5}>EVEN</text>
+        <text class="label" x="2" y={mid - 5}>{t().even}</text>
         {#each points as p, i (i)}
           <line
             x1={i === 0 ? LEFT : points[i - 1].x}

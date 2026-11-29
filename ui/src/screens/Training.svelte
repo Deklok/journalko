@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { onMount } from 'svelte';
   import { onJournalChanged, setMainTeam, trainingView } from '../lib/api';
   import { latest } from '../lib/latest';
@@ -72,20 +73,20 @@
   });
 
   let current = $derived(year === now.getFullYear() && month === now.getMonth());
-  let monthName = $derived(new Date(Date.UTC(year, month, 15)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' }));
+  let monthName = $derived(t().monthsLong[month]);
 </script>
 
 <div class="training">
   {#if failed}
-    <p class="note">The journal could not be read.</p>
+    <p class="note">{t().journalUnreadable}</p>
   {:else if view}
     <div class="left">
       {#if view.empty}
-        <p class="note">Lab time shows here after your first training session.</p>
+        <p class="note">{t().labEmpty}</p>
       {:else}
         <LabTeams cards={view.cards} rows={view.rows} {range} onrange={pick} onstar={star} />
         {#if view.cards.length === 0}
-          <p class="note">No lab time in this range.</p>
+          <p class="note">{t().labNoneInRange}</p>
         {/if}
         <LabSessions latest={view.latest} total={view.sessionsTotal} />
       {/if}
@@ -101,9 +102,9 @@
         onnext={() => shift(1)}
       />
       <div class="totals">
-        <div class="total"><b>{view.week}</b><small>Active lab time · this week</small></div>
-        <div class="total"><b>{view.month}</b><small>Active lab time · {monthName}</small></div>
-        <div class="total"><b>{view.allTime}</b><small>Active lab time · all time</small></div>
+        <div class="total"><b>{view.week}</b><small>{t().activeLabWeek}</small></div>
+        <div class="total"><b>{view.month}</b><small>{t().activeLabMonth(monthName)}</small></div>
+        <div class="total"><b>{view.allTime}</b><small>{t().activeLabAll}</small></div>
       </div>
     </aside>
   {/if}

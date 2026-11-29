@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use crate::riot::agent;
 
-/// Why a report did not go out. The text is the sentence the player sees; `Timeout` alone does not
-/// say "Couldn't send": the report may have arrived.
+/// Why a report did not go out. The text is English, for logs; the window words the kind itself.
+/// `Timeout` alone does not say "Couldn't send": the report may have arrived.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendError {
     NoConnection,

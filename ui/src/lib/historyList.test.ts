@@ -84,3 +84,33 @@ describe('isFiltered', () => {
     }
   });
 });
+
+describe('I18N-switch', () => {
+  it('I18N-switch: History restarts at page one on a language switch', async () => {
+    const r = rig();
+    r.list.first();
+    await r.calls[0].answer(page([row('a', 30), row('b', 20)], 20));
+    r.list.more();
+    await r.calls[1].answer(page([row('c', 10)], null));
+    expect(r.state().rows.map((x) => x.seriesId)).toEqual(['a', 'b', 'c']);
+    expect(r.list.switched('en')).toBeUndefined();
+    r.list.switched('es');
+    expect(r.calls[2].before).toBeUndefined();
+    await r.calls[2].answer(page([row('a', 30), row('b', 20)], 20));
+    expect(r.state().rows.map((x) => x.seriesId), 'History restarts at page one').toEqual(['a', 'b']);
+    expect(r.state().nextBefore).toBe(20);
+  });
+
+  it('I18N-switch: a reload that overtakes the switch keeps no old-language rows', async () => {
+    const r = rig();
+    r.list.first();
+    await r.calls[0].answer(page([row('a', 30), row('b', 20)], 20));
+    r.list.more();
+    await r.calls[1].answer(page([row('c', 10)], null));
+    r.list.switched('es');
+    r.list.reload(); // journal-changed lands while the switch's first page is still being read
+    await r.calls[3].answer(page([row('a', 30), row('b', 20)], 20));
+    await r.calls[2].answer(page([row('a', 30), row('b', 20)], 20));
+    expect(r.state().rows.map((x) => x.seriesId), 'no row stays in the old words').toEqual(['a', 'b']);
+  });
+});

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { onMount, untrack } from 'svelte';
   import { onJournalChanged, rivalDetail, rivalsView } from '../lib/api';
   import { latest } from '../lib/latest';
@@ -107,7 +108,7 @@
 
 <div class="rivals">
   {#if failed}
-    <p class="note wide">The journal could not be read.</p>
+    <p class="note wide">{t().journalUnreadable}</p>
   {:else}
     <aside class="side">
       {#if view}
@@ -143,11 +144,11 @@
           onall={() => detail && onhistory({ filter: { opponentId: detail.id, opponentName: detail.name } })}
         />
       {:else if detailFailed}
-        <p class="note">This rival could not be read.</p>
+        <p class="note">{t().rivalUnreadable}</p>
       {:else if missing}
-        <p class="note">No sets against this player in the journal.</p>
+        <p class="note">{t().noSetsAgainstPlayer}</p>
       {:else if view && rival === null && view.rivals.length === 0}
-        <p class="note">Opponents you have played 5 games against show up here.</p>
+        <p class="note">{t().rivalsEmpty}</p>
       {/if}
     </div>
   {/if}

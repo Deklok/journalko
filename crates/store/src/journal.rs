@@ -672,7 +672,7 @@ impl Journal {
         let mut unnamed = Vec::new();
         for pair in pairs {
             let (champ, name) = pair?;
-            if crate::views::special_label(&name).is_none() {
+            if crate::views::special_label(&name, crate::views::words::Lang::En).is_none() {
                 unnamed.push(format!("{champ} {name}"));
             }
         }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { dayIndex, dayLabel, lastLabel, localDays, monthDays, msToNextDay, whenLabel, sinceLabel } from './when';
+import { afterEach } from 'vitest';
+import { dayIndex, dayLabel, lastLabel, localDays, monthDays, monthOf, msToNextDay, whenLabel, sinceLabel } from './when';
+import { setLanguage } from './i18n/lang.svelte';
 
 const tz = 'America/Mexico_City';
 const now = Date.parse('2026-11-21T04:30:00Z'); // Nov 20, 22:30 local
@@ -145,5 +147,30 @@ describe('a day that starts with a clock jump at midnight', () => {
     const d = localDays(new Date('2026-10-25T00:30:00Z'), 'Europe/Berlin');
     expect(d.today[1] - d.today[0]).toBe(25 * 3_600_000);
     expect(msToNextDay(d.today[0], 'Europe/Berlin')).toBe(25 * 3_600_000);
+  });
+});
+
+describe('I18N-dates: Spanish', () => {
+  afterEach(() => setLanguage('en'));
+  it('I18N-dates: today, yesterday and dates read in Spanish', () => {
+    setLanguage('es');
+    expect(whenLabel(Date.parse('2026-11-21T04:19:08Z'), now, tz)).toEqual(['Hoy', '22:19']);
+    expect(whenLabel(Date.parse('2026-11-20T05:59:59Z'), now, tz)).toEqual(['Ayer', '23:59']);
+    expect(whenLabel(Date.parse('2026-11-08T04:01:00Z'), now, tz)).toEqual(['7 nov', '22:01']);
+    expect(whenLabel(Date.parse('2025-11-08T04:01:00Z'), now, tz)).toEqual(['7 nov 2025', '22:01']);
+    expect(dayLabel(Date.parse('2026-11-08T04:01:00Z'), now, tz)).toBe('7 nov');
+    expect(sinceLabel(Date.parse('2026-11-08T04:01:00Z'), tz)).toBe('7 nov 2026');
+    expect(monthOf(Date.parse('2026-09-08T04:01:00Z'), tz).label).toBe('SEP');
+  });
+  it('I18N-dates: a weekday within six days reads Lun … Dom', () => {
+    setLanguage('es');
+    // Nov 16 2026 is a Monday.
+    expect(lastLabel(Date.parse('2026-11-16T18:00:00Z'), now, tz)).toBe('Lun');
+    expect(lastLabel(Date.parse('2026-11-15T18:00:00Z'), now, tz)).toBe('Dom');
+  });
+  it('I18N-dates: English is unchanged after a switch back', () => {
+    setLanguage('es');
+    setLanguage('en');
+    expect(whenLabel(Date.parse('2026-11-08T04:01:00Z'), now, tz)).toEqual(['Nov 7', '22:01']);
   });
 });

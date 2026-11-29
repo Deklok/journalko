@@ -1,18 +1,16 @@
 <script lang="ts">
-  import { modeKind } from '../lib/mode';
+  import type { LobbyKind } from '../lib/types';
 
-  // `text` is what shows; `kind` is the lobby name that picks the icon (defaults to the text).
-  let { text, kind = text }: { text: string; kind?: string | null } = $props();
-
-  let k = $derived(modeKind(kind));
+  // `text` is what shows; `kind` is the lobby that picks the icon, never read from the words.
+  let { text, kind }: { text: string; kind: LobbyKind | null } = $props();
 </script>
 
-<span class="mode" class:pv={k === 'private'} class:cs={k === 'casual'}>
-  {#if k === 'private'}
+<span class="mode" class:pv={kind === 'private'} class:cs={kind === 'casual'}>
+  {#if kind === 'private'}
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"
       ><path d="M4 7V5a4 4 0 018 0v2h1v8H3V7zm2 0h4V5a2 2 0 00-4 0z" /></svg
     >
-  {:else if k === 'casual'}
+  {:else if kind === 'casual'}
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"
       ><path
         d="M2 2h3l5 5-2 2-6-5zM14 2h-3l-1.500 1.500 2 2L14 4zM3 11l2-2 2 2-2 2 1 1-1 1-4-4 1-1zM13 11l-2-2-2 2 2 2-1 1 1 1 4-4-1-1z"

@@ -19,7 +19,9 @@ export function isFiltered(f: HistoryFilter): boolean {
   return Boolean(f.opponent?.trim() || f.opponentId || f.result || f.lobby || f.character);
 }
 
-export function historyList(fetch: Fetch, publish: (s: ListState) => void) {
+// `lang`: the language the rows are worded in. A switch restarts the list at its first page, so no
+// row stays in the old words.
+export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang = 'en') {
   let s: ListState = { rows: [], nextBefore: null, banner: null, rebuilding: false, loaded: false, failed: false };
   let filter: HistoryFilter = {};
   let loadingMore = false;
@@ -93,10 +95,19 @@ export function historyList(fetch: Fetch, publish: (s: ListState) => void) {
     return first();
   }
 
+  // Emptied first, like a filter change: a reload that overtakes this read (the app's own
+  // journal-changed on a switch) then has no old-language rows to keep.
+  function switched(to: string) {
+    if (to === lang) return;
+    lang = to;
+    set({ rows: [], nextBefore: null, loaded: false, failed: false });
+    return first();
+  }
+
   function stop() {
     firsts.stop();
     mores.stop();
   }
 
-  return { first, reload, more, setFilter, stop, filter: () => filter };
+  return { first, reload, more, setFilter, switched, stop, filter: () => filter };
 }

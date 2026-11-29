@@ -3,10 +3,11 @@
 // about 340 px wide, too narrow for both.
 import type { HistoryRow } from './types';
 import { whenLabel } from './when';
+import { t } from './i18n/lang.svelte';
 
 export function rowSub(row: HistoryRow, nowMs: number, dated: boolean, timeZone?: string): string {
   const [day, time] = whenLabel(row.startedAtMs, nowMs, timeZone);
-  return [row.lobby, dated ? day : time, row.swap ? '⇄ swap' : null, row.duoPartner ? `duo · ${row.duoPartner}` : null]
+  return [row.lobby, dated ? day : time, row.swap ? t().swapSub : null, row.duoPartner ? t().duoSub(row.duoPartner) : null]
     .filter(Boolean)
     .join(' · ');
 }

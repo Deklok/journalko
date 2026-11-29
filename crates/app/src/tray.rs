@@ -6,74 +6,160 @@ use tauri::{
     AppHandle, Emitter, Manager, Wry,
 };
 
-use crate::runtime::Status;
+use journal_store::views::words::{word, Word};
+
+use crate::lang::{self, Lang};
+use crate::runtime::{Problem, ProblemKind, Status};
 use crate::watcher::WatcherHandle;
 use crate::{applog, commands, feedback, update, window};
 
-/// The menu items that change after the menu is built.
+/// The menu items, kept so every one can be worded again after a switch.
 pub struct TrayItems {
     /// The menu the icon shows; kept so the icon can be created again.
     menu: Menu<Wry>,
+    open: MenuItem<Wry>,
     /// Its text follows the watcher's status.
     status: MenuItem<Wry>,
+    rebuild: MenuItem<Wry>,
+    feedback: MenuItem<Wry>,
     /// Start with Windows; only for a placed copy. Its check follows the registry.
     startup: Option<CheckMenuItem<Wry>>,
     /// Check for and install updates; only for a copy that can update itself. Its text follows
     /// the update state.
     update: Option<MenuItem<Wry>>,
+    quit: MenuItem<Wry>,
 }
 
-pub fn status_text(status: &Status) -> String {
+/// A problem's reason. One that never let tracking start shows its technical text, in English.
+pub fn reason_text(problem: &Problem, lang: Lang) -> String {
+    let reason = match problem.kind {
+        ProblemKind::GameLog => Word::ProblemGameLog,
+        ProblemKind::Tracking => Word::ProblemTracking,
+        ProblemKind::Disk => Word::ProblemDisk,
+        ProblemKind::Database => Word::ProblemDatabase,
+        ProblemKind::Restarting => Word::ProblemRestarting,
+        ProblemKind::NotTracking => return problem.detail.clone().unwrap_or_default(),
+    };
+    word(reason, lang).to_string()
+}
+
+pub fn status_text(status: &Status, lang: Lang) -> String {
     match status {
-        Status::Watching => "Watching".into(),
-        Status::GameRunning => "Game running".into(),
-        Status::Fetching => "Fetching results".into(),
-        Status::Problem(reason) => format!("Problem: {reason}"),
+        Status::Watching => word(Word::Watching, lang).into(),
+        Status::GameRunning => word(Word::GameRunning, lang).into(),
+        Status::Fetching => word(Word::Fetching, lang).into(),
+        Status::Problem(problem) => format!("{} {}", word(Word::Problem, lang), reason_text(problem, lang)),
     }
 }
 
-/// The text of the last status set; empty before the first one, which reads as `Watching`.
-static LAST_STATUS: Mutex<String> = Mutex::new(String::new());
+/// Why the app is not tracking, for the bug report: always English, as the report reads the same
+/// from every player.
+pub fn not_tracking_reason(status: &Status) -> String {
+    match status {
+        Status::Problem(problem) => reason_text(problem, Lang::En),
+        other => status_text(other, Lang::En),
+    }
+}
 
-const OPEN_TEXT: &str = "Open JournalKO";
-const FEEDBACK_TEXT: &str = "Report a bug…";
+/// The last status set; none before the first one, which reads as `Watching`. Kept as a value, so a
+/// switch of language words it again.
+static LAST_STATUS: Mutex<Option<Status>> = Mutex::new(None);
 
-/// Keeps `text` as the last status; true when it differs from the one before.
-fn remember(last: &Mutex<String>, text: &str) -> bool {
+/// Keeps `status` as the last one; true when it differs from the one before.
+fn remember(last: &Mutex<Option<Status>>, status: &Status) -> bool {
     let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
-    if *last == text {
+    if last.as_ref() == Some(status) {
         return false;
     }
-    text.clone_into(&mut last);
+    *last = Some(status.clone());
     true
 }
 
-/// What the tray shows now, for the window's top bar.
-pub fn last_status() -> String {
-    let last = LAST_STATUS.lock().unwrap_or_else(PoisonError::into_inner);
-    if last.is_empty() {
-        status_text(&Status::Watching)
-    } else {
-        last.clone()
+fn kept(last: &Mutex<Option<Status>>) -> Status {
+    last.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or(Status::Watching)
+}
+
+/// What the tray shows now, for the window's top bar and the bug report.
+pub fn last_status() -> Status {
+    kept(&LAST_STATUS)
+}
+
+/// The text of every item but the update one (which follows the update state).
+#[derive(Debug, PartialEq)]
+struct ItemTexts {
+    open: &'static str,
+    status: String,
+    rebuild: &'static str,
+    feedback: &'static str,
+    startup: &'static str,
+    quit: &'static str,
+}
+
+fn item_texts(status: &Status, lang: Lang) -> ItemTexts {
+    ItemTexts {
+        open: word(Word::OpenApp, lang),
+        status: status_line(status, lang),
+        rebuild: word(Word::RebuildJournal, lang),
+        feedback: word(Word::ReportBugItem, lang),
+        startup: word(Word::StartWithWindows, lang),
+        quit: word(Word::Quit, lang),
     }
 }
 
-/// Call on the main thread. The window hears of a change of text (`status-changed`), not of
-/// every repeat of the same status.
+fn status_line(status: &Status, lang: Lang) -> String {
+    format!("{} {}", word(Word::StatusLine, lang), status_text(status, lang))
+}
+
+fn tooltip(status: &Status, lang: Lang) -> String {
+    format!("JournalKO: {}", status_text(status, lang))
+}
+
+/// Call on the main thread. The window hears of a change of status (`status-changed`), not of
+/// every repeat of the same one.
 pub fn set_status(app: &AppHandle, status: &Status) {
-    let text = status_text(status);
-    if remember(&LAST_STATUS, &text) && app.emit("status-changed", ()).is_err() {
+    let lang = lang::current();
+    if remember(&LAST_STATUS, status) && app.emit("status-changed", ()).is_err() {
         applog::error("status event failed");
     }
     if let Some(items) = app.try_state::<TrayItems>() {
-        if items.status.set_text(format!("Status: {text}")).is_err() {
+        if items.status.set_text(status_line(status, lang)).is_err() {
             applog::error("status item update failed");
         }
     }
     if let Some(tray) = app.tray_by_id("main") {
-        if tray.set_tooltip(Some(format!("JournalKO: {text}"))).is_err() {
+        if tray.set_tooltip(Some(tooltip(status, lang))).is_err() {
             applog::error("tooltip update failed");
         }
+    }
+}
+
+/// Words every item, the status line and the tooltip again in the current language, from the
+/// kept status and update state. Call on the main thread.
+pub fn retext(app: &AppHandle) {
+    let Some(items) = app.try_state::<TrayItems>() else { return };
+    let (status, lang) = (last_status(), lang::current());
+    // Destructured whole, so an item added to `ItemTexts` cannot be left out here.
+    let ItemTexts { open, status: line, rebuild, feedback, startup, quit } = item_texts(&status, lang);
+    let mut failed = false;
+    for done in [
+        items.open.set_text(open),
+        items.status.set_text(line),
+        items.rebuild.set_text(rebuild),
+        items.feedback.set_text(feedback),
+        items.startup.as_ref().map_or(Ok(()), |item| item.set_text(startup)),
+        items.quit.set_text(quit),
+    ] {
+        failed |= done.is_err();
+    }
+    if let (Some(item), Some(updates)) = (&items.update, app.try_state::<update::Updates>()) {
+        let (text, enabled) = update::item(&updates.state(), lang);
+        failed |= item.set_text(text).is_err() || item.set_enabled(enabled).is_err();
+    }
+    if let Some(tray) = app.tray_by_id("main") {
+        failed |= tray.set_tooltip(Some(tooltip(&status, lang))).is_err();
+    }
+    if failed {
+        applog::error("tray retext failed");
     }
 }
 
@@ -109,11 +195,12 @@ pub fn set_startup(app: &AppHandle, on: bool) {
     }
 }
 
-/// Sets the update item's text and whether it can be clicked. Safe from any thread.
-pub fn set_update(app: &AppHandle, text: &str, enabled: bool) {
+/// Shows the update state in the update item. Safe from any thread. Worded on the main thread, in
+/// the language current there, so a switch's `retext` that runs first is not undone in the old words.
+pub fn set_update(app: &AppHandle, state: update::State) {
     let handle = app.clone();
-    let text = text.to_string();
     let done = app.run_on_main_thread(move || {
+        let (text, enabled) = update::item(&state, lang::current());
         if let Some(Some(item)) = handle.try_state::<TrayItems>().map(|items| items.update.clone()) {
             if item.set_text(text).is_err() || item.set_enabled(enabled).is_err() {
                 applog::error("update item update failed");
@@ -153,22 +240,24 @@ fn toggle_startup(app: &AppHandle) {
 /// has been read). `update`: the copy can update itself, so the update item is shown.
 /// `can_feedback`: the copy has somewhere to send a report, so Report a bug… is shown.
 pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", OPEN_TEXT, true, None::<&str>)?;
-    let status = MenuItem::with_id(app, "status", "Status: Watching", false, None::<&str>)?;
-    let rebuild = MenuItem::with_id(app, "rebuild", "Rebuild journal", true, None::<&str>)?;
-    let send_feedback = MenuItem::with_id(app, "feedback", FEEDBACK_TEXT, true, None::<&str>)?;
+    let lang = lang::current();
+    let ItemTexts { open, status, rebuild, feedback: feedback_text, startup: startup_text, quit } = item_texts(&last_status(), lang);
+    let open = MenuItem::with_id(app, "open", open, true, None::<&str>)?;
+    let status = MenuItem::with_id(app, "status", status, false, None::<&str>)?;
+    let rebuild = MenuItem::with_id(app, "rebuild", rebuild, true, None::<&str>)?;
+    let send_feedback = MenuItem::with_id(app, "feedback", feedback_text, true, None::<&str>)?;
     let switch = if startup {
-        Some(CheckMenuItem::with_id(app, "startup", "Start with Windows", true, false, None::<&str>)?)
+        Some(CheckMenuItem::with_id(app, "startup", startup_text, true, false, None::<&str>)?)
     } else {
         None
     };
     let updater = if update {
-        let (text, enabled) = update::item(&update::State::Idle);
+        let (text, enabled) = update::item(&update::State::Idle, lang);
         Some(MenuItem::with_id(app, "update", text, enabled, None::<&str>)?)
     } else {
         None
     };
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
     let items: Vec<&dyn IsMenuItem<Wry>> = menu_ids(startup, update, can_feedback)
         .into_iter()
         .filter_map(|id| -> Option<&dyn IsMenuItem<Wry>> {
@@ -185,7 +274,7 @@ pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool) -
         })
         .collect();
     let menu = Menu::with_items(app, &items)?;
-    app.manage(TrayItems { menu, status, startup: switch, update: updater });
+    app.manage(TrayItems { menu, open, status, rebuild, feedback: send_feedback, startup: switch, update: updater, quit });
     // Registered once: the app keeps every menu handler it is given, also those of an icon that
     // was removed, so registering it in `show` would run each click once more per restore.
     app.on_menu_event(|app, event| match event.id.as_ref() {
@@ -219,7 +308,7 @@ pub fn show(app: &AppHandle) -> tauri::Result<()> {
     let Some(items) = app.try_state::<TrayItems>() else { return Ok(()) };
     let _ = app.remove_tray_by_id("main");
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip(format!("JournalKO: {}", last_status()))
+        .tooltip(tooltip(&last_status(), lang::current()))
         .menu(&items.menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -253,7 +342,7 @@ mod tests {
 
     #[test]
     fn bug_words_the_tray_item_reads_report_a_bug() {
-        assert_eq!(FEEDBACK_TEXT, "Report a bug\u{2026}");
+        assert_eq!(item_texts(&Status::Watching, Lang::En).feedback, "Report a bug\u{2026}");
     }
 
     #[test]
@@ -263,25 +352,83 @@ mod tests {
     }
 
     #[test]
-    fn a_status_counts_as_changed_only_when_its_text_does() {
-        let last = Mutex::new(String::new());
-        assert!(remember(&last, "Watching"));
-        assert!(!remember(&last, "Watching"));
-        assert!(remember(&last, "Game running"));
-        assert!(remember(&last, "Watching"));
-        assert_eq!(*last.lock().unwrap(), "Watching");
+    fn a_status_counts_as_changed_only_when_it_does() {
+        let last = Mutex::new(None);
+        assert!(remember(&last, &Status::Watching));
+        assert!(!remember(&last, &Status::Watching));
+        assert!(remember(&last, &Status::GameRunning));
+        assert!(remember(&last, &Status::Watching));
+        assert_eq!(kept(&last), Status::Watching);
     }
 
     #[test]
     fn the_open_item_says_the_new_name() {
-        assert_eq!(OPEN_TEXT, "Open JournalKO");
+        assert_eq!(item_texts(&Status::Watching, Lang::En).open, "Open JournalKO");
     }
 
     #[test]
     fn status_texts() {
-        assert_eq!(status_text(&Status::Watching), "Watching");
-        assert_eq!(status_text(&Status::GameRunning), "Game running");
-        assert_eq!(status_text(&Status::Fetching), "Fetching results");
-        assert_eq!(status_text(&Status::Problem("database problem".into())), "Problem: database problem");
+        assert_eq!(status_text(&Status::Watching, Lang::En), "Watching");
+        assert_eq!(status_text(&Status::GameRunning, Lang::En), "Game running");
+        assert_eq!(status_text(&Status::Fetching, Lang::En), "Fetching results");
+        assert_eq!(status_text(&Status::problem(ProblemKind::Database), Lang::En), "Problem: database problem");
+    }
+
+    #[test]
+    fn i18n_status_problems_are_worded_per_language() {
+        // I18N-status: a kind is worded where it is shown; a not-tracking detail stays as it is.
+        let cases = [
+            (ProblemKind::GameLog, "Problem: can't read the game log", "Problema: no se puede leer el log del juego"),
+            (ProblemKind::Disk, "Problem: can't write to disk", "Problema: no se puede escribir en el disco"),
+            (ProblemKind::Tracking, "Problem: tracking may be broken", "Problema: el registro podría estar fallando"),
+            (ProblemKind::Database, "Problem: database problem", "Problema: problema con la base de datos"),
+            (ProblemKind::Restarting, "Problem: watcher restarting", "Problema: reiniciando el registro"),
+        ];
+        for (kind, en, es) in cases {
+            assert_eq!(status_text(&Status::problem(kind), Lang::En), en);
+            assert_eq!(status_text(&Status::problem(kind), Lang::Es), es);
+        }
+        let not_tracking = Status::Problem(Problem { kind: ProblemKind::NotTracking, detail: Some("io error (5)".into()) });
+        assert_eq!(status_text(&not_tracking, Lang::Es), "Problema: io error (5)");
+        assert_eq!(status_text(&Status::Watching, Lang::Es), "Esperando");
+        assert_eq!(status_text(&Status::GameRunning, Lang::Es), "Partida en curso");
+        assert_eq!(status_text(&Status::Fetching, Lang::Es), "Bajando resultados");
+    }
+
+    #[test]
+    fn i18n_status_a_switch_while_watching_rewords_the_status() {
+        // I18N-status: the kept status is a value, so the other language words it with no new status sent.
+        let last = Mutex::new(None);
+        remember(&last, &Status::GameRunning);
+        let status = kept(&last);
+        assert_eq!(item_texts(&status, Lang::Es).status, "Estado: Partida en curso", "a switch while Watching re-words the status");
+        assert_eq!(tooltip(&status, Lang::Es), "JournalKO: Partida en curso");
+        assert_eq!(item_texts(&status, Lang::En).status, "Status: Game running");
+        assert_eq!(tooltip(&status, Lang::En), "JournalKO: Game running");
+        assert_eq!(item_texts(&kept(&Mutex::new(None)), Lang::Es).status, "Estado: Esperando");
+    }
+
+    #[test]
+    fn i18n_tray_every_item_reads_spanish_after_a_switch() {
+        // I18N-tray: retext and build word every item from these texts.
+        let expected = ItemTexts {
+            open: "Abrir JournalKO",
+            status: "Estado: Esperando".into(),
+            rebuild: "Reconstruir diario",
+            feedback: "Reportar un error\u{2026}",
+            startup: "Iniciar con Windows",
+            quit: "Salir",
+        };
+        assert_eq!(item_texts(&Status::Watching, Lang::Es), expected, "every item reads Spanish after a switch");
+        assert_eq!(tooltip(&Status::Watching, Lang::Es), "JournalKO: Esperando");
+    }
+
+    #[test]
+    fn i18n_report_en_the_bundle_stays_english_with_spanish_on() {
+        // I18N-report-en: the not-tracking reason in a bug report is English whatever is shown.
+        let detail = Status::Problem(Problem { kind: ProblemKind::NotTracking, detail: Some("io error (5)".into()) });
+        assert_eq!(not_tracking_reason(&detail), "io error (5)");
+        assert_eq!(not_tracking_reason(&Status::problem(ProblemKind::Disk)), "can't write to disk", "the bundle stays English with Spanish on");
+        assert_eq!(not_tracking_reason(&Status::Watching), "Watching");
     }
 }

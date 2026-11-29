@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { onMount } from 'svelte';
-  import { BUTTON, PARAGRAPHS, TITLE } from '../lib/firstStart';
+  import LangSwitch from './LangSwitch.svelte';
   let { ondismiss }: { ondismiss: () => void } = $props();
   let button: HTMLButtonElement | undefined = $state();
   onMount(() => button?.focus());
@@ -8,11 +9,15 @@
 
 <div class="scrim">
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="first-start-title">
-    <h2 id="first-start-title">{TITLE}</h2>
-    {#each PARAGRAPHS as text}
+    <div class="top">
+      <h2 id="first-start-title">{t().firstTitle}</h2>
+      <LangSwitch />
+    </div>
+    {#each t().firstParagraphs as text, i}
       <p>{text}</p>
+      {#if i === 0 && t().firstLegal}<p class="legal" lang="en">{t().firstLegal}</p>{/if}
     {/each}
-    <button bind:this={button} onclick={ondismiss}>{BUTTON}</button>
+    <button bind:this={button} onclick={ondismiss}>{t().gotIt}</button>
   </div>
 </div>
 
@@ -38,8 +43,15 @@
     border-left: 4px solid var(--me);
     padding: 16px 20px 18px;
   }
-  h2 {
+  .top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
     margin: 0 0 10px;
+  }
+  h2 {
+    margin: 0;
     font: italic 700 18px var(--disp);
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -49,6 +61,13 @@
     margin: 0 0 10px;
     font: 400 13px/1.5 var(--font);
     color: var(--txt);
+  }
+  /* Riot's own sentence, in English beside the translation: smaller and dimmer. */
+  p.legal {
+    margin-top: -4px;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--dim);
   }
   button {
     all: unset;

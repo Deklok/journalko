@@ -861,3 +861,63 @@ fn training_of_the_fixtures() {
     assert_eq!(all["all"].sessions_total, 11, "15 training games in 11 series");
     insta::assert_yaml_snapshot!(all);
 }
+
+fn spanish_reader(data: &DataDir) -> Reader {
+    let mut reader = Reader::open(&data.journal_db()).unwrap().unwrap();
+    reader.use_lang(journal_store::views::words::Lang::Es);
+    reader
+}
+
+#[test]
+fn i18n_views_es_home_of_the_fixtures_in_spanish() {
+    let (_tmp, data) = fixture_data_dir();
+    let state = state_with_identity(&data);
+    drop(rebuild(&data, &state).unwrap());
+    let home = spanish_reader(&data).home(&fixtures_window(), None, LogTime(1_794_182_400_000)).unwrap();
+    assert_eq!(home.main.as_ref().map(|m| m.share.as_str()), Some("60 de tus 60 partidas"));
+    insta::assert_yaml_snapshot!(home);
+}
+
+#[test]
+fn i18n_views_es_lux_detail_of_the_fixtures_in_spanish() {
+    use journal_store::views::Range;
+    let (_tmp, data) = fixture_data_dir();
+    let state = state_with_identity(&data);
+    drop(rebuild(&data, &state).unwrap());
+    let reader = spanish_reader(&data);
+    let detail = reader.character_detail("lux", Range::All, LogTime(1_794_182_400_000)).unwrap().unwrap();
+    let labels: Vec<&str> = detail.per_game.iter().take(5).map(|s| s.label.as_str()).collect();
+    assert_eq!(labels, ["Daño", "Golpes", "Castigos", "Agarres", "Dyn. saves"]);
+    insta::assert_yaml_snapshot!(detail);
+}
+
+#[test]
+fn i18n_views_es_training_of_the_fixtures_in_spanish() {
+    use journal_store::views::{Range, TrainingWindow};
+    const DAY: i64 = 86_400_000;
+    const NOV1: i64 = 1_793_491_200_000;
+    let (_tmp, data) = fixture_data_dir();
+    let state = state_with_identity(&data);
+    drop(rebuild(&data, &state).unwrap());
+    let window = TrainingWindow { week: (NOV1 + DAY, NOV1 + 8 * DAY), month: (0..=30).map(|i| NOV1 + i * DAY).collect() };
+    let view = spanish_reader(&data).training(Range::All, &window, None, LogTime(1_794_182_400_000)).unwrap();
+    insta::assert_yaml_snapshot!(view);
+}
+
+#[test]
+fn i18n_views_es_a_set_detail_in_spanish() {
+    let (_tmp, data) = fixture_data_dir();
+    let state = state_with_identity(&data);
+    drop(rebuild(&data, &state).unwrap());
+    let reader = spanish_reader(&data);
+    let rows = reader.history_page(None, 50, NOW, &HistoryFilter::default()).unwrap().rows;
+    let row = rows.iter().find(|r| r.series_id.starts_with("e248ef72")).unwrap();
+    assert_eq!(row.lobby_kind, Some(journal_store::views::LobbyKind::Casual));
+    let detail = reader.set_detail(&row.series_id).unwrap().unwrap();
+    let labels: Vec<&str> = detail.tiles.iter().map(|t| t.label.as_str()).collect();
+    assert_eq!(labels.first(), Some(&"P1"), "the set detail's tiles read in Spanish");
+    let whole = detail.boards[0].as_ref().unwrap();
+    assert_eq!(whole.rows.first().map(|r| r.label.as_str()), Some("Daño"));
+    assert_eq!(whole.rows.last().map(|r| r.label.as_str()), Some("Tiempo activo"));
+    insta::assert_yaml_snapshot!(detail);
+}

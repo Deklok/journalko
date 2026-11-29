@@ -46,3 +46,14 @@ describe('the "All N sessions" list', () => {
     expect(list.done).toBe(true);
   });
 });
+
+describe('I18N-switch: the open sessions list', () => {
+  it('I18N-switch: Lab sessions start again on a language switch', () => {
+    const latest = [{ key: 'k1' } as LabSession];
+    const list = landed(listFor(latest, 0, 'en'), 0, { rows: latest, nextBefore: 5 });
+    expect(refreshed(list, latest, 'en')).toBe(list);
+    const next = refreshed(list, latest, 'es');
+    expect(next.rows, 'Lab sessions start again on a language switch').toEqual([]);
+    expect([next.gen, next.lang]).toEqual([1, 'es']);
+  });
+});

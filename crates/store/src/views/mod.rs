@@ -10,6 +10,7 @@ pub mod text;
 pub mod training;
 pub mod build;
 mod read;
+pub mod words;
 
 use crate::journal::SummaryState;
 use journal_core::machine::series::Picks;
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub use build::{history_row, set_detail};
-pub(crate) use board::special_label;
+pub(crate) use words::special_label;
 pub use characters::{CharSort, CharacterDetail, CharactersView, PartnerRow, Range, RosterEntry, Stat, VersusRow};
 pub use home::{HomeView, HomeWindow, MainCard, SetChip, TeamRow, Today, Week, WeekDay};
 pub use account::AccountRow;
@@ -31,6 +32,13 @@ pub use training::{CalendarDay, LabSession, LabSessionsPage, LabTeamCard, LabTea
 pub struct Face {
     pub slug: String,
     pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LobbyKind {
+    Casual,
+    Private,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -73,8 +81,10 @@ pub struct HistoryRow {
     pub live: bool,
     pub games: u32,
     pub unscored: u32,
-    /// "Casual" or "Private".
+    /// "Casual" or "Private", worded.
     pub lobby: Option<String>,
+    /// The lobby itself, for what the UI decides by it (the private icon).
+    pub lobby_kind: Option<LobbyKind>,
     pub their_faces: Vec<Face>,
     pub their_names: Vec<String>,
     /// Player ids of `their_names`, same order and length, lower case.
@@ -205,6 +215,7 @@ pub struct StatRow {
 pub struct Board {
     pub score: (u32, u32),
     pub meta: String,
+    pub lobby_kind: Option<LobbyKind>,
     pub me: Vec<HeaderPlayer>,
     pub them: Vec<HeaderPlayer>,
     /// "TOTAL" for one player, "TEAM" for a duo.
@@ -298,6 +309,7 @@ mod tests {
             games: 3,
             unscored: 0,
             lobby: Some("Casual".into()),
+            lobby_kind: Some(LobbyKind::Casual),
             their_faces: vec![Face { slug: "lux".into(), name: "Lux".into() }],
             their_names: vec!["A".into()],
             their_ids: vec!["a-id".into()],
@@ -312,12 +324,13 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "duoPartner", "games", "line", "live", "lobby", "myFaces", "outcome", "score", "seriesId",
+                "duoPartner", "games", "line", "live", "lobby", "lobbyKind", "myFaces", "outcome", "score", "seriesId",
                 "startedAtMs", "swap", "theirFaces", "theirIds", "theirNames", "unscored"
             ]
         );
         assert_eq!(v["outcome"], "even");
         assert_eq!(v["line"], "wlw");
+        assert_eq!(v["lobbyKind"], "casual");
         assert_eq!(v["score"], serde_json::json!([2, 1]));
         assert_eq!(v["theirFaces"][0]["slug"], "lux");
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ATTACHED, CANCEL, LEAD, NEVER, OPEN, SEND, SENT, TITLE, canSend, escapeCloses, prefillFor, stripText, submit } from './feedback';
+import { canSend, escapeCloses, submit } from './feedback';
+import { en } from './i18n/en';
+
+const { feedbackTitle: TITLE, feedbackLead: LEAD, feedbackAttached: ATTACHED, feedbackNever: NEVER, send: SEND, cancel: CANCEL, sent: SENT, reportBug: OPEN } = en;
+const stripText = en.somethingWrong;
+const prefillFor = en.appSaid;
 import strip from '../components/TroubleStrip.svelte?raw';
 
 describe('trouble strip', () => {
@@ -58,8 +63,13 @@ describe('feedback dialog', () => {
     expect(await submit(async (m) => void (got = m), '  hi  ')).toEqual({ ok: true });
     expect(got).toBe('hi');
     const failed = await submit(async () => {
-      throw "Couldn't send: no connection";
+      throw { kind: 'noConnection', detail: null };
     }, 'hi');
     expect(failed).toEqual({ ok: false, text: "Couldn't send: no connection" });
+    const server = await submit(async () => {
+      throw { kind: 'server', detail: '503' };
+    }, 'hi');
+    expect(server).toEqual({ ok: false, text: "Couldn't send: the server said 503" });
+    expect(await submit(async () => { throw 'gone'; }, 'hi')).toEqual({ ok: false, text: "Couldn't send: the app did not answer" });
   });
 });

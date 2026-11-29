@@ -2,6 +2,7 @@
 // arrives; when the newest one grows (online training adds a game to it on every reset) its row is updated in
 // place, and a page asked for before it started again is dropped, so a reload
 // (range, star, month, journal change) never collapses it or mixes two lists.
+import type { Lang } from './i18n/lang.svelte';
 import type { LabSession, LabSessionsPage } from './types';
 
 export type LabList = {
@@ -9,6 +10,8 @@ export type LabList = {
   key: string | null;
   // Bumped on every restart; a page carries the generation it was asked for in.
   gen: number;
+  // The language its rows were read in: a switch starts it again.
+  lang: Lang;
   rows: LabSession[];
   next: number | null;
   done: boolean;
@@ -16,12 +19,12 @@ export type LabList = {
 
 const keyOf = (latest: LabSession[]) => latest[0]?.key ?? null;
 
-export function listFor(latest: LabSession[], gen = 0): LabList {
-  return { key: keyOf(latest), gen, rows: [], next: null, done: false };
+export function listFor(latest: LabSession[], gen = 0, lang: Lang = 'en'): LabList {
+  return { key: keyOf(latest), gen, lang, rows: [], next: null, done: false };
 }
 
-export function refreshed(list: LabList, latest: LabSession[]): LabList {
-  if (keyOf(latest) !== list.key) return listFor(latest, list.gen + 1);
+export function refreshed(list: LabList, latest: LabSession[], lang = list.lang): LabList {
+  if (keyOf(latest) !== list.key || lang !== list.lang) return listFor(latest, list.gen + 1, lang);
   const newest = latest[0];
   const shown = newest && list.rows.find((r) => r.key === newest.key);
   if (!shown || shown.active === newest.active) return list;

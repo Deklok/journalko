@@ -1,5 +1,6 @@
 //! The stat board of one game or of a whole set: cards, totals and the formatting of both.
-use super::build::{face, fuse_text, lobby_text, name_of, team_faces};
+use super::build::{face, fuse_text, lobby_kind, lobby_text, name_of, team_faces};
+use super::words::{self, special_label, stat_labels, view_word, Lang, ViewWord};
 use super::{Board, Card, Cell, GameFacts, HeaderPlayer, Lead, Names, StatRow};
 use journal_core::roster::Named;
 use journal_core::summary::{GameRecord, TeamRecord};
@@ -7,15 +8,6 @@ use journal_core::summary::{GameRecord, TeamRecord};
 /// The recorded games a board adds up, in order.
 pub(super) type Scope<'a> = [(&'a GameFacts, &'a GameRecord)];
 
-const LABELS: [&str; 7] = [
-    "Damage",
-    "Hits",
-    "Punishes",
-    "Best combo",
-    "Throws",
-    "Dyn. saves",
-    "Time active",
-];
 const COMBO: usize = 3;
 
 /// One champion of one player, added up over the games in scope.
@@ -27,7 +19,7 @@ struct Total {
     special: Vec<(String, i64)>,
 }
 
-pub(super) fn board(scope: &Scope, whole: bool, set_games: usize, names: &Names) -> Board {
+pub(super) fn board(scope: &Scope, whole: bool, set_games: usize, names: &Names, lang: Lang) -> Board {
     let (_, last) = scope[scope.len() - 1];
     let mine = totals(scope, |r| &r.me);
     let theirs = totals(scope, |r| &r.them);
@@ -39,14 +31,14 @@ pub(super) fn board(scope: &Scope, whole: bool, set_games: usize, names: &Names)
     };
     let meta = if whole {
         let n = scope.len();
-        let count = format!("{n} {}", if n == 1 { "game" } else { "games" });
-        match lobby_text(last) {
+        let count = words::games(n as u64, &n.to_string(), lang);
+        match lobby_text(last, lang) {
             Some(lobby) => format!("{lobby} · {count}"),
             None => count,
         }
     } else {
         let (game, _) = scope[0];
-        format!("Game {} of {set_games} · {}", game.idx, clock(last.length_s))
+        words::game_of(game.idx, set_games, &clock(last.length_s), lang)
     };
     let side_sum = |side: &[Total]| -> [u32; 7] {
         let mut sum = [0u32; 7];
@@ -58,9 +50,11 @@ pub(super) fn board(scope: &Scope, whole: bool, set_games: usize, names: &Names)
         sum
     };
     let (my_sum, their_sum) = (side_sum(&mine), side_sum(&theirs));
-    let rows = (0..LABELS.len())
-        .map(|i| StatRow {
-            label: LABELS[i].to_string(),
+    let rows = stat_labels(lang)
+        .iter()
+        .enumerate()
+        .map(|(i, label)| StatRow {
+            label: label.to_string(),
             mine: format_value(i, my_sum[i]),
             theirs: format_value(i, their_sum[i]),
             lead: match my_sum[i].cmp(&their_sum[i]) {
@@ -70,34 +64,35 @@ pub(super) fn board(scope: &Scope, whole: bool, set_games: usize, names: &Names)
             },
         })
         .collect();
-    let mut left = cards(&mine, &last.me, scope.len(), whole, names);
+    let mut left = cards(&mine, &last.me, scope.len(), whole, names, lang);
     left.reverse();
     Board {
         score,
         meta,
-        me: header(&last.me, names, false),
-        them: header(&last.them, names, true),
-        my_total_label: total_label(&last.me),
-        their_total_label: total_label(&last.them),
+        lobby_kind: lobby_kind(last),
+        me: header(&last.me, names, false, lang),
+        them: header(&last.them, names, true, lang),
+        my_total_label: total_label(&last.me, lang),
+        their_total_label: total_label(&last.them, lang),
         left,
-        right: cards(&theirs, &last.them, scope.len(), whole, names),
+        right: cards(&theirs, &last.them, scope.len(), whole, names, lang),
         rows,
     }
 }
 
-fn total_label(team: &TeamRecord) -> String {
-    if team.players.len() > 1 { "TEAM" } else { "TOTAL" }.to_string()
+fn total_label(team: &TeamRecord, lang: Lang) -> String {
+    view_word(if team.players.len() > 1 { ViewWord::TeamLabel } else { ViewWord::TotalLabel }, lang).to_string()
 }
 
-fn header(team: &TeamRecord, names: &Names, opposing: bool) -> Vec<HeaderPlayer> {
+fn header(team: &TeamRecord, names: &Names, opposing: bool, lang: Lang) -> Vec<HeaderPlayer> {
     team.players
         .iter()
         .enumerate()
         .map(|(i, p)| HeaderPlayer {
-            name: name_of(names, &p.puuid),
+            name: name_of(names, &p.puuid, lang),
             id: opposing.then(|| p.puuid.to_lowercase()),
-            fuse: (i == 0).then(|| fuse_text(&team.fuse)),
-            faces: team_faces(team, Some(i)),
+            fuse: (i == 0).then(|| fuse_text(&team.fuse, lang)),
+            faces: team_faces(team, Some(i), lang),
         })
         .collect()
 }
@@ -143,7 +138,7 @@ fn join(row: usize, a: u32, b: u32) -> u32 {
     if row == COMBO { a.max(b) } else { a.saturating_add(b) }
 }
 
-fn cards(side: &[Total], team: &TeamRecord, games_in_scope: usize, whole: bool, names: &Names) -> Vec<Card> {
+fn cards(side: &[Total], team: &TeamRecord, games_in_scope: usize, whole: bool, names: &Names, lang: Lang) -> Vec<Card> {
     // A best cell needs a rival on the same side and a single leader.
     let best = |row: usize, value: u32| -> bool {
         side.len() >= 2 && side.iter().filter(|t| t.values[row] >= value).count() == 1
@@ -151,9 +146,9 @@ fn cards(side: &[Total], team: &TeamRecord, games_in_scope: usize, whole: bool, 
     let duo = team.players.len() > 1;
     side.iter()
         .map(|t| Card {
-            face: face(&t.champ),
-            player: duo.then(|| name_of(names, team.players.get(t.player).map_or("", |p| &p.puuid))),
-            games: (whole && t.games.len() < games_in_scope).then(|| game_label(&t.games)),
+            face: face(&t.champ, lang),
+            player: duo.then(|| name_of(names, team.players.get(t.player).map_or("", |p| &p.puuid), lang)),
+            games: (whole && t.games.len() < games_in_scope).then(|| game_label(&t.games, lang)),
             cells: t
                 .values
                 .iter()
@@ -163,58 +158,15 @@ fn cards(side: &[Total], team: &TeamRecord, games_in_scope: usize, whole: bool, 
             special: t
                 .special
                 .iter()
-                .filter_map(|(k, v)| special_label(k).map(|label| (label.to_string(), v.to_string())))
+                .filter_map(|(k, v)| special_label(k, lang).map(|label| (label.to_string(), v.to_string())))
                 .collect(),
         })
         .collect()
 }
 
-/// The readable name of a character's own stat, keyed by Riot's name with the character prefix
-/// stripped. `None` for a stat with no name yet: the views leave it out, the report lists it.
-pub(crate) fn special_label(key: &str) -> Option<&'static str> {
-    Some(match key {
-        "hooksuccess" => "Hooks landed",
-        "teleportsuccess" => "Lantern teleports",
-        "rocketgrabsuccesses" => "Rocket grabs",
-        "steamattackslanded" => "Steam hits",
-        "cupcaketrapsuccess" => "Trap catches",
-        "bolacapturesuccess" => "Bola catches",
-        "geysersuccess" => "Geysers landed",
-        "minisparksuccess" => "Mini sparks",
-        "bloodlustactivations" => "Bloodlusts",
-        "bloodlusthealing" => "Bloodlust heal",
-        "vaultfollowups" => "Vault follow-ups",
-        "foxfirehits" => "Fox-Fire hits",
-        "spiritrushhits" => "Spirit Rush hits",
-        "damagewithfollowupnormals" => "Follow-up damage",
-        "kunaicleanhits" => "Kunai clean hits",
-        "kunaidamage" => "Kunai damage",
-        "kunaihits" => "Kunai hits",
-        "smokespecialdamage" => "Smoke damage",
-        "smokespecialuse" => "Smokes used",
-        "walljumps" => "Wall jumps",
-        "apprehendsuccess" => "Apprehends",
-        "bleedsuccess" => "Bleeds applied",
-        "opponentslows" => "Slows applied",
-        "rewindhits" => "Rewind hits",
-        "tentaclesspawned" => "Tentacles spawned",
-        "tentaclefollowupdamagedealt" => "Tentacle damage",
-        "bulletdamagedealt" => "Bullet damage",
-        "hitwithexplosion" => "Explosion hits",
-        "daredevilimpulsedamagedealt" => "Daredevil damage",
-        "stylegaugegradeincreases" => "Style grade-ups",
-        "piercinglightsuccess" => "Piercing Lights",
-        "wraithactivations" => "Wraiths raised",
-        "hextechblastsuccess" => "Hextech blasts",
-        "vaultbreakersuccess" => "Vault Breakers",
-        "hitwithcalmattack" => "Calm hits",
-        "windwalldamagedealt" => "Wind Wall damage",
-        _ => return None,
-    })
-}
-
-/// "G1-3" for a run, "G4" for one game, parts joined by spaces. Expects ascending numbers.
-fn game_label(nums: &[u32]) -> String {
+/// "G1-3" for a run, "G4" for one game ("P" in Spanish), parts joined by spaces. Expects ascending numbers.
+pub(super) fn game_label(nums: &[u32], lang: Lang) -> String {
+    let g = view_word(ViewWord::GameLetter, lang);
     let mut parts: Vec<String> = Vec::new();
     let mut i = 0;
     while i < nums.len() {
@@ -222,7 +174,7 @@ fn game_label(nums: &[u32]) -> String {
         while j + 1 < nums.len() && nums[j + 1] == nums[j] + 1 {
             j += 1;
         }
-        parts.push(if j > i { format!("G{}-{}", nums[i], nums[j]) } else { format!("G{}", nums[i]) });
+        parts.push(if j > i { format!("{g}{}-{}", nums[i], nums[j]) } else { format!("{g}{}", nums[i]) });
         i = j + 1;
     }
     parts.join(" ")
@@ -283,12 +235,13 @@ mod tests {
 
     #[test]
     fn game_labels_join_runs() {
-        assert_eq!(game_label(&[1]), "G1");
-        assert_eq!(game_label(&[1, 2]), "G1-2");
-        assert_eq!(game_label(&[1, 2, 3]), "G1-3");
-        assert_eq!(game_label(&[2, 5, 6, 7]), "G2 G5-7");
-        assert_eq!(game_label(&[1, 3, 5]), "G1 G3 G5");
-        assert_eq!(game_label(&[]), "");
+        assert_eq!(game_label(&[1], Lang::En), "G1");
+        assert_eq!(game_label(&[1, 2], Lang::En), "G1-2");
+        assert_eq!(game_label(&[1, 2, 3], Lang::En), "G1-3");
+        assert_eq!(game_label(&[2, 5, 6, 7], Lang::En), "G2 G5-7");
+        assert_eq!(game_label(&[1, 3, 5], Lang::En), "G1 G3 G5");
+        assert_eq!(game_label(&[], Lang::En), "");
+        assert_eq!(game_label(&[2, 5, 6, 7], Lang::Es), "P2 P5-7");
     }
 
     #[test]
@@ -305,16 +258,18 @@ mod tests {
         ];
         assert_eq!(keys.len(), 36);
         for key in keys {
-            let label = special_label(key).unwrap_or_else(|| panic!("{key} has no name"));
+            let label = special_label(key, Lang::En).unwrap_or_else(|| panic!("{key} has no name"));
             assert!(label.len() <= 20, "{key}: {label} is longer than 20 characters");
+            assert!(special_label(key, Lang::Es).is_some(), "{key} has no Spanish name");
         }
-        assert_eq!(special_label("hooksuccess"), Some("Hooks landed"));
-        assert_eq!(special_label("kunaihits"), Some("Kunai hits"));
+        assert_eq!(special_label("hooksuccess", Lang::En), Some("Hooks landed"));
+        assert_eq!(special_label("kunaihits", Lang::En), Some("Kunai hits"));
+        assert_eq!(special_label("kunaihits", Lang::Es), Some("Golpes de kunai"));
     }
 
     #[test]
     fn lbl_hidden_an_unnamed_key_has_no_label() {
-        assert_eq!(special_label("somethingnew"), None);
-        assert_eq!(special_label(""), None);
+        assert_eq!(special_label("somethingnew", Lang::En), None);
+        assert_eq!(special_label("", Lang::Es), None);
     }
 }

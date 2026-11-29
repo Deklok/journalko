@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import type { RivalEntry, RivalSort } from '../lib/types';
   import { dayLabel } from '../lib/when';
   import Face from './Face.svelte';
@@ -30,12 +31,7 @@
     onall: (on: boolean) => void;
   } = $props();
 
-  const SORTS: [RivalSort, string][] = [
-    ['games', 'Games'],
-    ['sets', 'Sets'],
-    ['winrate', 'Win %'],
-    ['recent', 'Recent'],
-  ];
+  const SORTS: RivalSort[] = ['games', 'sets', 'winrate', 'recent'];
   const SHOWN = 60;
   const fmt = new Intl.NumberFormat('en-US');
   const now = Date.now();
@@ -45,7 +41,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let searching = $derived(text.trim() !== '');
   let rows = $derived(more ? rivals : rivals.slice(0, SHOWN));
-  let emptyText = $derived(searching ? 'No opponent matches.' : all ? 'No opponent yet.' : 'No opponent with 5 games yet.');
+  let emptyText = $derived(searching ? t().noOpponentMatches : all ? t().noOpponentYet : t().noOpponentFive);
 
   function typed() {
     clearTimeout(timer);
@@ -58,15 +54,15 @@
 
 <section class="rl">
   <div class="h">
-    Rivals <small>5+ games</small>
-    {#if rivals.length > SHOWN}<button class="all" onclick={() => (more = !more)}>{more ? 'Fewer' : `All ${fmt.format(rivals.length)}`}</button>{/if}
+    {t().rivals} <small>{t().fivePlus}</small>
+    {#if rivals.length > SHOWN}<button class="all" onclick={() => (more = !more)}>{more ? t().fewer : t().allN(fmt.format(rivals.length))}</button>{/if}
   </div>
-  <input class="search" type="search" placeholder="Search a name…" aria-label="Search a name" bind:value={text} oninput={typed} />
+  <input class="search" type="search" placeholder={t().searchName} aria-label={t().searchNameLabel} bind:value={text} oninput={typed} />
   <div class="sorts">
-    <span class="lbl">Sort</span>
-    <div class="seg" role="group" aria-label="Sort the rivals">
-      {#each SORTS as [s, name] (s)}
-        <button class:on={s === sort} aria-pressed={s === sort} onclick={() => onsort(s)}><span>{name}</span></button>
+    <span class="lbl">{t().sort}</span>
+    <div class="seg" role="group" aria-label={t().sortRivals}>
+      {#each SORTS as s (s)}
+        <button class:on={s === sort} aria-pressed={s === sort} onclick={() => onsort(s)}><span>{t().sorts[s]}</span></button>
       {/each}
     </div>
   </div>
@@ -88,9 +84,9 @@
     {/each}
   </div>
   {#if under > 0}
-    <button class="under" onclick={() => onall(true)}>Show the {fmt.format(under)} under 5 games ▸</button>
+    <button class="under" onclick={() => onall(true)}>{t().showUnder(fmt.format(under))}</button>
   {:else if all && !searching}
-    <button class="under" onclick={() => onall(false)}>Only 5+ games ▴</button>
+    <button class="under" onclick={() => onall(false)}>{t().onlyFivePlus}</button>
   {/if}
 </section>
 
@@ -147,10 +143,12 @@
     outline: none;
     border-color: #5a6273;
   }
+  /* Too narrow for the label and the buttons on one line: the label goes above. */
   .sorts {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 6px 8px;
     margin-bottom: 8px;
   }
   .seg {

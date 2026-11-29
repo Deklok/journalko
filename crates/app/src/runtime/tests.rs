@@ -232,8 +232,8 @@ fn a_log_that_cannot_be_read_for_a_minute_is_a_problem_until_it_can() {
     let live = rig.places.log_dir.join("Lion.log");
     std::fs::create_dir(&live).unwrap();
     rig.restart();
-    assert_ne!(rig.turn().status, Status::Problem("can't read the game log".into()));
-    let problem = Status::Problem("can't read the game log".into());
+    assert_ne!(rig.turn().status, Status::problem(ProblemKind::GameLog));
+    let problem = Status::problem(ProblemKind::GameLog);
 
     rig.clock.advance_to(LogTime(rig.clock.get().0 + 59_000));
     let turn = rig.rt().handle(Wake::Timer).unwrap();

@@ -425,7 +425,7 @@ impl Rig {
 
     /// What the window would offer to report, with no tray problem and no game active.
     pub fn trouble(&self) -> Option<String> {
-        self.trouble.lock().unwrap().current("Watching", false, true)
+        self.trouble.lock().unwrap().current(&crate::runtime::Status::Watching, false, true, crate::lang::Lang::En).map(|t| t.text)
     }
 
     /// Forgets what this rig noted so far; the runtime notes into the new memory from now on.

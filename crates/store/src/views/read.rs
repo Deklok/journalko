@@ -16,6 +16,7 @@ use super::{
     history_row, set_detail, Banner, Face, GameFacts, HistoryFilter, HistoryPage, Names, ResultFilter, SetDetail, SetFacts,
     ShellFacts,
 };
+use super::words::{tracking_banner, view_word, Lang, ViewWord};
 use crate::journal::{SummaryState, SCHEMA_VERSION};
 use crate::{Result, StoreError};
 
@@ -56,6 +57,8 @@ pub struct Reader {
     pub(super) roster: Roster,
     /// Stored values that could not be read and were shown as unreadable or empty instead.
     bad_rows: Cell<u32>,
+    /// What the views are worded in; English until told otherwise.
+    pub(super) lang: Lang,
 }
 
 impl HistoryPage {
@@ -86,10 +89,15 @@ impl Reader {
             return Ok(None);
         }
         conn.pragma_update(None, "cache_size", -crate::PAGE_CACHE_KIB)?;
-        let reader = Reader { conn, roster: Roster::bundled(), bad_rows: Cell::new(0) };
+        let reader = Reader { conn, roster: Roster::bundled(), bad_rows: Cell::new(0), lang: Lang::En };
         // From here on the reader shows one account: the one that played last, until told otherwise.
         reader.scope()?;
         Ok(Some(reader))
+    }
+
+    /// Words every view from here on in `lang`.
+    pub fn use_lang(&mut self, lang: Lang) {
+        self.lang = lang;
     }
 
     /// How many stored values were unreadable so far (a game record, picks or summary state that
@@ -137,7 +145,7 @@ impl Reader {
 
         let sets = self.facts(found)?;
         let names = self.names_of(&sets)?;
-        let rows: Vec<_> = sets.iter().map(|s| history_row(s, &names, &self.roster)).collect();
+        let rows: Vec<_> = sets.iter().map(|s| history_row(s, &names, &self.roster, self.lang)).collect();
         let next_before = if more { rows.last().map(|r| r.started_at_ms) } else { None };
         Ok(HistoryPage { rows, next_before, banner: self.banner(now)?, rebuilding: false })
     }
@@ -195,7 +203,7 @@ impl Reader {
         let Some(found) = found else { return Ok(None) };
         let sets = self.facts(&[found])?;
         let names = self.names_of(&sets)?;
-        Ok(sets.first().map(|s| set_detail(s, &names, &self.roster)))
+        Ok(sets.first().map(|s| set_detail(s, &names, &self.roster, self.lang)))
     }
 
     /// One set, whatever account the reader is on: a set is opened under its own account, and the
@@ -291,7 +299,7 @@ impl Reader {
             .champions()
             .into_iter()
             .find(|(slug, _)| slug == key)
-            .map_or_else(|| super::build::face(&journal_core::roster::Named::Unknown(unknown_guid())), |(slug, name)| Face { slug, name })
+            .map_or_else(|| super::build::face(&journal_core::roster::Named::Unknown(unknown_guid()), self.lang), |(slug, name)| Face { slug, name })
     }
 
     /// The two faces of a team key (`lux+thresh`), in key order.
@@ -301,7 +309,7 @@ impl Reader {
 
     /// The display name of a kept fuse key.
     pub(super) fn fuse_name(&self, key: &str) -> String {
-        self.roster.fuses().into_iter().find(|(slug, _)| slug == key).map_or_else(|| "Unknown fuse".to_string(), |(_, name)| name)
+        self.roster.fuses().into_iter().find(|(slug, _)| slug == key).map_or_else(|| view_word(ViewWord::UnknownFuse, self.lang).to_string(), |(_, name)| name)
     }
 
     fn banner(&self, now: LogTime) -> Result<Option<Banner>> {
@@ -310,11 +318,7 @@ impl Reader {
             [now.0 - WEEK_MS],
             |r| r.get(0),
         )?;
-        Ok((n > 0).then(|| Banner {
-            text: format!(
-                "Tracking may be broken after the latest patch. {n} log lines were not understood in the last 7 days."
-            ),
-        }))
+        Ok((n > 0).then(|| Banner { text: tracking_banner(n, self.lang) }))
     }
 }
 

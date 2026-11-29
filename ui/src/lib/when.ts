@@ -1,6 +1,13 @@
-// The one place the UI touches time: "Today 21:40", "Nov 7 22:01".
+// The one place the UI touches time: "Today 21:40", "Nov 7 22:01" ("Hoy 21:40", "7 nov 22:01").
+// Month and day names come from the language's own lists, not Intl (whose abbreviations vary by version).
+import { t as words } from './i18n/lang.svelte';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// "Nov 20" or "Nov 20 2025": the year only when it is not `thisYear`.
+function shortDate(p: Parts, thisYear: number): string {
+  const w = words();
+  const month = w.months[p.month - 1];
+  return p.year === thisYear ? w.dayMonth(p.day, month) : w.dayMonthYear(p.day, month, p.year);
+}
 
 type Parts = { year: number; month: number; day: number; hour: number; minute: number };
 
@@ -27,30 +34,32 @@ export function whenLabel(ms: number, nowMs: number, timeZone?: string): [string
   const now = parts(nowMs, timeZone);
   const time = `${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`;
   const apart = dayNumber(now) - dayNumber(t);
-  if (apart === 0) return ['Today', time];
-  if (apart === 1) return ['Yesterday', time];
-  const date = `${MONTHS[t.month - 1]} ${t.day}`;
-  return [t.year === now.year ? date : `${date} ${t.year}`, time];
+  if (apart === 0) return [words().today, time];
+  if (apart === 1) return [words().yesterday, time];
+  return [shortDate(t, now.year), time];
 }
 
 // "Nov 20" (with the year when it is another year), never "Today": a day named in a sentence, such as
 // when a rival was first and last met.
 export function dayLabel(ms: number, nowMs: number, timeZone?: string): string {
-  const t = parts(ms, timeZone);
-  const date = `${MONTHS[t.month - 1]} ${t.day}`;
-  return t.year === parts(nowMs, timeZone).year ? date : `${date} ${t.year}`;
+  return shortDate(parts(ms, timeZone), parts(nowMs, timeZone).year);
+}
+
+// Whether two instants fall on the same local calendar day.
+export function sameDay(ms: number, nowMs: number, timeZone?: string): boolean {
+  return dayNumber(parts(ms, timeZone)) === dayNumber(parts(nowMs, timeZone));
 }
 
 // The local month of an instant: `key` tells months apart across years, `label` reads "SEP".
 export function monthOf(ms: number, timeZone?: string): { key: number; label: string } {
   const t = parts(ms, timeZone);
-  return { key: t.year * 12 + t.month - 1, label: MONTHS[t.month - 1].toUpperCase() };
+  return { key: t.year * 12 + t.month - 1, label: words().months[t.month - 1].toUpperCase() };
 }
 
 // "Nov 20, 2026": when tracking began, in the top bar.
 export function sinceLabel(ms: number, timeZone?: string): string {
   const t = parts(ms, timeZone);
-  return `${MONTHS[t.month - 1]} ${t.day}, ${t.year}`;
+  return words().fullDate(t.day, words().months[t.month - 1], t.year);
 }
 
 const DAY_MS = 86_400_000;
@@ -106,20 +115,17 @@ export function monthDays(year: number, month: number, timeZone?: string): numbe
   return Array.from({ length: days + 1 }, (_, i) => midnight(first + i, timeZone));
 }
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
 // "Today", "Yesterday", a weekday name within six days ("Wed"), then "Nov 30" (with the year when it
 // is another year): when a team was last labbed.
 export function lastLabel(ms: number, nowMs: number, timeZone?: string): string {
   const t = parts(ms, timeZone);
   const now = parts(nowMs, timeZone);
   const apart = dayNumber(now) - dayNumber(t);
-  if (apart === 0) return 'Today';
-  if (apart === 1) return 'Yesterday';
+  if (apart === 0) return words().today;
+  if (apart === 1) return words().yesterday;
   // 1970-01-01 was a Thursday: (day + 4) mod 7 counts from Sunday.
-  if (apart > 1 && apart <= 6) return WEEKDAYS[(((dayNumber(t) + 4) % 7) + 7) % 7];
-  const date = `${MONTHS[t.month - 1]} ${t.day}`;
-  return t.year === now.year ? date : `${date} ${t.year}`;
+  if (apart > 1 && apart <= 6) return words().weekdays[(((dayNumber(t) + 4) % 7) + 7) % 7];
+  return shortDate(t, now.year);
 }
 
 // Training's window: this week from Monday 00:00, and the shown month's day boundaries.

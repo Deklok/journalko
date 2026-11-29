@@ -16,9 +16,10 @@ use journal_store::views::{
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::runtime::{Clock, SystemClock};
+use crate::lang::Lang;
+use crate::runtime::{Clock, Status, SystemClock};
 use crate::startup::{self, RunKey, StartupView, UNAVAILABLE};
-use crate::{applog, feedback, first_start, tray, trouble};
+use crate::{applog, feedback, first_start, lang, tray, trouble};
 use crate::watcher::store_error_text;
 use crate::window::OpenTimer;
 
@@ -27,8 +28,17 @@ const PAGE_LIMIT: u32 = 100;
 
 /// The journal opened for reading, or `None` while it is missing or being rebuilt. The caller drops
 /// it before answering: an open connection would stop a rebuild from replacing the file on Windows.
+/// Worded in the app's current language.
 pub(crate) fn views(data: &DataDir) -> Result<Option<Reader>, String> {
-    Reader::open(&data.journal_db()).map_err(|e| store_error_text(&e))
+    views_in(data, lang::current())
+}
+
+fn views_in(data: &DataDir, lang: Lang) -> Result<Option<Reader>, String> {
+    let reader = Reader::open(&data.journal_db()).map_err(|e| store_error_text(&e))?;
+    Ok(reader.map(|mut reader| {
+        reader.use_lang(lang);
+        reader
+    }))
 }
 
 /// Whose data a command reads: the data folder, and the account asked for (`None`: the account
@@ -96,7 +106,10 @@ pub struct ShellView {
     pub since_ms: Option<i64>,
     pub sets: u32,
     pub roster: Vec<Face>,
+    /// The tray status, worded.
     pub status: String,
+    /// What the status is, for the parts of the bar that change with it.
+    pub status_kind: StatusKind,
     /// True for a placed copy that has not dismissed the first-start notice.
     pub first_start_notice: bool,
     /// The account the facts above are for; empty while the journal does not know whose it is.
@@ -107,12 +120,33 @@ pub struct ShellView {
     /// The copy has somewhere to send a report: the top bar shows Report a bug.
     pub can_feedback: bool,
     /// Trouble worth a bug report, for the strip under the top bar; none during a game.
-    pub trouble: Option<String>,
+    pub trouble: Option<trouble::Trouble>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StatusKind {
+    Watching,
+    GameRunning,
+    Fetching,
+    Problem,
+}
+
+impl StatusKind {
+    fn of(status: &Status) -> StatusKind {
+        match status {
+            Status::Watching => StatusKind::Watching,
+            Status::GameRunning => StatusKind::GameRunning,
+            Status::Fetching => StatusKind::Fetching,
+            Status::Problem(_) => StatusKind::Problem,
+        }
+    }
 }
 
 /// Never an error: without a readable journal (not tracking, none yet, being rebuilt) the bar
 /// shows no player and no sets, and the roster comes from the app itself.
-fn shell_for(data: Option<&DataDir>, status: String, account: Option<&str>) -> ShellView {
+fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Option<&str>) -> ShellView {
+    let (status_kind, status) = (StatusKind::of(status), tray::status_text(status, lang));
     let read = data.and_then(|d| Scope { data: d, account }.views().ok().flatten()).and_then(|reader| {
         let read = reader.shell_facts().and_then(|facts| Ok((facts, reader.accounts()?, account_of(&reader))));
         note_bad_rows(&reader);
@@ -125,6 +159,7 @@ fn shell_for(data: Option<&DataDir>, status: String, account: Option<&str>) -> S
             sets: f.sets,
             roster: f.roster,
             status,
+            status_kind,
             first_start_notice: false,
             account,
             accounts,
@@ -139,6 +174,7 @@ fn shell_for(data: Option<&DataDir>, status: String, account: Option<&str>) -> S
                 sets: 0,
                 roster,
                 status,
+                status_kind,
                 first_start_notice: false,
                 account: String::new(),
                 accounts: Vec::new(),
@@ -219,9 +255,7 @@ fn set_main_for<'a>(scope: impl Into<Scope<'a>>, team: &str) -> Result<(), Strin
     if !known {
         return Err("That team has no games yet.".to_string());
     }
-    scope.data.create().map_err(|e| format!("scope.data folder: {:?}", e.kind()))?;
-    let mut state = StateDb::open(&scope.data.state_db()).map_err(|e| store_error_text(&e))?;
-    state.set_setting(&main_key(&account), team).map_err(|e| store_error_text(&e))
+    crate::settings::write(scope.data, &main_key(&account), team)
 }
 
 /// Without a journal every character reads as not played yet.
@@ -319,9 +353,10 @@ pub fn shell_view(app: AppHandle, account: Option<String>) -> Result<ShellView, 
     let data = app.try_state::<DataDir>();
     let placement = app.try_state::<Placement>();
     let placed = placement.as_ref().is_some_and(|p| p.placed());
-    let mut view = shell_for(data.as_deref(), tray::last_status(), account.as_deref());
+    let (status, lang) = (tray::last_status(), lang::current());
+    let mut view = shell_for(data.as_deref(), &status, lang, account.as_deref());
     view.can_feedback = feedback::can_send(placed);
-    view.trouble = trouble::current(&view.status, view.can_feedback);
+    view.trouble = trouble::current(&status, view.can_feedback, lang);
     // Without a tracked data folder the choice could not be stored, so the notice would stay for good.
     if let (Some(data), Some(_)) = (data.as_deref(), placement) {
         view.first_start_notice = first_start::notice(placed, first_start::dismissed_this_run(), || first_start::stored(data));
@@ -329,10 +364,10 @@ pub fn shell_view(app: AppHandle, account: Option<String>) -> Result<ShellView, 
     Ok(view)
 }
 
-/// The strip's ×: that reason stays hidden for the rest of this run.
+/// The strip's ×: that reason (by its id) stays hidden for the rest of this run.
 #[tauri::command(async)]
-pub fn dismiss_trouble(reason: String) {
-    trouble::dismiss(&reason);
+pub fn dismiss_trouble(id: String) {
+    trouble::dismiss(&id);
 }
 
 /// True once after the tray's Report a bug: the window then opens the dialog.
@@ -341,23 +376,18 @@ pub fn take_feedback_request() -> bool {
     feedback::take_request()
 }
 
-/// The answer of a copy with nowhere to send a report.
-const NO_TARGET_TEXT: &str = "Couldn't send: this copy has no report address";
-
-/// Sends one bug report and answers the text the dialog shows when it did not go out.
+/// Sends one bug report and answers why, as a kind, when it did not go out.
 /// A copy with no target (not placed, and no test address in a test build) sends nothing.
 #[tauri::command(async)]
-pub fn send_feedback(app: AppHandle, message: String) -> Result<(), String> {
+pub fn send_feedback(app: AppHandle, message: String) -> Result<(), feedback::FeedbackError> {
     use journal_sources::feedback::send;
     let placed = app.try_state::<Placement>().is_some_and(|p| p.placed());
     let Some(url) = feedback::target(placed) else {
-        return Err(NO_TARGET_TEXT.into());
+        return Err(feedback::FeedbackError::of(feedback::FeedbackKind::NoTarget));
     };
     let data = app.try_state::<DataDir>().map(|d| d.inner().clone());
-    let status = tray::last_status();
-    let not_tracking = status.strip_prefix("Problem: ").unwrap_or(&status);
-    let body = feedback::bundle(&message, data.as_ref().ok_or(not_tracking), &feedback::windows_version())
-        .map_err(|e| format!("Couldn't send: {e}"))?;
+    let not_tracking = tray::not_tracking_reason(&tray::last_status());
+    let body = feedback::bundle(&message, data.as_ref().ok_or(not_tracking.as_str()), &feedback::windows_version())?;
     match send(&url, &body, std::time::Duration::from_secs(20)) {
         Ok(()) => {
             applog::info("feedback sent");
@@ -365,7 +395,7 @@ pub fn send_feedback(app: AppHandle, message: String) -> Result<(), String> {
         }
         Err(e) => {
             applog::warn(&format!("feedback not sent: {e:?}"));
-            Err(e.to_string())
+            Err(e.into())
         }
     }
 }
@@ -378,6 +408,25 @@ pub fn dismiss_first_start_notice(app: AppHandle) -> Result<(), String> {
         applog::warn(&format!("first-start notice: not stored ({e}); it shows again at the next start"));
     }
     stored
+}
+
+/// The language switch: this run at once (tray included), the next start from `state.db`. A failed
+/// store is logged and the switch stands. The window re-reads its Rust words on `journal-changed`.
+#[tauri::command(async)]
+pub fn set_language(app: AppHandle, lang: String) -> Result<(), String> {
+    let Some(lang) = Lang::parse(&lang) else { return Err(format!("not a language: {lang:?}")) };
+    if let Err(e) = lang::switch(lang, data_of(&app).ok().as_ref()) {
+        applog::warn(&format!("language: not stored ({e}); kept for this run"));
+    }
+    applog::info(&format!("language: {} (switched)", lang.key()));
+    let handle = app.clone();
+    if app.run_on_main_thread(move || tray::retext(&handle)).is_err() {
+        applog::error("tray retext failed");
+    }
+    if app.emit("journal-changed", ()).is_err() {
+        applog::error("change event failed");
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -553,6 +602,7 @@ fn append_log(data: Option<&DataDir>, line: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::{Problem, ProblemKind};
     use journal_core::ids::LogTime;
     use journal_store::rebuild::rebuild;
     use journal_store::runlog::{RunHeader, RunLog, RunSink};
@@ -610,39 +660,53 @@ mod tests {
     }
 
     #[test]
-    fn bug_words_a_copy_with_nowhere_to_send_says_so() {
-        assert_eq!(NO_TARGET_TEXT, "Couldn't send: this copy has no report address");
-    }
-
-    #[test]
     fn the_shell_never_fails_without_a_journal() {
         let tmp = tempfile::tempdir().unwrap();
         // Not tracking at all.
-        let view = shell_for(None, "Problem: LOCALAPPDATA is not set".into(), None);
+        let not_tracking = Status::Problem(Problem { kind: ProblemKind::NotTracking, detail: Some("LOCALAPPDATA is not set".into()) });
+        let view = shell_for(None, &not_tracking, Lang::En, None);
         assert_eq!((view.player.as_deref(), view.since_ms, view.sets), (None, None, 0));
-        assert_eq!(view.status, "Problem: LOCALAPPDATA is not set");
+        assert_eq!((view.status.as_str(), view.status_kind), ("Problem: LOCALAPPDATA is not set", StatusKind::Problem));
         assert!(!view.roster.is_empty(), "the roster needs no journal");
         // Tracking, no journal yet.
         let data = DataDir::at(tmp.path());
-        let view = shell_for(Some(&data), "Watching".into(), None);
+        let view = shell_for(Some(&data), &Status::Watching, Lang::En, None);
         assert_eq!((view.player.as_deref(), view.sets, view.status.as_str()), (None, 0, "Watching"));
         // A journal being rebuilt (not marked complete) reads the same.
         std::fs::write(data.journal_db(), b"not a database").unwrap();
-        let view = shell_for(Some(&data), "Game running".into(), None);
-        assert_eq!((view.sets, view.status.as_str()), (0, "Game running"));
+        let view = shell_for(Some(&data), &Status::GameRunning, Lang::En, None);
+        assert_eq!((view.sets, view.status.as_str(), view.status_kind), (0, "Game running", StatusKind::GameRunning));
+        // I18N-kinds: the kind is the same in Spanish; only the words change.
+        let es = shell_for(Some(&data), &Status::GameRunning, Lang::Es, None);
+        assert_eq!((es.status.as_str(), es.status_kind), ("Partida en curso", StatusKind::GameRunning));
+        assert_eq!(serde_json::to_value(es.status_kind).unwrap(), "gameRunning");
+    }
+
+    #[test]
+    fn i18n_views_es_commands_read_in_the_language_given() {
+        // I18N-views-es: every command's reader comes from `views_in`.
+        let tmp = tempfile::tempdir().unwrap();
+        let data = fixture_journal(tmp.path());
+        let page = |lang| {
+            let reader = views_in(&data, lang).unwrap().unwrap();
+            reader.history_page(None, 50, LogTime(1_800_000_000_000), &HistoryFilter::default()).unwrap()
+        };
+        let private = |rows: &[journal_store::views::HistoryRow]| rows.iter().filter_map(|r| r.lobby.clone()).find(|l| l != "Casual");
+        assert_eq!(private(&page(Lang::En).rows).as_deref(), Some("Private"));
+        assert_eq!(private(&page(Lang::Es).rows).as_deref(), Some("Privada"), "a command reads Spanish with Spanish on");
     }
 
     #[test]
     fn the_shell_of_a_fixture_journal() {
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
-        let view = shell_for(Some(&data), "Watching".into(), None);
+        let view = shell_for(Some(&data), &Status::Watching, Lang::En, None);
         assert_eq!(view.sets, 33);
         assert!(view.since_ms.is_some());
         let json = serde_json::to_value(&view).unwrap();
         let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "player", "roster", "sets", "sinceMs", "status", "trouble"]);
+        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "player", "roster", "sets", "sinceMs", "status", "statusKind", "trouble"]);
     }
 
     /// The fixtures' last day (Sunday 2026-11-08, UTC) and its week.
@@ -776,28 +840,28 @@ mod tests {
     fn the_shell_of_one_account_lists_just_it() {
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
-        let view = shell_for(Some(&data), "Watching".into(), None);
+        let view = shell_for(Some(&data), &Status::Watching, Lang::En, None);
         assert_eq!(view.account, FIXTURE_SELF);
         assert_eq!(view.accounts.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), [FIXTURE_SELF]);
         // Asking for an account that is not there reads as the one that played last.
-        assert_eq!(shell_for(Some(&data), "Watching".into(), Some("nobody")), view);
+        assert_eq!(shell_for(Some(&data), &Status::Watching, Lang::En, Some("nobody")), view);
     }
 
     #[test]
     fn the_shell_lists_accounts_and_names_the_one_asked() {
         let tmp = tempfile::tempdir().unwrap();
         let data = two_account_journal(tmp.path());
-        let last = shell_for(Some(&data), "Watching".into(), None);
+        let last = shell_for(Some(&data), &Status::Watching, Lang::En, None);
         assert_eq!(last.accounts.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), [SECOND, FIXTURE_SELF]);
         assert_eq!(last.account, SECOND);
-        let other = shell_for(Some(&data), "Watching".into(), Some(FIXTURE_SELF));
+        let other = shell_for(Some(&data), &Status::Watching, Lang::En, Some(FIXTURE_SELF));
         assert_eq!(other.account, FIXTURE_SELF);
         assert_eq!(other.accounts, last.accounts);
         assert!(last.sets > 0 && other.sets > 0);
-        let all_sets = shell_for(Some(&fixture_journal(tempfile::tempdir().unwrap().path())), "Watching".into(), None).sets;
+        let all_sets = shell_for(Some(&fixture_journal(tempfile::tempdir().unwrap().path())), &Status::Watching, Lang::En, None).sets;
         assert_eq!(last.sets + other.sets, all_sets, "every set is under exactly one account");
         assert_ne!(last.since_ms, other.since_ms);
-        assert_eq!(shell_for(Some(&data), "Watching".into(), Some("nobody")).account, SECOND);
+        assert_eq!(shell_for(Some(&data), &Status::Watching, Lang::En, Some("nobody")).account, SECOND);
     }
 
     #[test]

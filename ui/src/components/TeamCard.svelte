@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import type { MainCard } from '../lib/types';
   import Face from './Face.svelte';
   import Fuse from './Fuse.svelte';
@@ -17,20 +18,20 @@
   </div>
   <div class="info">
     <div class="top">
-      <span class="star">★ Main team</span>
+      <span class="star">{t().mainTeamStar}</span>
       <small class="share">{card.share}</small>
     </div>
     <h2>{#each row.faces as face, i (i)}{#if i > 0}<i>+</i>{/if}{face.name}{/each}</h2>
     {#if row.fuse}<Fuse name={row.fuse} />{/if}
     <div class="nums">
       <div>
-        <span class="rv"><b><WinLoss value={row.sets} /></b><Ring win={row.setsWin} pct={row.setsPct} what="sets" size={large ? 20 : 18} /></span><small>Sets</small>
+        <span class="rv"><b><WinLoss value={row.sets} /></b><Ring win={row.setsWin} pct={row.setsPct} what="sets" size={large ? 20 : 18} /></span><small>{t().sets}</small>
       </div>
       <div>
-        <span class="rv"><b><WinLoss value={row.gamesRecord} /></b><Ring win={row.gamesWin} pct={row.gamesPct} what="games" size={large ? 20 : 18} /></span><small>Games</small>
+        <span class="rv"><b><WinLoss value={row.gamesRecord} /></b><Ring win={row.gamesWin} pct={row.gamesPct} what="games" size={large ? 20 : 18} /></span><small>{t().games}</small>
       </div>
-      <div><b>{row.played}</b><small>Played</small></div>
-      {#if row.lab}<div><b class="lab">{row.lab}</b><small>In the lab</small></div>{/if}
+      <div><b>{row.played}</b><small>{t().played}</small></div>
+      {#if row.lab}<div><b class="lab">{row.lab}</b><small>{t().inTheLab}</small></div>{/if}
     </div>
   </div>
 </section>

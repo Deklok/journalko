@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import { lastPlayed } from '../lib/account';
   import type { ShellView } from '../lib/types';
   import { sinceLabel } from '../lib/when';
@@ -63,10 +64,10 @@
       ><span class="name">{current.label}</span>{#if current.name && current.tag}<span class="tag">{current.tag}</span
         >{/if}<span class="arrow" aria-hidden="true">{open ? '▲' : '▼'}</span></b
     >
-    {#if shell.sinceMs}<small>Tracking since {sinceLabel(shell.sinceMs)}</small>{/if}
+    {#if shell.sinceMs}<small>{t().trackingSince(sinceLabel(shell.sinceMs))}</small>{/if}
   </button>
   {#if open}
-    <div class="list" role="listbox" aria-label="Accounts">
+    <div class="list" role="listbox" aria-label={t().accounts}>
       {#each shell.accounts as a, i (a.id)}
         <button
           class="row"

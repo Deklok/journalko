@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import type { Board, Face as FaceT, HeaderPlayer } from '../lib/types';
   import Face from './Face.svelte';
   import Fuse from './Fuse.svelte';
@@ -28,9 +29,7 @@
   let them: HeaderPlayer[] = $derived(
     board ? board.them : [{ name: '', id: null, fuse: null, faces: fallback.theirFaces }],
   );
-  let shown = $derived(scope === 0 ? 'WHOLE SET' : `GAME ${scope}`);
-  // The meta reads "<lobby> · …": the lobby part picks the icon.
-  let lobby = $derived(board ? board.meta.split(' · ')[0] : null);
+  let shown = $derived(scope === 0 ? t().wholeSet : t().gameN(scope));
 </script>
 
 <div class="vh">
@@ -51,7 +50,7 @@
       {#if board}<b class="m">{board.score[0]}</b><b class="c">:</b><b class="t">{board.score[1]}</b
         >{:else}<b class="c">–</b>{/if}
     </div>
-    {#if board}<div class="meta"><Mode text={board.meta} kind={lobby} /></div>{/if}
+    {#if board}<div class="meta"><Mode text={board.meta} kind={board.lobbyKind} /></div>{/if}
   </div>
   <div class="tm r2">
     {#each them as p}

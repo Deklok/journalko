@@ -1,54 +1,66 @@
 //! Pure builders: one set's facts in, the history row and the set detail out.
-use super::board::{board, Scope};
-use super::{Board, Face, GameFacts, HistoryRow, Names, Outcome, SetDetail, SetFacts, Tile, TileState};
+use super::board::{board, game_label, Scope};
+use super::words::{view_word, Lang, ViewWord};
+use super::{Board, Face, GameFacts, HistoryRow, LobbyKind, Names, Outcome, SetDetail, SetFacts, Tile, TileState};
 use crate::journal::SummaryState;
 use journal_core::machine::series::Picks;
 use journal_core::roster::{Named, Roster};
 use journal_core::summary::{GameRecord, Lobby, TeamRecord};
 
-const NO_STATS_YET: &str = "No stats yet for this set.";
-
-pub(super) fn face(n: &Named) -> Face {
+pub(super) fn face(n: &Named, lang: Lang) -> Face {
     match n {
         Named::Known { slug, name } => Face { slug: slug.clone(), name: name.clone() },
-        Named::Unknown(_) => Face { slug: "unknown".into(), name: "Unknown fighter".into() },
+        Named::Unknown(_) => Face { slug: "unknown".into(), name: view_word(ViewWord::UnknownFighter, lang).into() },
     }
 }
 
-pub(super) fn fuse_text(n: &Named) -> String {
+pub(super) fn fuse_text(n: &Named, lang: Lang) -> String {
     match n {
         Named::Known { name, .. } => name.clone(),
-        Named::Unknown(_) => "Unknown fuse".into(),
+        Named::Unknown(_) => view_word(ViewWord::UnknownFuse, lang).into(),
     }
 }
 
-pub(super) fn lobby_text(r: &GameRecord) -> Option<String> {
+pub(super) fn lobby_kind(r: &GameRecord) -> Option<LobbyKind> {
     match r.lobby {
-        Lobby::Casual => Some("Casual".into()),
-        Lobby::Private => Some("Private".into()),
+        Lobby::Casual => Some(LobbyKind::Casual),
+        Lobby::Private => Some(LobbyKind::Private),
         Lobby::Other(_) => None,
     }
 }
 
-pub(super) fn name_of(names: &Names, puuid: &str) -> String {
+pub(super) fn lobby_text(r: &GameRecord, lang: Lang) -> Option<String> {
+    lobby_kind(r).map(|kind| {
+        view_word(
+            match kind {
+                LobbyKind::Casual => ViewWord::Casual,
+                LobbyKind::Private => ViewWord::Private,
+            },
+            lang,
+        )
+        .into()
+    })
+}
+
+pub(super) fn name_of(names: &Names, puuid: &str, lang: Lang) -> String {
     names
         .get(puuid)
         .or_else(|| names.get(&puuid.to_lowercase()))
         .cloned()
-        .unwrap_or_else(|| "Unknown".into())
+        .unwrap_or_else(|| view_word(ViewWord::Unknown, lang).into())
 }
 
 /// The champions of one team, or of one of its players.
-pub(super) fn team_faces(team: &TeamRecord, player: Option<usize>) -> Vec<Face> {
+pub(super) fn team_faces(team: &TeamRecord, player: Option<usize>, lang: Lang) -> Vec<Face> {
     team.champs
         .iter()
         .filter(|c| player.is_none_or(|p| c.player == p))
-        .map(|c| face(&c.champ))
+        .map(|c| face(&c.champ, lang))
         .collect()
 }
 
-fn pick_faces(picks: &Picks, roster: &Roster) -> Vec<Face> {
-    picks.champions.values().map(|id| face(&roster.champion(id))).collect()
+fn pick_faces(picks: &Picks, roster: &Roster, lang: Lang) -> Vec<Face> {
+    picks.champions.values().map(|id| face(&roster.champion(id), lang)).collect()
 }
 
 /// Games with a readable summary, in order.
@@ -65,7 +77,7 @@ fn wins_losses(scope: &Scope) -> (u32, u32) {
     (wins, scope.len() as u32 - wins)
 }
 
-pub fn history_row(set: &SetFacts, names: &Names, roster: &Roster) -> HistoryRow {
+pub fn history_row(set: &SetFacts, names: &Names, roster: &Roster, lang: Lang) -> HistoryRow {
     let scope = scored(set);
     let score = (!scope.is_empty()).then(|| wins_losses(&scope));
     let outcome = match score {
@@ -84,6 +96,7 @@ pub fn history_row(set: &SetFacts, names: &Names, roster: &Roster) -> HistoryRow
         games: set.games.len() as u32,
         unscored: (set.games.len() - scope.len()) as u32,
         lobby: None,
+        lobby_kind: None,
         their_faces: Vec::new(),
         their_names: Vec::new(),
         their_ids: Vec::new(),
@@ -94,23 +107,24 @@ pub fn history_row(set: &SetFacts, names: &Names, roster: &Roster) -> HistoryRow
     };
     match scope.last() {
         Some((_, r)) => {
-            row.lobby = lobby_text(r);
-            row.their_faces = team_faces(&r.them, None);
-            row.their_names = r.them.players.iter().map(|p| name_of(names, &p.puuid)).collect();
+            row.lobby = lobby_text(r, lang);
+            row.lobby_kind = lobby_kind(r);
+            row.their_faces = team_faces(&r.them, None, lang);
+            row.their_names = r.them.players.iter().map(|p| name_of(names, &p.puuid, lang)).collect();
             row.their_ids = r.them.players.iter().map(|p| p.puuid.to_lowercase()).collect();
             // Without a marked player, show the whole team rather than nothing.
             let me = r.me.players.iter().position(|p| p.is_self);
-            row.my_faces = team_faces(&r.me, me);
+            row.my_faces = team_faces(&r.me, me, lang);
             row.duo_partner = r
                 .me
                 .players
                 .iter()
                 .find(|p| p.is_duo_partner)
-                .map(|p| name_of(names, &p.puuid));
+                .map(|p| name_of(names, &p.puuid, lang));
         }
         None => {
             if let Some(g) = set.games.last() {
-                row.my_faces = pick_faces(&g.picks, roster);
+                row.my_faces = pick_faces(&g.picks, roster, lang);
             }
         }
     }
@@ -138,10 +152,10 @@ fn tile_state(g: &GameFacts) -> TileState {
     }
 }
 
-fn tile(g: &GameFacts, roster: &Roster) -> Tile {
+fn tile(g: &GameFacts, roster: &Roster, lang: Lang) -> Tile {
     let state = tile_state(g);
     let mut t = Tile {
-        label: format!("G{}", g.idx),
+        label: game_label(&[g.idx], lang),
         state,
         won: None,
         rounds: None,
@@ -153,45 +167,46 @@ fn tile(g: &GameFacts, roster: &Roster) -> Tile {
         (Some(r), TileState::Recorded) => {
             t.won = Some(r.won);
             t.rounds = Some(format!("{}-{}", r.me.rounds_won, r.them.rounds_won));
-            t.my_faces = team_faces(&r.me, r.me.players.iter().position(|p| p.is_self));
-            t.their_faces = team_faces(&r.them, None);
+            t.my_faces = team_faces(&r.me, r.me.players.iter().position(|p| p.is_self), lang);
+            t.their_faces = team_faces(&r.them, None, lang);
         }
-        _ => t.my_faces = pick_faces(&g.picks, roster),
+        _ => t.my_faces = pick_faces(&g.picks, roster, lang),
     }
     t
 }
 
-fn note_for(state: TileState) -> Option<String> {
-    match state {
-        TileState::Recorded => None,
-        TileState::Pending => Some("Stats are still downloading.".into()),
-        TileState::LogOnly => Some("No stats for this game: they couldn't be downloaded.".into()),
-        TileState::Unreadable => Some("This game's summary could not be read.".into()),
-        TileState::Running => Some("This game is being played.".into()),
-    }
+fn note_for(state: TileState, lang: Lang) -> Option<String> {
+    let word = match state {
+        TileState::Recorded => return None,
+        TileState::Pending => ViewWord::TilePending,
+        TileState::LogOnly => ViewWord::TileLogOnly,
+        TileState::Unreadable => ViewWord::TileUnreadable,
+        TileState::Running => ViewWord::TileRunning,
+    };
+    Some(view_word(word, lang).into())
 }
 
-pub fn set_detail(set: &SetFacts, names: &Names, roster: &Roster) -> SetDetail {
-    let tiles: Vec<Tile> = set.games.iter().map(|g| tile(g, roster)).collect();
+pub fn set_detail(set: &SetFacts, names: &Names, roster: &Roster, lang: Lang) -> SetDetail {
+    let tiles: Vec<Tile> = set.games.iter().map(|g| tile(g, roster, lang)).collect();
     let scope = scored(set);
     let mut boards: Vec<Option<Board>> = Vec::with_capacity(set.games.len() + 1);
     let mut notes: Vec<Option<String>> = Vec::with_capacity(set.games.len() + 1);
     if scope.is_empty() {
         boards.push(None);
-        notes.push(Some(NO_STATS_YET.into()));
+        notes.push(Some(view_word(ViewWord::NoStatsYet, lang).into()));
     } else {
-        boards.push(Some(board(&scope, true, set.games.len(), names)));
+        boards.push(Some(board(&scope, true, set.games.len(), names, lang)));
         notes.push(None);
     }
     for (g, t) in set.games.iter().zip(&tiles) {
         match (&g.record, t.state) {
             (Some(r), TileState::Recorded) => {
-                boards.push(Some(board(&[(g, r)], false, set.games.len(), names)));
+                boards.push(Some(board(&[(g, r)], false, set.games.len(), names, lang)));
                 notes.push(None);
             }
             _ => {
                 boards.push(None);
-                notes.push(note_for(t.state));
+                notes.push(note_for(t.state, lang));
             }
         }
     }
@@ -322,7 +337,7 @@ mod tests {
     }
 
     fn whole(set: &SetFacts) -> Board {
-        set_detail(set, &names(), &Roster::bundled()).boards[0].clone().unwrap()
+        set_detail(set, &names(), &Roster::bundled(), Lang::En).boards[0].clone().unwrap()
     }
 
     #[test]
@@ -335,7 +350,7 @@ mod tests {
             unrecorded(3, SummaryState::Pending, true, Picks::default()),
             unrecorded(4, SummaryState::LogOnly, true, Picks::default()),
         ]);
-        assert_eq!(history_row(&set, &names(), &Roster::bundled()).line, "wlnn");
+        assert_eq!(history_row(&set, &names(), &Roster::bundled(), Lang::En).line, "wlnn");
         // A recorded game whose record is missing has no known winner.
         let mut broken = recorded(1, false, synth(true, me(), them()));
         broken.record = None;
@@ -344,8 +359,8 @@ mod tests {
             unrecorded(2, SummaryState::Unreadable, true, Picks::default()),
             unrecorded(3, SummaryState::None, false, Picks::default()),
         ]);
-        assert_eq!(history_row(&set, &names(), &Roster::bundled()).line, "nnn");
-        assert_eq!(history_row(&open_set(vec![]), &names(), &Roster::bundled()).line, "");
+        assert_eq!(history_row(&set, &names(), &Roster::bundled(), Lang::En).line, "nnn");
+        assert_eq!(history_row(&open_set(vec![]), &names(), &Roster::bundled(), Lang::En).line, "");
     }
 
     #[test]
@@ -359,7 +374,7 @@ mod tests {
             ("38be9dd0", (8, 8), Outcome::Even),
         ];
         for (prefix, score, outcome) in expected {
-            let row = history_row(&fixture_set(prefix), &names(), &Roster::bundled());
+            let row = history_row(&fixture_set(prefix), &names(), &Roster::bundled(), Lang::En);
             assert_eq!(row.score, Some(score), "{prefix} score");
             assert_eq!(row.outcome, outcome, "{prefix} outcome");
             assert_eq!(row.unscored, 0);
@@ -371,14 +386,14 @@ mod tests {
     fn the_long_set_has_22_tiles_and_23_boards() {
         let set = fixture_set("ed8451e9");
         let roster = Roster::bundled();
-        let detail = set_detail(&set, &names(), &roster);
+        let detail = set_detail(&set, &names(), &roster, Lang::En);
         assert_eq!(detail.tiles.len(), 22);
         assert_eq!(detail.boards.len(), 23);
         assert!(detail.boards.iter().all(Option::is_some));
         let swapped: Vec<usize> = detail.tiles.iter().enumerate().filter(|(_, t)| t.swap).map(|(i, _)| i).collect();
         assert_eq!(swapped, vec![3]);
         assert_eq!(detail.boards[0].as_ref().unwrap().score, (9, 13));
-        assert!(history_row(&set, &names(), &roster).swap);
+        assert!(history_row(&set, &names(), &roster, Lang::En).swap);
         assert_eq!(detail.tiles[0].label, "G1");
         assert_eq!(detail.tiles[0].state, TileState::Recorded);
         assert!(detail.tiles[0].rounds.is_some() && detail.tiles[0].won.is_some());
@@ -395,7 +410,7 @@ mod tests {
             })
             .expect("fixture game aac8a886");
         let set = fixture_set(&series[..8]);
-        let detail = set_detail(&set, &names(), &Roster::bundled());
+        let detail = set_detail(&set, &names(), &Roster::bundled(), Lang::En);
         let b = detail.boards[pos + 1].clone().unwrap();
         let sum = |f: fn(&ChampRecord) -> u32, team: &TeamRecord| team.champs.iter().map(f).sum::<u32>();
         let k = |v: u32| format!("{:.1}k", v as f64 / 1000.0);
@@ -495,12 +510,12 @@ mod tests {
             unrecorded(1, SummaryState::Pending, true, picks.clone()),
             unrecorded(2, SummaryState::Pending, true, picks),
         ]);
-        let row = history_row(&set, &names(), &roster);
+        let row = history_row(&set, &names(), &roster, Lang::En);
         assert_eq!((row.score, row.outcome, row.unscored, row.games), (None, Outcome::None, 2, 2));
         assert_eq!(row.my_faces.len(), 1);
         assert_eq!(&row.my_faces[0].slug, slug);
         assert!(row.their_faces.is_empty() && row.their_names.is_empty());
-        let detail = set_detail(&set, &names(), &roster);
+        let detail = set_detail(&set, &names(), &roster, Lang::En);
         assert_eq!(detail.tiles.len(), 2);
         assert!(detail.tiles.iter().all(|t| t.state == TileState::Pending && t.my_faces.len() == 1));
         assert_eq!(detail.boards, vec![None, None, None]);
@@ -515,7 +530,7 @@ mod tests {
             unrecorded(2, SummaryState::Unreadable, true, Picks::default()),
             unrecorded(3, SummaryState::None, false, Picks::default()),
         ]);
-        let d = set_detail(&set, &names(), &Roster::bundled());
+        let d = set_detail(&set, &names(), &Roster::bundled(), Lang::En);
         let states: Vec<TileState> = d.tiles.iter().map(|t| t.state).collect();
         assert_eq!(states, [TileState::LogOnly, TileState::Unreadable, TileState::Running]);
         assert_eq!(d.notes[1].as_deref(), Some("No stats for this game: they couldn't be downloaded."), "GVS-tile: the log-only tile text");
@@ -549,7 +564,7 @@ mod tests {
             }
         }
         assert!(seen.len() >= 21, "the fixtures carry the character stats: {seen:?}");
-        let unnamed: Vec<&String> = seen.iter().filter(|k| super::super::board::special_label(k).is_none()).collect();
+        let unnamed: Vec<&String> = seen.iter().filter(|k| super::super::words::special_label(k, Lang::En).is_none()).collect();
         assert!(unnamed.is_empty(), "stats seen in real data with no name: {unnamed:?}");
     }
 
@@ -566,10 +581,10 @@ mod tests {
     fn an_open_set_is_marked_live() {
         let mut set = fixture_set("e248ef72");
         set.closed = false;
-        let row = history_row(&set, &names(), &Roster::bundled());
+        let row = history_row(&set, &names(), &Roster::bundled(), Lang::En);
         assert!(row.live);
         assert_eq!(row.outcome, Outcome::Open);
-        assert!(set_detail(&set, &names(), &Roster::bundled()).live);
+        assert!(set_detail(&set, &names(), &Roster::bundled(), Lang::En).live);
     }
 
     #[test]
@@ -588,11 +603,11 @@ mod tests {
         known.insert("partner".into(), "Buddy".into());
         known.insert("r1".into(), "Rival".into());
         let roster = Roster::bundled();
-        let row = history_row(&set, &known, &roster);
+        let row = history_row(&set, &known, &roster, Lang::En);
         assert_eq!(row.duo_partner.as_deref(), Some("Buddy"));
         assert_eq!(row.their_names, ["Rival", "Unknown"]);
         assert_eq!(row.my_faces.iter().map(|f| f.slug.as_str()).collect::<Vec<_>>(), ["a"]);
-        let b = set_detail(&set, &known, &roster).boards[0].clone().unwrap();
+        let b = set_detail(&set, &known, &roster, Lang::En).boards[0].clone().unwrap();
         assert_eq!((b.my_total_label.as_str(), b.their_total_label.as_str()), ("TEAM", "TEAM"));
         let owners: Vec<Option<&str>> = b.left.iter().map(|c| c.player.as_deref()).collect();
         assert_eq!(owners, [Some("Buddy"), Some("Owner")]);
@@ -615,15 +630,15 @@ mod tests {
         );
         let set = open_set(vec![recorded(1, false, synth(true, me, them))]);
         let roster = Roster::bundled();
-        let row = history_row(&set, &names(), &roster);
+        let row = history_row(&set, &names(), &roster, Lang::En);
         assert_eq!(row.their_ids, ["r1ab", "r2cd"]);
         assert_eq!(row.their_ids.len(), row.their_names.len());
-        let b = set_detail(&set, &names(), &roster).boards[0].clone().unwrap();
+        let b = set_detail(&set, &names(), &roster, Lang::En).boards[0].clone().unwrap();
         assert_eq!(b.them.iter().map(|p| p.id.as_deref()).collect::<Vec<_>>(), [Some("r1ab"), Some("r2cd")]);
         assert!(b.me.iter().all(|p| p.id.is_none()), "never the owner or the partner");
         // No record yet: no names, no ids.
         let none = open_set(vec![]);
-        assert!(history_row(&none, &names(), &roster).their_ids.is_empty());
+        assert!(history_row(&none, &names(), &roster, Lang::En).their_ids.is_empty());
     }
 
     #[test]
@@ -634,7 +649,7 @@ mod tests {
         );
         let set = open_set(vec![recorded(1, false, synth(true, solo(vec![champ("a", 0, 1, 1, 1)]), them))]);
         let roster = Roster::bundled();
-        assert_eq!(history_row(&set, &names(), &roster).duo_partner, None);
+        assert_eq!(history_row(&set, &names(), &roster, Lang::En).duo_partner, None);
         let b = whole(&set);
         assert_eq!((b.my_total_label.as_str(), b.their_total_label.as_str()), ("TOTAL", "TEAM"));
         assert!(b.left[0].player.is_none());
@@ -664,7 +679,7 @@ mod tests {
         let games = sets.iter().find(|(id, _)| id.starts_with("e248ef72")).unwrap().1;
         let mut known = Names::new();
         known.insert(games[0].them.players[0].puuid.clone(), "Rival One".into());
-        let detail = set_detail(&set, &known, &Roster::bundled());
+        let detail = set_detail(&set, &known, &Roster::bundled(), Lang::En);
         insta::with_settings!({ snapshot_path => "../../tests/snapshots" }, {
             insta::assert_yaml_snapshot!(detail);
         });

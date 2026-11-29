@@ -2195,6 +2195,7 @@
             "line": "wwwlwlllwllwlwwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2237,6 +2238,7 @@
             "line": "lwwwwwlwlll",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2279,6 +2281,7 @@
             "line": "wlww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2321,6 +2324,7 @@
             "line": "ww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2363,6 +2367,7 @@
             "line": "wwwwwlllllllwllllwwlwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2405,6 +2410,7 @@
             "line": "wwwww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2602,6 +2608,7 @@
             "line": "wwwlwlllwllwlwwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2644,6 +2651,7 @@
             "line": "lwwwwwlwlll",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2686,6 +2694,7 @@
             "line": "wlww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2728,6 +2737,7 @@
             "line": "ww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2770,6 +2780,7 @@
             "line": "wwwwwlllllllwllllwwlwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -2812,6 +2823,7 @@
             "line": "wwwww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -3009,6 +3021,7 @@
             "line": "wwwlwlllwllwlwwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -3051,6 +3064,7 @@
             "line": "lwwwwwlwlll",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -3093,6 +3107,7 @@
             "line": "wlww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -3135,6 +3150,7 @@
             "line": "ww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -3177,6 +3193,7 @@
             "line": "wwwwwlllllllwllllwwlwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -3219,6 +3236,7 @@
             "line": "wwwww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -3954,6 +3972,7 @@
             "line": "wwwlwlllwllwlwwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -3996,6 +4015,7 @@
             "line": "lwwwwwlwlll",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4038,6 +4058,7 @@
             "line": "wlww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4080,6 +4101,7 @@
             "line": "ww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4122,6 +4144,7 @@
             "line": "wwwwwlllllllwllllwwlwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4164,6 +4187,7 @@
             "line": "wwwww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4361,6 +4385,7 @@
             "line": "wwwlwlllwllwlwwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4403,6 +4428,7 @@
             "line": "lwwwwwlwlll",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4445,6 +4471,7 @@
             "line": "wlww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4487,6 +4514,7 @@
             "line": "ww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4529,6 +4557,7 @@
             "line": "wwwwwlllllllwllllwwlwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4571,6 +4600,7 @@
             "line": "wwwww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4768,6 +4798,7 @@
             "line": "wwwlwlllwllwlwwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4810,6 +4841,7 @@
             "line": "lwwwwwlwlll",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4852,6 +4884,7 @@
             "line": "wlww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4894,6 +4927,7 @@
             "line": "ww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4936,6 +4970,7 @@
             "line": "wwwwwlllllllwllllwwlwl",
             "live": false,
             "lobby": "Private",
+            "lobbyKind": "private",
             "myFaces": [
               {
                 "name": "Lux",
@@ -4978,6 +5013,7 @@
             "line": "wwwww",
             "live": false,
             "lobby": "Casual",
+            "lobbyKind": "casual",
             "myFaces": [
               {
                 "name": "Lux",
@@ -5434,6 +5470,7 @@
         "line": "wwwlwlllwllwlwwl",
         "live": false,
         "lobby": "Private",
+        "lobbyKind": "private",
         "myFaces": [
           {
             "name": "Lux",
@@ -5476,6 +5513,7 @@
         "line": "lwwwwwlwlll",
         "live": false,
         "lobby": "Private",
+        "lobbyKind": "private",
         "myFaces": [
           {
             "name": "Lux",
@@ -5518,6 +5556,7 @@
         "line": "wlww",
         "live": false,
         "lobby": "Casual",
+        "lobbyKind": "casual",
         "myFaces": [
           {
             "name": "Lux",
@@ -5560,6 +5599,7 @@
         "line": "ww",
         "live": false,
         "lobby": "Casual",
+        "lobbyKind": "casual",
         "myFaces": [
           {
             "name": "Lux",
@@ -5602,6 +5642,7 @@
         "line": "wwwwwlllllllwllllwwlwl",
         "live": false,
         "lobby": "Private",
+        "lobbyKind": "private",
         "myFaces": [
           {
             "name": "Lux",
@@ -5644,6 +5685,7 @@
         "line": "wwwww",
         "live": false,
         "lobby": "Casual",
+        "lobbyKind": "casual",
         "myFaces": [
           {
             "name": "Lux",
@@ -5686,6 +5728,7 @@
         "line": "nnnnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -5712,6 +5755,7 @@
         "line": "n",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -5738,6 +5782,7 @@
         "line": "nnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -5764,6 +5809,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -5790,6 +5836,7 @@
         "line": "nnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Blitzcrank",
@@ -5812,6 +5859,7 @@
         "line": "n",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Blitzcrank",
@@ -5834,6 +5882,7 @@
         "line": "nnnnnnnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -5860,6 +5909,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -5886,6 +5936,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -5912,6 +5963,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -5938,6 +5990,7 @@
         "line": "nnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -5964,6 +6017,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -5990,6 +6044,7 @@
         "line": "nnnnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6016,6 +6071,7 @@
         "line": "nnnnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6042,6 +6098,7 @@
         "line": "nnnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6068,6 +6125,7 @@
         "line": "nnnnnnnnnnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Akali",
@@ -6094,6 +6152,7 @@
         "line": "nnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6120,6 +6179,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6146,6 +6206,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6172,6 +6233,7 @@
         "line": "nnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6198,6 +6260,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6224,6 +6287,7 @@
         "line": "nnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6250,6 +6314,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6276,6 +6341,7 @@
         "line": "nnnnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6302,6 +6368,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6328,6 +6395,7 @@
         "line": "nn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6354,6 +6422,7 @@
         "line": "nnn",
         "live": false,
         "lobby": null,
+        "lobbyKind": null,
         "myFaces": [
           {
             "name": "Lux",
@@ -6412,6 +6481,7 @@
         "line": "wwwlwlllwllwlwwl",
         "live": false,
         "lobby": "Private",
+        "lobbyKind": "private",
         "myFaces": [
           {
             "name": "Lux",
@@ -6454,6 +6524,7 @@
         "line": "lwwwwwlwlll",
         "live": false,
         "lobby": "Private",
+        "lobbyKind": "private",
         "myFaces": [
           {
             "name": "Lux",
@@ -6496,6 +6567,7 @@
         "line": "wlww",
         "live": false,
         "lobby": "Casual",
+        "lobbyKind": "casual",
         "myFaces": [
           {
             "name": "Lux",
@@ -6538,6 +6610,7 @@
         "line": "ww",
         "live": false,
         "lobby": "Casual",
+        "lobbyKind": "casual",
         "myFaces": [
           {
             "name": "Lux",
@@ -6580,6 +6653,7 @@
         "line": "wwwwwlllllllwllllwwlwl",
         "live": false,
         "lobby": "Private",
+        "lobbyKind": "private",
         "myFaces": [
           {
             "name": "Lux",
@@ -6622,6 +6696,7 @@
         "line": "wwwww",
         "live": false,
         "lobby": "Casual",
+        "lobbyKind": "casual",
         "myFaces": [
           {
             "name": "Lux",
@@ -7206,6 +7281,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -7509,6 +7585,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -7812,6 +7889,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -8115,6 +8193,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -8418,6 +8497,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -8721,6 +8801,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -9024,6 +9105,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -9327,6 +9409,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -9630,6 +9713,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -9933,6 +10017,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -10236,6 +10321,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -10539,6 +10625,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -11489,6 +11576,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -11788,6 +11876,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -12087,6 +12176,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -12386,6 +12476,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -12685,6 +12776,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -12984,6 +13076,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -13283,6 +13376,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -13586,6 +13680,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -13889,6 +13984,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -14192,6 +14288,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -14495,6 +14592,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -14798,6 +14896,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -15101,6 +15200,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -15404,6 +15504,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -15707,6 +15808,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -16010,6 +16112,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -16313,6 +16416,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -18093,6 +18197,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -18376,6 +18481,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -18659,6 +18765,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -18942,6 +19049,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -19225,6 +19333,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -19508,6 +19617,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -20428,6 +20538,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -20702,6 +20813,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -20976,6 +21088,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -21250,6 +21363,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -21524,6 +21638,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -22145,6 +22260,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -22428,6 +22544,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -22711,6 +22828,7 @@
               ]
             }
           ],
+          "lobbyKind": "casual",
           "me": [
             {
               "faces": [
@@ -23137,6 +23255,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -23536,6 +23655,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -23835,6 +23955,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -24138,6 +24259,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -24441,6 +24563,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -24724,6 +24847,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -25007,6 +25131,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -25290,6 +25415,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -25573,6 +25699,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -25856,6 +25983,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -26139,6 +26267,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -26422,6 +26551,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -26705,6 +26835,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -26988,6 +27119,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -27271,6 +27403,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -27554,6 +27687,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -27837,6 +27971,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -28120,6 +28255,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -28403,6 +28539,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -28686,6 +28823,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -28969,6 +29107,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -29252,6 +29391,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [
@@ -29535,6 +29675,7 @@
               ]
             }
           ],
+          "lobbyKind": "private",
           "me": [
             {
               "faces": [

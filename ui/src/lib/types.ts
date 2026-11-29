@@ -16,6 +16,8 @@ export type HistoryRow = {
   games: number;
   unscored: number;
   lobby: string | null;
+  // The lobby itself: what the UI decides by (the private icon), whatever the words.
+  lobbyKind: LobbyKind | null;
   theirFaces: Face[];
   theirNames: string[];
   // Player ids of theirNames, same order, lower case.
@@ -61,13 +63,16 @@ export type ShellView = {
   sets: number;
   roster: Face[];
   status: string;
+  // What the status is; the bar's dot reads this, never the words.
+  statusKind: 'watching' | 'gameRunning' | 'fetching' | 'problem';
   firstStartNotice: boolean;
   account: string;
   accounts: AccountRow[];
   // The copy has somewhere to send a report: the top bar shows Report a bug.
   canFeedback: boolean;
   // Trouble worth a bug report, for the strip under the top bar; null during a game.
-  trouble: string | null;
+  // `id` names the reason whatever the language; the strip's × sends it back.
+  trouble: { id: string; text: string } | null;
 };
 
 export type Banner = { text: string };
@@ -106,6 +111,7 @@ export type StatRow = { label: string; mine: string; theirs: string; lead: Lead 
 export type Board = {
   score: [number, number];
   meta: string;
+  lobbyKind: LobbyKind | null;
   me: HeaderPlayer[];
   them: HeaderPlayer[];
   myTotalLabel: string;
@@ -171,6 +177,7 @@ export type HomeWindow = { today: [number, number]; week: number[] };
 // Characters. Mirrors crates/store/src/views/characters.rs.
 export type CharSort = 'games' | 'sets' | 'winrate' | 'time' | 'recent';
 export type Range = '7d' | '30d' | 'all';
+export const RANGES: Range[] = ['7d', '30d', 'all'];
 // `key`: the kept key (a slug, or `id:<hex>` for a champion the roster does not know). Lists are
 // keyed by it and it is what goes back to the app; two unknown champions share a face, never a key.
 export type RosterEntry = { key: string; face: Face; played: boolean; badge: string | null };
@@ -292,3 +299,5 @@ export type TrainingView = {
 export type LabSessionsPage = { rows: LabSession[]; nextBefore: number | null };
 // This week [Monday 00:00, next Monday 00:00) and the shown month's day boundaries (days + 1), UTC ms.
 export type TrainingWindow = { week: [number, number]; month: number[] };
+
+export type LobbyKind = 'casual' | 'private';

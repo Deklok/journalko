@@ -6,7 +6,7 @@ use journal_core::ids::LogTime;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use super::board::special_label;
+use super::words::{played_in, special_label, stat_labels, view_word, Lang, ViewWord};
 use super::read::Reader;
 use super::text::{average, duration, pct, record, thousands, win_share};
 use super::{Face, HistoryRow};
@@ -122,11 +122,11 @@ pub struct CharacterDetail {
     pub empty: bool,
 }
 
-pub(crate) fn share(games: u64, of: u64) -> String {
+pub(crate) fn share(games: u64, of: u64, lang: Lang) -> String {
     match (games, of) {
-        (_, 0) => "No games recorded yet".to_string(),
-        (0, _) => format!("Played in none of your {} games", thousands(of)),
-        _ => format!("Played in {} of your {} games", thousands(games), thousands(of)),
+        (_, 0) => view_word(ViewWord::NoGamesRecorded, lang).to_string(),
+        (0, _) => played_in(None, &thousands(of), lang),
+        _ => played_in(Some(&thousands(games)), &thousands(of), lang),
     }
 }
 
@@ -390,15 +390,16 @@ impl Reader {
     fn detail(&self, slug: &str, n: &Numbers, of: i64, specials: &Pairs, partners: &Pairs, against: &Pairs, from: i64) -> Result<CharacterDetail> {
         let games = n.games();
         let g = unsigned(games);
+        let [damage, hits, punishes, _, throws, saves, _] = stat_labels(self.lang);
         let mut per_game = vec![
-            Stat { label: "Damage".into(), value: average(unsigned(n.damage), g) },
-            Stat { label: "Hits".into(), value: average(unsigned(n.clean_hits), g) },
-            Stat { label: "Punishes".into(), value: average(unsigned(n.punish_hits), g) },
-            Stat { label: "Throws".into(), value: average(unsigned(n.throws), g) },
-            Stat { label: "Dyn. saves".into(), value: average(unsigned(n.saves), g) },
+            Stat { label: damage.into(), value: average(unsigned(n.damage), g) },
+            Stat { label: hits.into(), value: average(unsigned(n.clean_hits), g) },
+            Stat { label: punishes.into(), value: average(unsigned(n.punish_hits), g) },
+            Stat { label: throws.into(), value: average(unsigned(n.throws), g) },
+            Stat { label: saves.into(), value: average(unsigned(n.saves), g) },
         ];
         for (name, total, games) in specials {
-            let Some(label) = special_label(name) else {
+            let Some(label) = special_label(name, self.lang) else {
                 continue; // no name yet: hidden here, listed by the report
             };
             per_game.push(Stat { label: label.into(), value: average(unsigned(*total), unsigned(*games)) });
@@ -431,7 +432,7 @@ impl Reader {
         Ok(CharacterDetail {
             key: slug.to_string(),
             face: self.face_of_key(slug),
-            share: share(g, unsigned(of)),
+            share: share(g, unsigned(of), self.lang),
             sets: record(unsigned(n.sets_won), unsigned(n.sets_lost)),
             sets_pct: pct(unsigned(n.sets_won), unsigned(n.sets_lost)),
             games: record(unsigned(n.games_won), unsigned(n.games_lost)),
@@ -477,7 +478,7 @@ impl Reader {
         )?;
         let facts = self.facts(&found)?;
         let names = self.names_of(&facts)?;
-        let rows = facts.iter().map(|s| super::history_row(s, &names, &self.roster)).collect();
+        let rows = facts.iter().map(|s| super::history_row(s, &names, &self.roster, self.lang)).collect();
         Ok((rows, u32::try_from(total).unwrap_or(u32::MAX)))
     }
 }
@@ -735,7 +736,7 @@ mod tests {
 
     #[test]
     fn share_reads_like_the_mockup() {
-        assert_eq!(share(1_084, 1_204), "Played in 1,084 of your 1,204 games");
+        assert_eq!(share(1_084, 1_204, Lang::En), "Played in 1,084 of your 1,204 games");
     }
 
     #[test]

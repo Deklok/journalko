@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n/lang.svelte';
   import type { CharSort, RosterEntry } from '../lib/types';
   import Face from './Face.svelte';
 
@@ -18,13 +19,7 @@
     onpick: (slug: string) => void;
   } = $props();
 
-  const SORTS: [CharSort, string][] = [
-    ['games', 'Games'],
-    ['sets', 'Sets'],
-    ['winrate', 'Win %'],
-    ['time', 'Time'],
-    ['recent', 'Recent'],
-  ];
+  const SORTS: CharSort[] = ['games', 'sets', 'winrate', 'time', 'recent'];
   const COLUMNS = 4;
   let grid: HTMLElement | undefined = $state();
 
@@ -41,12 +36,12 @@
 </script>
 
 <section class="roster">
-  <div class="h">Your roster</div>
+  <div class="h">{t().yourRoster}</div>
   <div class="sorts">
-    <span class="lbl">Sort</span>
-    <div class="seg" role="group" aria-label="Sort the roster">
-      {#each SORTS as [s, name] (s)}
-        <button class:on={s === sort} aria-pressed={s === sort} onclick={() => onsort(s)}><span>{name}</span></button>
+    <span class="lbl">{t().sort}</span>
+    <div class="seg" role="group" aria-label={t().sortRoster}>
+      {#each SORTS as s (s)}
+        <button class:on={s === sort} aria-pressed={s === sort} onclick={() => onsort(s)}><span>{t().sorts[s]}</span></button>
       {/each}
     </div>
   </div>
