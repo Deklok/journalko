@@ -1,9 +1,9 @@
-// The words of the Send feedback dialog, and when its Send button works.
-export const TITLE = 'Send feedback';
+// The words of the Report a bug dialog, and when its Send button works.
+export const TITLE = 'Report a bug';
 export const LEAD =
-  "Tell me what happened or what you'd like. Your message goes to the developer with these files, so I can see what the app saw:";
+  "Tell me what went wrong. Your report goes to the developer with these files, so I can see what the app saw:";
 export const ATTACHED = [
-  'your message',
+  'what you wrote',
   "the app's log (game ids and states, no names)",
   'a summary of your journal: counts and states, no names',
   'app version and Windows version',
@@ -14,9 +14,25 @@ export const SENDING = 'Sending…';
 export const CANCEL = 'Cancel';
 export const SENT = 'Sent. Thanks!';
 // The top bar's button.
-export const OPEN = 'Feedback';
+export const OPEN = 'Report a bug';
 // The same bound as the app's: longer messages are refused there.
 export const MESSAGE_MAX = 4000;
+
+// The strip under the top bar when the app ran into trouble, and the dialog's text it opens with.
+export function stripText(reason: string): string {
+  return `Something looks wrong: ${reason}.`;
+}
+export const STRIP_CLOSE = 'Hide this';
+export function prefillFor(reason: string): string {
+  return `The app said: ${reason}.`;
+}
+
+// Escape closes the dialog only while nothing the player wrote would be lost: an empty box, or
+// one that still holds just the text it opened with.
+export function escapeCloses(message: string, prefill: string): boolean {
+  const text = message.trim();
+  return text === '' || text === prefill.trim();
+}
 
 // Send is off while the message is empty (spaces count as empty) or a send is running.
 export function canSend(message: string, sending: boolean): boolean {

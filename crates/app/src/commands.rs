@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::runtime::{Clock, SystemClock};
 use crate::startup::{self, RunKey, StartupView, UNAVAILABLE};
-use crate::{applog, feedback, first_start, tray};
+use crate::{applog, feedback, first_start, tray, trouble};
 use crate::watcher::store_error_text;
 use crate::window::OpenTimer;
 
@@ -104,8 +104,10 @@ pub struct ShellView {
     /// Every account in the journal, the one that played last first. With fewer than two the top
     /// bar shows no picker.
     pub accounts: Vec<AccountRow>,
-    /// The copy has somewhere to send feedback: the top bar shows Feedback.
+    /// The copy has somewhere to send a report: the top bar shows Report a bug.
     pub can_feedback: bool,
+    /// Trouble worth a bug report, for the strip under the top bar; none during a game.
+    pub trouble: Option<String>,
 }
 
 /// Never an error: without a readable journal (not tracking, none yet, being rebuilt) the bar
@@ -127,6 +129,7 @@ fn shell_for(data: Option<&DataDir>, status: String, account: Option<&str>) -> S
             account,
             accounts,
             can_feedback: false,
+            trouble: None,
         },
         None => {
             let roster = Roster::bundled().champions().into_iter().map(|(slug, name)| Face { slug, name }).collect();
@@ -140,6 +143,7 @@ fn shell_for(data: Option<&DataDir>, status: String, account: Option<&str>) -> S
                 account: String::new(),
                 accounts: Vec::new(),
                 can_feedback: false,
+                trouble: None,
             }
         }
     }
@@ -317,6 +321,7 @@ pub fn shell_view(app: AppHandle, account: Option<String>) -> Result<ShellView, 
     let placed = placement.as_ref().is_some_and(|p| p.placed());
     let mut view = shell_for(data.as_deref(), tray::last_status(), account.as_deref());
     view.can_feedback = feedback::can_send(placed);
+    view.trouble = trouble::current(&view.status, view.can_feedback);
     // Without a tracked data folder the choice could not be stored, so the notice would stay for good.
     if let (Some(data), Some(_)) = (data.as_deref(), placement) {
         view.first_start_notice = first_start::notice(placed, first_start::dismissed_this_run(), || first_start::stored(data));
@@ -324,20 +329,29 @@ pub fn shell_view(app: AppHandle, account: Option<String>) -> Result<ShellView, 
     Ok(view)
 }
 
-/// True once after the tray's Send feedback: the window then opens the dialog.
+/// The strip's ×: that reason stays hidden for the rest of this run.
+#[tauri::command(async)]
+pub fn dismiss_trouble(reason: String) {
+    trouble::dismiss(&reason);
+}
+
+/// True once after the tray's Report a bug: the window then opens the dialog.
 #[tauri::command(async)]
 pub fn take_feedback_request() -> bool {
     feedback::take_request()
 }
 
-/// Sends one feedback report and answers the text the dialog shows when it did not go out.
+/// The answer of a copy with nowhere to send a report.
+const NO_TARGET_TEXT: &str = "Couldn't send: this copy has no report address";
+
+/// Sends one bug report and answers the text the dialog shows when it did not go out.
 /// A copy with no target (not placed, and no test address in a test build) sends nothing.
 #[tauri::command(async)]
 pub fn send_feedback(app: AppHandle, message: String) -> Result<(), String> {
     use journal_sources::feedback::send;
     let placed = app.try_state::<Placement>().is_some_and(|p| p.placed());
     let Some(url) = feedback::target(placed) else {
-        return Err("Couldn't send: this copy has no feedback address".into());
+        return Err(NO_TARGET_TEXT.into());
     };
     let data = app.try_state::<DataDir>().map(|d| d.inner().clone());
     let status = tray::last_status();
@@ -596,6 +610,11 @@ mod tests {
     }
 
     #[test]
+    fn bug_words_a_copy_with_nowhere_to_send_says_so() {
+        assert_eq!(NO_TARGET_TEXT, "Couldn't send: this copy has no report address");
+    }
+
+    #[test]
     fn the_shell_never_fails_without_a_journal() {
         let tmp = tempfile::tempdir().unwrap();
         // Not tracking at all.
@@ -623,7 +642,7 @@ mod tests {
         let json = serde_json::to_value(&view).unwrap();
         let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "player", "roster", "sets", "sinceMs", "status"]);
+        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "player", "roster", "sets", "sinceMs", "status", "trouble"]);
     }
 
     /// The fixtures' last day (Sunday 2026-11-08, UTC) and its week.

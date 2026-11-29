@@ -1,15 +1,16 @@
 //! Fetch jobs: one attempt at a time, results written to `raw/` before anything decodes them.
 
 use journal_core::ids::{GameId, LogTime};
-use journal_core::machine::fetch::{step, FetchEffect, FetchInput, FetchState, Outcome, CLIENT_RECHECK_MS};
+use journal_core::machine::fetch::{step, FetchEffect, FetchInput, FetchState, GiveUp, Outcome, CLIENT_RECHECK_MS};
 use journal_sources::riot::FetchResult;
-use journal_store::journal::AnomalyClass;
+use journal_store::journal::{AnomalyClass, SummaryState};
 use journal_store::pipeline::{apply_summary, job_summary_state};
 use journal_store::rawfiles::write_if_absent;
 use journal_store::state::Job;
 use journal_store::Result;
 
 use super::{journal_of, Event, FetchOrder, Runtime};
+use crate::trouble::{self, Kind};
 
 impl Runtime {
     pub(super) fn fetch_in_flight(&self) -> Result<bool> {
@@ -90,8 +91,17 @@ impl Runtime {
         }
         self.state.save_job(game, &state)?;
         self.mark_changed();
+        // Only a live fetch notes trouble: a rebuild re-reading old files never passes here.
+        match state {
+            // Code 0 is the app's own refusal (an address off its allowlist), not Riot's.
+            FetchState::GaveUp(GiveUp::Rejected(code)) if code != 0 => trouble::note(self.trouble, Kind::Rejected(code)),
+            FetchState::GaveUp(GiveUp::Region) => trouble::note(self.trouble, Kind::Region),
+            _ => {}
+        }
         if state == FetchState::Done {
-            self.apply_done(game)?;
+            if self.apply_done(game)? == SummaryState::Unreadable {
+                trouble::note(self.trouble, Kind::Unreadable);
+            }
         } else {
             journal_of(&mut self.journal)?.set_summary_state(game, job_summary_state(&state))?;
         }
@@ -99,11 +109,10 @@ impl Runtime {
     }
 
     /// Puts a finished game's summary into the journal.
-    fn apply_done(&mut self, game: &GameId) -> Result<()> {
+    fn apply_done(&mut self, game: &GameId) -> Result<SummaryState> {
         self.mark_changed();
         let identities = self.state.identities()?;
-        apply_summary(journal_of(&mut self.journal)?, &self.places.data, game, &identities, &self.roster)?;
-        Ok(())
+        apply_summary(journal_of(&mut self.journal)?, &self.places.data, game, &identities, &self.roster)
     }
 
     /// Asks each open job, oldest first, whether it is time. Stops at the first attempt to start.
@@ -137,7 +146,10 @@ impl Runtime {
             }
             if state == FetchState::Done && state != job.state {
                 self.state.save_job(&job.game, &state)?;
-                self.apply_done(&job.game)?;
+                // A live result kept on disk while the watcher restarted: as live as `finish_fetch`.
+                if self.apply_done(&job.game)? == SummaryState::Unreadable {
+                    trouble::note(self.trouble, Kind::Unreadable);
+                }
             } else if state != job.state {
                 // The journal first: an error there must not cost a counted attempt.
                 journal_of(&mut self.journal)?.set_summary_state(&job.game, job_summary_state(&state))?;

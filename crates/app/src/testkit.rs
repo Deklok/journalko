@@ -58,11 +58,13 @@ pub struct FakeRiot {
     calls: Mutex<Vec<(String, i64)>>,
     /// The region given with each call, by game.
     regions: Mutex<Vec<(String, Option<String>)>>,
+    /// When set, every call that is not silent ends with this outcome and no body.
+    answer: Mutex<Option<Outcome>>,
 }
 
 impl FakeRiot {
     pub fn new(served: HashMap<String, Vec<u8>>, clock: &ManualClock) -> Arc<FakeRiot> {
-        Arc::new(FakeRiot { client: AtomicBool::new(true), silent: AtomicBool::new(false), served, clock: clock.clone(), calls: Mutex::new(Vec::new()), regions: Mutex::new(Vec::new()) })
+        Arc::new(FakeRiot { client: AtomicBool::new(true), silent: AtomicBool::new(false), served, clock: clock.clone(), calls: Mutex::new(Vec::new()), regions: Mutex::new(Vec::new()), answer: Mutex::new(None) })
     }
     pub fn set_client(&self, present: bool) {
         self.client.store(present, Ordering::SeqCst);
@@ -70,6 +72,9 @@ impl FakeRiot {
     /// A client that is present but does not answer: every call returns `NoClient`.
     pub fn set_silent(&self, silent: bool) {
         self.silent.store(silent, Ordering::SeqCst);
+    }
+    pub fn set_answer(&self, outcome: Option<Outcome>) {
+        *self.answer.lock().unwrap() = outcome;
     }
     pub fn total_calls(&self) -> usize {
         self.calls.lock().unwrap().len()
@@ -105,6 +110,9 @@ impl Riot for FakeRiot {
         self.regions.lock().unwrap().push((game.0.clone(), region.map(|k| k.as_str().to_string())));
         if self.silent.load(Ordering::SeqCst) {
             return FetchResult::of(Outcome::NoClient);
+        }
+        if let Some(outcome) = *self.answer.lock().unwrap() {
+            return FetchResult::of(outcome);
         }
         let body = self.served.get(&game.0).cloned();
         let outcome = if body.is_some() { Outcome::Saved } else { Outcome::NotPublished };
@@ -328,6 +336,8 @@ pub struct Rig {
     pub game: FakeGame,
     rt: Option<Runtime>,
     turn: Option<Turn>,
+    /// This rig's own trouble memory, so tests never share the app's.
+    pub trouble: &'static Mutex<crate::trouble::Memory>,
 }
 
 impl Rig {
@@ -348,7 +358,7 @@ impl Rig {
         };
         let clock = ManualClock::new(1_000_000);
         let riot = FakeRiot::new(served, &clock);
-        Rig { _tmp: tmp, places, clock, riot, game, rt: None, turn: None }
+        Rig { _tmp: tmp, places, clock, riot, game, rt: None, turn: None, trouble: fresh_trouble() }
     }
 
     /// Drops the runtime (if any) and starts a new one on the same folders.
@@ -358,8 +368,9 @@ impl Rig {
 
     pub fn restart_with(&mut self, wrap: impl FnOnce(RunLog) -> Box<dyn RunSink>) {
         self.kill();
-        let (rt, turn) =
+        let (mut rt, turn) =
             Runtime::start_with_sink(self.places.clone(), Box::new(self.clock.clone()), self.riot.clone(), wrap).unwrap();
+        rt.note_trouble_into(self.trouble);
         self.rt = Some(rt);
         self.turn = Some(turn);
     }
@@ -411,4 +422,21 @@ impl Rig {
     pub fn jobs(&self) -> Vec<Job> {
         jobs(&self.places)
     }
+
+    /// What the window would offer to report, with no tray problem and no game active.
+    pub fn trouble(&self) -> Option<String> {
+        self.trouble.lock().unwrap().current("Watching", false, true)
+    }
+
+    /// Forgets what this rig noted so far; the runtime notes into the new memory from now on.
+    pub fn forget_trouble(&mut self) {
+        self.trouble = fresh_trouble();
+        let memory = self.trouble;
+        self.rt().note_trouble_into(memory);
+    }
+}
+
+/// Leaked on purpose: a test's memory must outlive its runtime, and a test is short.
+fn fresh_trouble() -> &'static Mutex<crate::trouble::Memory> {
+    Box::leak(Box::new(Mutex::new(crate::trouble::Memory::new())))
 }

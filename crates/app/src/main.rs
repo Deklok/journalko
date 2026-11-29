@@ -12,6 +12,7 @@ mod startup;
 #[cfg(test)]
 mod testkit;
 mod tray;
+mod trouble;
 mod update;
 mod watcher;
 mod window;
@@ -99,7 +100,8 @@ fn main() {
             commands::rivals_view,
             commands::rival_detail,
             commands::send_feedback,
-            commands::take_feedback_request
+            commands::take_feedback_request,
+            commands::dismiss_trouble
         ])
         .setup(move |app| {
             // No copy was running: nothing to close, and nothing may start.

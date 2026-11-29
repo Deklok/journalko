@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { ATTACHED, CANCEL, LEAD, NEVER, OPEN, SEND, SENT, TITLE, canSend, submit } from './feedback';
+import { ATTACHED, CANCEL, LEAD, NEVER, OPEN, SEND, SENT, TITLE, canSend, escapeCloses, prefillFor, stripText, submit } from './feedback';
+import strip from '../components/TroubleStrip.svelte?raw';
+
+describe('trouble strip', () => {
+  it('NUDGE-prefill: the strip names the reason and the dialog opens with it, ready to send', () => {
+    const reason = "can't read the game log";
+    expect(stripText(reason)).toBe("Something looks wrong: can't read the game log.");
+    expect(prefillFor(reason)).toBe("The app said: can't read the game log.");
+    expect(canSend(prefillFor(reason), false)).toBe(true);
+  });
+
+  it('NUDGE-prefill: Escape closes an empty box or the untouched prefill, never added words', () => {
+    const prefill = prefillFor('x');
+    expect(escapeCloses('', '')).toBe(true);
+    expect(escapeCloses(prefill, prefill)).toBe(true);
+    expect(escapeCloses(`${prefill} it froze`, prefill)).toBe(false);
+    expect(escapeCloses('it froze', '')).toBe(false);
+  });
+
+  it('NUDGE-nosend: the strip never sends a report itself', () => {
+    expect(strip).not.toMatch(/sendFeedback|send_feedback|invoke/);
+  });
+});
 
 describe('feedback dialog', () => {
   it('FB-dialog: Send is off with an empty message', () => {
@@ -14,19 +36,19 @@ describe('feedback dialog', () => {
     expect(canSend('é'.repeat(4001), false)).toBe(false);
   });
 
-  it('FB-words: says the agreed words', () => {
-    expect(TITLE).toBe('Send feedback');
+  it('BUG-words: says the agreed words', () => {
+    expect(TITLE).toBe('Report a bug');
     expect(LEAD).toBe(
-      "Tell me what happened or what you'd like. Your message goes to the developer with these files, so I can see what the app saw:",
+      "Tell me what went wrong. Your report goes to the developer with these files, so I can see what the app saw:",
     );
     expect(ATTACHED).toEqual([
-      'your message',
+      'what you wrote',
       "the app's log (game ids and states, no names)",
       'a summary of your journal: counts and states, no names',
       'app version and Windows version',
     ]);
     expect(NEVER).toBe('Your journal itself never leaves this PC.');
-    expect([SEND, CANCEL, SENT, OPEN]).toEqual(['Send', 'Cancel', 'Sent. Thanks!', 'Feedback']);
+    expect([SEND, CANCEL, SENT, OPEN]).toEqual(['Send', 'Cancel', 'Sent. Thanks!', 'Report a bug']);
     const all = [TITLE, LEAD, NEVER, ...ATTACHED].join(' ').toLowerCase();
     for (const word of ['official', 'approved', 'safe', 'riot api']) expect(all).not.toContain(word);
   });

@@ -1,4 +1,4 @@
-//! Send feedback: the bundle a report carries and the one address it may go to.
+//! Report a bug: the bundle a report carries and the one address it may go to.
 //!
 //! The bundle holds the message, the app and Windows versions, the diagnostic report and the app's
 //! own log, scrubbed of user folders and web addresses. It never holds the journal, `state.db`,
@@ -19,7 +19,7 @@ const MESSAGE_MAX_CHARS: usize = 4_000;
 /// How much of the rotated log goes along: its newest part.
 const OLD_LOG_BYTES: usize = 256 * 1024;
 
-/// Set by the tray's Send feedback; taken by the window when it opens the dialog. A flag, not only
+/// Set by the tray's Report a bug; taken by the window when it opens the dialog. A flag, not only
 /// an event, so a window the click itself creates still opens on the dialog.
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 
@@ -38,7 +38,7 @@ pub(crate) fn target(placed: bool) -> Option<String> {
     feedback_target(placed, test_url)
 }
 
-/// Whether this copy has somewhere to send a report: what shows Send feedback in the tray and the top bar.
+/// Whether this copy has somewhere to send a report: what shows Report a bug in the tray and the top bar.
 pub(crate) fn can_send(placed: bool) -> bool {
     target(placed).is_some()
 }

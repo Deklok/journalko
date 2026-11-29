@@ -1,11 +1,15 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { sendFeedback } from '../lib/api';
-  import { ATTACHED, CANCEL, LEAD, MESSAGE_MAX, NEVER, SEND, SENDING, SENT, TITLE, canSend, submit } from '../lib/feedback';
-  let { onclose }: { onclose: () => void } = $props();
+  import { ATTACHED, CANCEL, LEAD, MESSAGE_MAX, NEVER, SEND, SENDING, SENT, TITLE, canSend, escapeCloses, submit } from '../lib/feedback';
+  // `prefill`: the trouble the app ran into, written in for the player; it can be sent as it is.
+  let { onclose, prefill = '' }: { onclose: () => void; prefill?: string } = $props();
   // How long "Sent. Thanks!" stays before the dialog closes.
   const SENT_SHOWN_MS = 1200;
-  let message = $state('');
+  // The text the dialog opened with; Escape compares against it even if the trouble changes since.
+  // svelte-ignore state_referenced_locally
+  const openedWith = prefill;
+  let message = $state(openedWith);
   let sending = $state(false);
   let sent = $state(false);
   let error = $state('');
@@ -30,8 +34,7 @@
   }
 
   function onkeydown(ev: KeyboardEvent) {
-    // Escape closes only an empty dialog, so a long message is never lost to one key.
-    if (ev.key === 'Escape' && !sending && message.trim() === '') onclose();
+    if (ev.key === 'Escape' && !sending && escapeCloses(message, openedWith)) onclose();
   }
 </script>
 

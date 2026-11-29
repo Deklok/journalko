@@ -227,6 +227,10 @@ pub struct Runtime {
     events: Vec<Event>,
     /// Set whenever the runtime writes to `journal.db`; handed out and cleared by `handle`.
     changed: bool,
+    /// Where live fetches note trouble worth a bug report.
+    trouble: &'static std::sync::Mutex<crate::trouble::Memory>,
+    /// Whether the last status saw a game active; a change reloads an open window's strip.
+    was_active: bool,
 }
 
 fn journal_of(journal: &mut Option<Journal>) -> Result<&mut Journal> {
@@ -280,6 +284,8 @@ impl Runtime {
             events: Vec::new(),
             // The first turn always reads as changed: a window opened before it may be stale.
             changed: true,
+            trouble: &crate::trouble::MEMORY,
+            was_active: false,
         };
         if skipped > 0 {
             rt.events.push(Event::RunFilesSkipped { count: skipped });
@@ -488,11 +494,32 @@ impl Runtime {
         Ok(LogTime(next))
     }
 
+    #[cfg(test)]
+    pub(crate) fn note_trouble_into(&mut self, memory: &'static std::sync::Mutex<crate::trouble::Memory>) {
+        self.trouble = memory;
+    }
+
     fn is_active(&self, now: LogTime) -> bool {
         self.last_bytes.is_some_and(|t| now.0 - t.0 < ACTIVE_WINDOW_MS)
     }
 
+    /// A game is active: it wrote to its log within the active window. While the log can't be read,
+    /// the file's own write time stands in for the bytes the tailer could not get.
+    fn game_active(&self, now: LogTime) -> bool {
+        if self.is_active(now) {
+            return true;
+        }
+        self.blocked_since.is_some() && log_written_within(&self.places.log_dir, now, ACTIVE_WINDOW_MS)
+    }
+
     fn status(&mut self, now: LogTime) -> Result<Status> {
+        // Set before any problem returns: a problem hides that a game is running.
+        let active = self.game_active(now);
+        crate::trouble::set_game_active_until(if active { now.0 + ACTIVE_WINDOW_MS } else { 0 });
+        if active != self.was_active {
+            self.was_active = active;
+            self.mark_changed();
+        }
         if blocked_long_enough(self.blocked_since, now) {
             return Ok(Status::Problem("can't read the game log".into()));
         }
@@ -538,4 +565,11 @@ impl Runtime {
         self.mark_changed();
         settle_jobs(journal_of(&mut self.journal)?, &self.places.data, &jobs, &identities, &self.roster)
     }
+}
+
+/// The live log's write time is within `window_ms` of `now`. Unknown (no file, no metadata) is false.
+fn log_written_within(log_dir: &std::path::Path, now: LogTime, window_ms: i64) -> bool {
+    let modified = std::fs::metadata(log_dir.join("Lion.log")).and_then(|m| m.modified());
+    let Ok(ms) = modified.map(|t| t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis())) else { return false };
+    now.0 - i64::try_from(ms).unwrap_or(i64::MAX) < window_ms
 }

@@ -245,8 +245,7 @@ fn plan(spec: &BigSpec, roster: &Roster) -> Vec<Set> {
         }
         clock += 60_000 + rng.below(600_000) as i64;
         let series = rng.uuid();
-        // The old opponent draw sat right after the series id; kept (value dropped) so the main
-        // sequence does not move.
+        // An unused draw: removing it would move every later draw, and with them the pinned totals.
         let _ = rng.below(400);
         let r = opp.below(100);
         let opponent = if r < 8 {

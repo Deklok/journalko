@@ -23,6 +23,7 @@ fn main() {
                 "rival_detail",
                 "send_feedback",
                 "take_feedback_request",
+                "dismiss_trouble",
             ])),
     )
     .unwrap();

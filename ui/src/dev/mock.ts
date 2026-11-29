@@ -110,6 +110,8 @@ export async function shellView(account?: string | null): Promise<ShellView> {
     firstStartNotice: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('notice') === '1' && !noticeGone,
     // The preview has no feedback address either; `#feedback=1` shows the button anyway.
     canFeedback: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('feedback') === '1',
+    // `#trouble=<text>` shows the trouble strip with that reason until its × is pressed.
+    trouble: mockTrouble(),
   };
 }
 
@@ -118,6 +120,16 @@ export async function sendFeedback(_message: string): Promise<void> {
   await new Promise((done) => setTimeout(done, 600));
   const fail = new URLSearchParams(window.location.hash.slice(1)).get('fail');
   if (fail) throw fail;
+}
+
+let troubleGone = '';
+function mockTrouble(): string | null {
+  const reason = typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('trouble');
+  return reason && reason !== troubleGone ? reason : null;
+}
+
+export function dismissTrouble(reason: string): void {
+  troubleGone = reason;
 }
 
 export function dismissFirstStartNotice(): void {

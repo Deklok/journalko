@@ -64,8 +64,10 @@ export type ShellView = {
   firstStartNotice: boolean;
   account: string;
   accounts: AccountRow[];
-  // The copy has somewhere to send feedback: the top bar shows Feedback.
+  // The copy has somewhere to send a report: the top bar shows Report a bug.
   canFeedback: boolean;
+  // Trouble worth a bug report, for the strip under the top bar; null during a game.
+  trouble: string | null;
 };
 
 export type Banner = { text: string };

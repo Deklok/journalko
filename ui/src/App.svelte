@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import {
     dismissFirstStartNotice,
+    dismissTrouble,
     onFeedbackRequested,
     onJournalChanged,
     onStatusChanged,
@@ -13,6 +14,7 @@
   } from './lib/api';
   import { initialAccount, step as accountStep, type AccountState } from './lib/account';
   import { dismissFirstStart } from './lib/firstStart';
+  import { prefillFor } from './lib/feedback';
   import { latest } from './lib/latest';
   import { initial, step, type Screen, type ScreenEvent } from './lib/screen';
   import type { ShellView } from './lib/types';
@@ -26,6 +28,7 @@
   import FirstStartNotice from './components/FirstStartNotice.svelte';
   import FeedbackDialog from './components/FeedbackDialog.svelte';
   import TopBar from './components/TopBar.svelte';
+  import TroubleStrip from './components/TroubleStrip.svelte';
   import Tooltip from './components/Tooltip.svelte';
   import { contextMenuAllowed } from './lib/tip';
 
@@ -45,7 +48,7 @@
   let tiles = 0;
   let pendingScope: number | null = null;
   let history: ReturnType<typeof History> | undefined = $state();
-  // Send feedback is open. When the first-start notice is also due, the notice shows first.
+  // Report a bug is open. When the first-start notice is also due, the notice shows first.
   let feedbackOpen = $state(false);
 
   // The tray asked for the dialog (once per click; the answer is false otherwise).
@@ -55,6 +58,20 @@
     } catch {
       // No request read: the tray item can be clicked again.
     }
+  }
+
+  // The strip's ×: hidden at once; the app keeps it hidden for the rest of its run.
+  async function hideTrouble(reason: string) {
+    // An answer already on its way still holds the reason: it is dropped, and one asked after the
+    // dismiss replaces it.
+    shells.start();
+    if (shell) shell = { ...shell, trouble: null };
+    try {
+      await dismissTrouble(reason);
+    } catch {
+      // Not kept by the app: the strip shows again on the next shell answer, and × works again.
+    }
+    loadShell();
   }
 
   async function send(e: ScreenEvent) {
@@ -201,6 +218,10 @@
 
 <div class="app" class:wide>
   <TopBar {shell} tab={screen.tab} ontab={(tab) => send({ t: 'tab', tab })} onaccount={pickAccount} onfeedback={() => (feedbackOpen = true)} />
+  {#if shell?.trouble}
+    {@const reason = shell.trouble}
+    <TroubleStrip {reason} onreport={() => (feedbackOpen = true)} ondismiss={() => hideTrouble(reason)} />
+  {/if}
   <!-- Rebuilt on a switch of account, so no filter, search or place in a list carries over. -->
   {#key account.switches}
   {#if screen.tab === 'home'}
@@ -264,7 +285,7 @@
   {/key}
 </div>
 {#if shell?.firstStartNotice}<FirstStartNotice ondismiss={gotIt} />
-{:else if feedbackOpen && shell}<FeedbackDialog onclose={() => (feedbackOpen = false)} />{/if}
+{:else if feedbackOpen && shell}<FeedbackDialog prefill={shell.trouble ? prefillFor(shell.trouble) : ''} onclose={() => (feedbackOpen = false)} />{/if}
 <Tooltip />
 
 <style>

@@ -36,6 +36,7 @@ pub fn status_text(status: &Status) -> String {
 static LAST_STATUS: Mutex<String> = Mutex::new(String::new());
 
 const OPEN_TEXT: &str = "Open JournalKO";
+const FEEDBACK_TEXT: &str = "Report a bug…";
 
 /// Keeps `text` as the last status; true when it differs from the one before.
 fn remember(last: &Mutex<String>, text: &str) -> bool {
@@ -150,12 +151,12 @@ fn toggle_startup(app: &AppHandle) {
 
 /// `startup`: the copy can start with Windows, so the switch is shown (unchecked until the registry
 /// has been read). `update`: the copy can update itself, so the update item is shown.
-/// `can_feedback`: the copy has somewhere to send a report, so Send feedback… is shown.
+/// `can_feedback`: the copy has somewhere to send a report, so Report a bug… is shown.
 pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", OPEN_TEXT, true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", "Status: Watching", false, None::<&str>)?;
     let rebuild = MenuItem::with_id(app, "rebuild", "Rebuild journal", true, None::<&str>)?;
-    let send_feedback = MenuItem::with_id(app, "feedback", "Send feedback…", true, None::<&str>)?;
+    let send_feedback = MenuItem::with_id(app, "feedback", FEEDBACK_TEXT, true, None::<&str>)?;
     let switch = if startup {
         Some(CheckMenuItem::with_id(app, "startup", "Start with Windows", true, false, None::<&str>)?)
     } else {
@@ -248,6 +249,11 @@ mod tests {
         assert_eq!(menu_ids(false, true, false), ["open", "status", "rebuild", "update", "quit"]);
         assert_eq!(menu_ids(true, false, false), ["open", "status", "rebuild", "startup", "quit"]);
         assert_eq!(menu_ids(false, false, false), ["open", "status", "rebuild", "quit"]);
+    }
+
+    #[test]
+    fn bug_words_the_tray_item_reads_report_a_bug() {
+        assert_eq!(FEEDBACK_TEXT, "Report a bug\u{2026}");
     }
 
     #[test]

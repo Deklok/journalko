@@ -16,9 +16,9 @@ use proptest::prelude::*;
 use super::*;
 use crate::testkit::*;
 
-const A: &str = "01.39.51"; // 237 lines: series a77ea608 (5 games), plus a spectated and an offline series
-const B: &str = "06.07.16"; // 846 lines: series ed8451e9 (22 games)
-const C: &str = "Lion-live"; // 1078 lines: series 04aa6bc5 and three more with summaries
+const A: &str = "01.39.51"; // series a77ea608 (5 games), plus a spectated and an offline series
+const B: &str = "06.07.16"; // series ed8451e9 (22 games)
+const C: &str = "Lion-live"; // series 04aa6bc5 and three more with summaries
 const SLOTS_MS: [i64; 5] = [15_000, 45_000, 120_000, 300_000, 900_000];
 
 fn served() -> std::collections::HashMap<String, Vec<u8>> {
@@ -375,7 +375,7 @@ fn a_garbage_summary_is_stored_and_flagged_unreadable() {
 
 #[test]
 fn spectated_and_training_games_are_never_fetched() {
-    // 703 lines: three online series next to spectated and offline ones.
+    // Three online series next to spectated and offline ones.
     let lines = fixture_lines("11.03-02.57.10");
     assert!(lines.iter().any(|l| l.contains("starting new spectated series")));
     assert!(lines.iter().any(|l| l.contains("starting new offline series")));
@@ -409,7 +409,7 @@ fn names_are_captured_only_from_a_replay_that_names_the_game() {
 
 const RIVAL: &str = "00000000-0000-5000-8000-000000000002";
 
-/// A rig that tracked the first game of part A, killed, with a names file for it that was never applied.
+/// A rig that tracked the first game of fixture A, killed, with a names file for it that was never applied.
 fn rig_with_unapplied_names(age: Option<std::time::Duration>) -> Rig {
     let lines = fixture_lines(A);
     let ends = game_ids(&lines, ended);
@@ -925,7 +925,7 @@ proptest! {
     }
 }
 
-/// Part A played to its first fetch, the game relaunched (the run closes, so no replay at start adds
+/// Fixture A played to its first fetch, the game relaunched (the run closes, so no replay at start adds
 /// the job back), then the job removed: a `pending` game with no job, as a rebuild leaves an old gvs game.
 fn rig_with_a_jobless_pending_game() -> (Rig, Job) {
     let lines = fixture_lines(A);
@@ -1379,7 +1379,6 @@ fn a_fetched_summary_outranks_the_player_line() {
     let mut rig = Rig::new(served());
     rig.play_all(&lines);
     assert_eq!(rig.jobs()[0].state, FetchState::Done);
-    // The summary was read as the fixture player: the run, its set and its game are that account's.
     // The summary was read as the fixture player: the run is that account's, and the line's
     // other answer is counted as one disagreement.
     assert_eq!(run_accounts(&rig), [FIXTURE_SELF]);
@@ -1405,3 +1404,78 @@ fn a_rebuild_under_a_run_with_no_lines_keeps_the_run() {
     assert_eq!(run_accounts(&rig), [OTHER_PLAYER]);
 }
 
+
+#[test]
+fn nudge_gaveup_a_live_fetch_that_riot_refuses_notes_its_reason() {
+    let lines = fixture_lines(A);
+    let mut rig = Rig::new(served());
+    rig.riot.set_answer(Some(Outcome::UnsupportedRegion));
+    rig.play_all(&lines);
+    assert_eq!(rig.trouble().as_deref(), Some("Riot's service has no stats for your region"));
+    let mut rig = Rig::new(served());
+    rig.riot.set_answer(Some(Outcome::Rejected(403)));
+    rig.play_all(&lines);
+    assert_eq!(rig.trouble().as_deref(), Some("Riot's service refused a game's stats (403)"));
+    // Code 0 is the app's own allowlist refusing an address: nothing Riot said.
+    let mut rig = Rig::new(served());
+    rig.riot.set_answer(Some(Outcome::Rejected(0)));
+    rig.play_all(&lines);
+    assert_eq!(rig.trouble(), None, "NUDGE-gaveup: the app's own refusal was blamed on Riot");
+}
+
+#[test]
+fn nudge_gate_a_log_that_cannot_be_read_but_is_still_written_counts_as_a_game() {
+    let mut rig = Rig::unstarted(served());
+    // A folder where Lion.log should be: reading fails, and its write time is just now.
+    std::fs::create_dir(rig.places.log_dir.join("Lion.log")).unwrap();
+    let now = SystemClock.now();
+    rig.clock.set(now);
+    rig.restart();
+    rig.rt().handle(Wake::Timer).unwrap();
+    assert!(rig.rt().game_active(now), "NUDGE-gate: a blocked log being written did not count as a game");
+    let later = LogTime(now.0 + 120_000);
+    assert!(!rig.rt().game_active(later));
+}
+
+
+#[test]
+fn nudge_unreadable_a_live_fetch_that_reads_garbage_notes_it() {
+    let lines = fixture_lines(A);
+    let first = game_ids(&lines, started).remove(0);
+    let mut all = served();
+    all.insert(first.0.clone(), b"<html>".to_vec());
+    let mut rig = Rig::new(all);
+    rig.play_all(&lines);
+    assert_eq!(rig.trouble().as_deref(), Some("a game's summary couldn't be read"), "NUDGE-unreadable");
+    // A rebuild reads the same garbage again from disk and notes nothing.
+    rig.forget_trouble();
+    let turn = rig.rt().handle(Wake::Rebuild).unwrap();
+    rig.set_turn(turn);
+    assert!(rig.report().contains("unreadable: 1"), "{}", rig.report());
+    assert_eq!(rig.trouble(), None, "NUDGE-quiet: a rebuild noted trouble");
+}
+
+#[test]
+fn nudge_quiet_normal_give_ups_note_nothing() {
+    // Out of attempts: every lookup said "not published".
+    let lines = fixture_lines(A);
+    let mut rig = Rig::new(Default::default());
+    rig.play_all(&lines);
+    assert!(rig.jobs().iter().all(|j| j.state == FetchState::GaveUp(GiveUp::OutOfAttempts)));
+    assert_eq!(rig.trouble(), None, "NUDGE-quiet: out of attempts noted trouble");
+    // Too old: the game ended more than a day before the app saw it.
+    let upto = first_line_with(&lines, is_fetch_wanted);
+    let mut rig = Rig::new(served());
+    rig.game.append(&lines[..=upto]);
+    rig.clock.set(LogTime(time_of(&lines[upto]).0 + 25 * 3_600_000));
+    rig.rt().handle(Wake::Log).unwrap();
+    assert_eq!(rig.jobs()[0].state, FetchState::GaveUp(GiveUp::TooOld));
+    assert_eq!(rig.trouble(), None, "NUDGE-quiet: too old noted trouble");
+    // A gvs game with no job, settled log-only at start.
+    let (mut rig, lost) = rig_with_a_jobless_pending_game();
+    rig.clock.set(LogTime(lost.ended_at.0 + 3 * 86_400_000));
+    rig.restart();
+    rig.drive_for(3_600_000);
+    assert!(rig.report().contains("log-only: 1"), "{}", rig.report());
+    assert_eq!(rig.trouble(), None, "NUDGE-quiet: a log-only gvs game noted trouble");
+}
