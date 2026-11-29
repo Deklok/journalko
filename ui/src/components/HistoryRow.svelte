@@ -47,6 +47,17 @@
   let sub = $derived(rowSub(row, Date.now(), dated));
 </script>
 
+<!-- The +N? mark sits beside the score, so a partly scored set keeps its two lines and the row its height. -->
+{#snippet score()}
+  <span class="top"
+    ><b>{row.score ? `${row.score[0]}-${row.score[1]}` : '–'}</b>{#if row.unscored > 0}<i
+        class="unscored"
+        use:tooltip={'Games without stats'}
+        aria-label="Games without stats">+{row.unscored}?</i
+      >{/if}</span
+  >
+{/snippet}
+
 {#if compact}
   <button
     class="c"
@@ -62,8 +73,8 @@
     onclick={() => onopen(row.seriesId)}
   >
     <span class="res">
-      <b>{row.score ? `${row.score[0]}-${row.score[1]}` : '–'}</b>
-      <small>{WORD[row.outcome]}{#if row.unscored > 0}<i class="unscored" use:tooltip={'Games without stats'} aria-label="Games without stats">+{row.unscored}?</i>{/if}</small>
+      {@render score()}
+      <small>{WORD[row.outcome]}</small>
     </span>
     {#if showMine}
       <span class="team">{#each row.myFaces as face}<Face {face} size="xs" side="me" />{/each}</span>
@@ -90,11 +101,8 @@
   onclick={() => onopen(row.seriesId)}
 >
   <span class="res">
-    <b>{row.score ? `${row.score[0]}-${row.score[1]}` : '–'}</b>
-    <small
-      >{WORD[row.outcome]}{#if row.unscored > 0}<i class="unscored" use:tooltip={'Games without stats'} aria-label="Games without stats">+{row.unscored} ?</i
-        >{/if}</small
-    >
+    {@render score()}
+    <small>{WORD[row.outcome]}</small>
   </span>
   {#if showMine}
     <span class="team">{#each row.myFaces as face}<Face {face} size="md" side="me" />{/each}</span>
@@ -136,7 +144,7 @@
     grid-template-columns: 74px 94px 22px 94px minmax(0, 1fr) 120px 150px 96px 62px;
   }
   .r.tight {
-    grid-template-columns: 66px 86px minmax(0, 1fr) 104px auto 64px;
+    grid-template-columns: 80px 86px minmax(0, 1fr) 104px auto 64px;
     gap: 8px;
   }
   .r.tight .md {
@@ -166,8 +174,6 @@
     white-space: nowrap;
   }
   .res small {
-    display: flex;
-    gap: 6px;
     margin-top: 2px;
     font: italic 700 10px var(--disp);
     letter-spacing: 0.14em;
@@ -176,10 +182,19 @@
   .res small:empty {
     display: none;
   }
+  .top {
+    display: flex;
+    align-items: baseline;
+    gap: 3px;
+    white-space: nowrap;
+  }
   .unscored {
     color: var(--dim);
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font: italic 600 10px var(--disp);
+    letter-spacing: 0.02em;
+  }
+  .c .unscored {
+    font-size: 9px;
   }
   .win .res {
     border-color: var(--me);
@@ -287,7 +302,7 @@
   /* The compact row, in the list beside an open set. */
   .c {
     display: grid;
-    grid-template-columns: 56px auto minmax(0, 1fr) 104px;
+    grid-template-columns: 66px auto minmax(0, 1fr) 104px;
     align-items: center;
     gap: 8px;
     width: 100%;
@@ -303,7 +318,7 @@
     text-align: left;
   }
   .c.both {
-    grid-template-columns: 56px auto 14px auto minmax(0, 1fr) 84px;
+    grid-template-columns: 66px auto 14px auto minmax(0, 1fr) 84px;
   }
   .c:hover {
     background: var(--panel2);
@@ -366,10 +381,10 @@
   @media (max-width: 640px) {
     .r {
       gap: 6px;
-      grid-template-columns: 62px 88px minmax(0, 1fr) 70px 84px 56px;
+      grid-template-columns: 72px 88px minmax(0, 1fr) 70px 84px 56px;
     }
     .r.both {
-      grid-template-columns: 62px 88px 16px 88px minmax(0, 1fr) 70px 84px 56px;
+      grid-template-columns: 72px 88px 16px 88px minmax(0, 1fr) 70px 84px 56px;
     }
     .res {
       padding-left: 10px;

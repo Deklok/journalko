@@ -48,8 +48,8 @@ fn rebuilding_every_fixture_matches_the_oracle() {
     assert_eq!(count(&conn, "SELECT count(*) FROM games"), 148);
     let by_summary = |s: &str| count(&conn, &format!("SELECT count(*) FROM games WHERE summary = '{s}'"));
     assert_eq!(by_summary("recorded"), 60);
-    assert_eq!(by_summary("pending"), 87);
-    assert_eq!(by_summary("none"), 1);
+    assert_eq!(by_summary("pending"), 88);
+    assert_eq!(by_summary("none"), 0);
     assert_eq!(by_summary("unreadable"), 0);
     let by_end = |s: &str| count(&conn, &format!("SELECT count(*) FROM sets WHERE end = '{s}'"));
     assert_eq!(by_end("after_game"), 31);
@@ -113,7 +113,7 @@ fn jobs_decide_between_pending_and_log_only() {
     }
     drop(rebuild(&data, &state).unwrap());
     let conn = Connection::open(data.journal_db()).unwrap();
-    assert_eq!(count(&conn, "SELECT count(*) FROM games WHERE summary = 'pending'"), 85);
+    assert_eq!(count(&conn, "SELECT count(*) FROM games WHERE summary = 'pending'"), 86);
     assert_eq!(count(&conn, "SELECT count(*) FROM games WHERE summary = 'log_only'"), 2);
     for game in &pending {
         let s: String =

@@ -19,13 +19,14 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::state::Job;
 use crate::{Result, StoreError};
 
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 // Schema 7: `lab_team_totals.sessions` and `lab_team_fuses.sessions` count series, no longer games, so a journal
 // kept by an older build must be rebuilt once.
 // Schema 8: `game_opps`, one row per opponent per game.
 // Schema 9: accounts. A `runs` table, the run of every set and lab game, who a recorded game was read as,
 // and an account on every row and in the key of every kept total.
-const _: () = assert!(SCHEMA_VERSION >= 9);
+// Schema 10: a gvs_failure game end asks for a fetch, so old journals rebuild once to mark those games `pending`.
+const _: () = assert!(SCHEMA_VERSION >= 10);
 
 /// Records bake in the names of `crates/core/roster.json`, so a change to it needs a rebuild:
 /// bump `SCHEMA_VERSION` and update this hash (the test below prints the new one).
@@ -627,6 +628,20 @@ impl Journal {
         Ok(games)
     }
 
+    /// Every ended game waiting for its summary, with when it ended. A rebuild marks a game `pending`
+    /// from its log alone, so some of these may have no fetch job yet.
+    pub fn pending_games(&self) -> Result<Vec<(GameId, LogTime)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT game_id, ended_at FROM games WHERE summary = 'pending' AND ended_at IS NOT NULL ORDER BY ended_at",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((GameId(r.get(0)?), LogTime(r.get(1)?))))?;
+        let mut games = Vec::new();
+        for row in rows {
+            games.push(row?);
+        }
+        Ok(games)
+    }
+
     pub(crate) fn set_started_at(&self, series: &SeriesId) -> Result<Option<LogTime>> {
         let at: Option<i64> =
             self.conn.query_row("SELECT started_at FROM sets WHERE series_id = ?1", [&series.0], |r| r.get(0)).optional()?;
@@ -767,8 +782,8 @@ mod tests {
     }
 
     #[test]
-    fn the_schema_is_version_9() {
-        assert_eq!(SCHEMA_VERSION, 9);
+    fn the_schema_is_version_10() {
+        assert_eq!(SCHEMA_VERSION, 10);
     }
 
     fn new_journal() -> (TempDir, Journal) {

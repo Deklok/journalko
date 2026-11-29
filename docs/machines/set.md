@@ -28,9 +28,9 @@ States:
 
 Effects:
 
-- `FetchWanted`: this game ended in a way that has a result file to download (Complete or
-  Disconnect). Every other way a game can end stores the result and fetches nothing. It is reported
-  once per game, even if the same game end arrives twice.
+- `FetchWanted`: this game ended in a way that has a result file to download (Complete,
+  Disconnect or GvsFailure). Every other way a game can end stores the result and fetches
+  nothing. It is reported once per game, even if the same game end arrives twice.
 - `SetClosed(AfterGame)`: the set ended normally, after a finished game.
 - `SetClosed(MidGame)`: the set ended during a game or during character select.
 - `SetClosed(Interrupted)`: the set was cut off, because another series started or the log rotated.
@@ -147,7 +147,7 @@ Notes:
 | series: GameEnded(last game, EndRequested) | Open(game 1 finished: Complete, game 2 finished: EndRequested) | (none) | - |
 | series: GameEnded(last game, SpectateCleanup) | Open(game 1 finished: Complete, game 2 finished: SpectateCleanup) | (none) | - |
 | series: GameEnded(last game, UnhandledTickManagerShutdown) | Open(game 1 finished: Complete, game 2 finished: UnhandledTickManagerShutdown) | (none) | - |
-| series: GameEnded(last game, GvsFailure) | Open(game 1 finished: Complete, game 2 finished: GvsFailure) | (none) | - |
+| series: GameEnded(last game, GvsFailure) | Open(game 1 finished: Complete, game 2 finished: GvsFailure) | FetchWanted | - |
 | series: GameEnded(last game, Other Whatever) | Open(game 1 finished: Complete, game 2 finished: Other Whatever) | (none) | - |
 | series: GameEnded(a game that is not the last game, Complete) | Open(game 1 finished: Complete, game 2 running) | Anomaly | - |
 | series: GameEnded(another series, Complete) | Open(game 1 finished: Complete, game 2 running) | Anomaly | - |
@@ -178,7 +178,7 @@ Notes:
 | series: GameEnded(last game, EndRequested) | Open(game 1 finished: EndRequested, options-changed flag set) | (none) | - |
 | series: GameEnded(last game, SpectateCleanup) | Open(game 1 finished: SpectateCleanup, options-changed flag set) | (none) | - |
 | series: GameEnded(last game, UnhandledTickManagerShutdown) | Open(game 1 finished: UnhandledTickManagerShutdown, options-changed flag set) | (none) | - |
-| series: GameEnded(last game, GvsFailure) | Open(game 1 finished: GvsFailure, options-changed flag set) | (none) | - |
+| series: GameEnded(last game, GvsFailure) | Open(game 1 finished: GvsFailure, options-changed flag set) | FetchWanted | - |
 | series: GameEnded(last game, Other Whatever) | Open(game 1 finished: Other Whatever, options-changed flag set) | (none) | - |
 | series: GameEnded(a game that is not the last game, Complete) | Open(game 1 running, options-changed flag set) | Anomaly | - |
 | series: GameEnded(another series, Complete) | Open(game 1 running, options-changed flag set) | Anomaly | - |

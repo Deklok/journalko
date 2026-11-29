@@ -289,6 +289,7 @@ impl Runtime {
         }
         let now = rt.clock.now();
         rt.replay_open_run(now)?;
+        rt.queue_jobless()?;
         rt.restart_jobs(now)?;
         rt.reapply_recent_names();
         let turn = rt.handle(Wake::Timer)?;
@@ -310,6 +311,7 @@ impl Runtime {
                 let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                 self.events.push(Event::Rebuilt { runs, ms });
                 self.mark_changed();
+                self.queue_jobless()?;
             }
             Wake::Log | Wake::Lockfile | Wake::Timer => {}
         }
@@ -503,6 +505,20 @@ impl Runtime {
             return Ok(Status::Fetching);
         }
         Ok(if self.is_active(now) { Status::GameRunning } else { Status::Watching })
+    }
+
+    /// A game the journal holds as `pending` with no fetch job (a rebuild marked it from its log,
+    /// after the job was lost or before its end result asked for one) gets the job it would have had.
+    /// Only `add_job`, once per game: the fetch machine decides from `ended_at` whether it is too old
+    /// to send, so this never sends and never steps a job.
+    fn queue_jobless(&mut self) -> Result<()> {
+        let pending = journal_of(&mut self.journal)?.pending_games()?;
+        for (game, ended_at) in pending {
+            if self.state.add_job(&game, ended_at, &new_job(ended_at), None)? {
+                self.mark_changed();
+            }
+        }
+        Ok(())
     }
 
     /// After a restart an attempt that was in flight is counted and rescheduled, unless its bytes

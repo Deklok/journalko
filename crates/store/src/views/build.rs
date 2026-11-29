@@ -165,7 +165,7 @@ fn note_for(state: TileState) -> Option<String> {
     match state {
         TileState::Recorded => None,
         TileState::Pending => Some("Stats are still downloading.".into()),
-        TileState::LogOnly => Some("No stats for this game: its summary was never published.".into()),
+        TileState::LogOnly => Some("No stats for this game: they couldn't be downloaded.".into()),
         TileState::Unreadable => Some("This game's summary could not be read.".into()),
         TileState::Running => Some("This game is being played.".into()),
     }
@@ -509,7 +509,7 @@ mod tests {
     }
 
     #[test]
-    fn each_unshown_game_says_why() {
+    fn gvs_tile_each_unshown_game_says_why() {
         let set = open_set(vec![
             unrecorded(1, SummaryState::LogOnly, true, Picks::default()),
             unrecorded(2, SummaryState::Unreadable, true, Picks::default()),
@@ -518,7 +518,7 @@ mod tests {
         let d = set_detail(&set, &names(), &Roster::bundled());
         let states: Vec<TileState> = d.tiles.iter().map(|t| t.state).collect();
         assert_eq!(states, [TileState::LogOnly, TileState::Unreadable, TileState::Running]);
-        assert_eq!(d.notes[1].as_deref(), Some("No stats for this game: its summary was never published."));
+        assert_eq!(d.notes[1].as_deref(), Some("No stats for this game: they couldn't be downloaded."), "GVS-tile: the log-only tile text");
         assert_eq!(d.notes[2].as_deref(), Some("This game's summary could not be read."));
         assert_eq!(d.notes[3].as_deref(), Some("This game is being played."));
     }

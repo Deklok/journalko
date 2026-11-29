@@ -42,6 +42,10 @@ expression: stories_for(&path)
       series: 0ff2458f-12b4-4a32-a0db-40ed9d3f31a5
       game: b71be46d-7b67-4b16-9dc8-7c662b7fa73b
       result: GvsFailure
+- at: 1793921622578
+  kind:
+    FetchWanted:
+      game: b71be46d-7b67-4b16-9dc8-7c662b7fa73b
 - at: 1793921626340
   kind:
     GameStarted:

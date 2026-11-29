@@ -10,7 +10,7 @@ use journal_core::machine::tracker::{Story, StoryKind};
 use journal_store::journal::Journal;
 use journal_store::pipeline::Pipeline;
 use journal_store::runlog::{Position, RunHeader, RunLog, RunSink};
-use journal_store::state::StateDb;
+use journal_store::state::{Job, StateDb};
 use proptest::prelude::*;
 
 use super::*;
@@ -925,6 +925,69 @@ proptest! {
     }
 }
 
+/// Part A played to its first fetch, the game relaunched (the run closes, so no replay at start adds
+/// the job back), then the job removed: a `pending` game with no job, as a rebuild leaves an old gvs game.
+fn rig_with_a_jobless_pending_game() -> (Rig, Job) {
+    let lines = fixture_lines(A);
+    let upto = first_line_with(&lines, is_fetch_wanted);
+    let mut rig = Rig::new(served());
+    rig.play(&lines[..=upto], 1);
+    let job = rig.jobs().remove(0);
+    rig.game.relaunch();
+    let turn = rig.rt().handle(Wake::Timer).unwrap();
+    rig.set_turn(turn);
+    rig.kill();
+    assert_eq!(StateDb::open(&rig.places.data.state_db()).unwrap().drop_open_jobs(std::slice::from_ref(&job.game)).unwrap(), 1);
+    assert!(rig.jobs().is_empty());
+    assert!(rig.report().contains("pending: 1"), "{}", rig.report());
+    assert_eq!(rig.riot.total_calls(), 0);
+    (rig, job)
+}
+
+#[test]
+fn gvs_jobless_a_pending_game_with_no_job_gets_one_job_at_start_and_keeps_it() {
+    let (mut rig, lost) = rig_with_a_jobless_pending_game();
+    rig.restart();
+    let jobs = rig.jobs();
+    assert_eq!(jobs.len(), 1, "GVS-jobless: the pending game got no job");
+    assert_eq!((&jobs[0].game, jobs[0].ended_at, &jobs[0].state), (&lost.game, lost.ended_at, &lost.state));
+    // A second start finds the job and leaves it as it was.
+    rig.restart();
+    assert_eq!(rig.jobs(), jobs);
+}
+
+#[test]
+fn gvs_jobless_a_rebuild_while_running_queues_the_job_too() {
+    let (mut rig, lost) = rig_with_a_jobless_pending_game();
+    rig.restart();
+    StateDb::open(&rig.places.data.state_db()).unwrap().drop_open_jobs(std::slice::from_ref(&lost.game)).unwrap();
+    let turn = rig.rt().handle(Wake::Rebuild).unwrap();
+    rig.set_turn(turn);
+    assert_eq!(rig.jobs().len(), 1, "GVS-jobless: a rebuild left the pending game with no job");
+}
+
+#[test]
+fn gvs_old_a_jobless_game_ended_days_ago_settles_log_only_with_no_request() {
+    let (mut rig, lost) = rig_with_a_jobless_pending_game();
+    rig.clock.set(LogTime(lost.ended_at.0 + 3 * 86_400_000));
+    rig.restart();
+    rig.drive_for(3_600_000);
+    assert_eq!(rig.riot.total_calls(), 0, "GVS-old: a game past the 24 h limit was looked up");
+    assert_eq!(rig.jobs()[0].state, FetchState::GaveUp(GiveUp::TooOld));
+    assert!(rig.report().contains("pending: 0  log-only: 1"), "{}", rig.report());
+}
+
+#[test]
+fn gvs_recent_a_jobless_game_ended_minutes_ago_gets_its_one_lookup() {
+    let (mut rig, lost) = rig_with_a_jobless_pending_game();
+    rig.clock.set(LogTime(lost.ended_at.0 + 600_000));
+    rig.restart();
+    rig.drive_for(3_600_000);
+    assert_eq!(rig.riot.calls_for(&lost.game), 1, "GVS-recent: a game under 24 h was not looked up once");
+    assert_eq!(rig.jobs()[0].state, FetchState::Done);
+    assert!(rig.report().contains("recorded: 1  pending: 0"), "{}", rig.report());
+}
+
 #[test]
 fn every_fixture_through_the_runtime_matches_the_oracle() {
     let mut rig = Rig::new(served());
@@ -937,13 +1000,13 @@ fn every_fixture_through_the_runtime_matches_the_oracle() {
         rig.drive_until(finish_time(&lines));
     }
     let report = rig.report();
-    assert!(report.contains("sets: 33  games: 148  recorded: 60  pending: 0  log-only: 87  unreadable: 0"), "{report}");
+    assert!(report.contains("sets: 33  games: 148  recorded: 60  pending: 0  log-only: 88  unreadable: 0"), "{report}");
     assert!(report.contains("anomalies: 0 tracking"), "{report}");
     let jobs = rig.jobs();
     assert_eq!(jobs.iter().filter(|j| j.state == FetchState::Done).count(), 60);
-    assert_eq!(jobs.iter().filter(|j| j.state == FetchState::GaveUp(GiveUp::OutOfAttempts)).count(), 87);
-    assert_eq!(jobs.len(), 147);
-    assert_eq!(rig.riot.total_calls(), 60 + 87 * 5);
+    assert_eq!(jobs.iter().filter(|j| j.state == FetchState::GaveUp(GiveUp::OutOfAttempts)).count(), 88);
+    assert_eq!(jobs.len(), 148);
+    assert_eq!(rig.riot.total_calls(), 60 + 88 * 5);
 }
 
 #[test]

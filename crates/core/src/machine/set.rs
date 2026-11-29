@@ -63,14 +63,13 @@ pub(crate) fn is_online(kind: &SeriesKind) -> bool {
     }
 }
 
-/// Complete and Disconnect end in a way that leaves a result file to download.
+/// Complete, Disconnect and GvsFailure end in a way that leaves a result file to download.
 fn wants_fetch(result: &GameResult) -> bool {
     match result {
-        GameResult::Complete | GameResult::Disconnect => true,
+        GameResult::Complete | GameResult::Disconnect | GameResult::GvsFailure => true,
         GameResult::EndRequested
         | GameResult::SpectateCleanup
         | GameResult::UnhandledTickManagerShutdown
-        | GameResult::GvsFailure
         | GameResult::Other(_) => false,
     }
 }
@@ -431,12 +430,19 @@ mod tests {
     }
 
     #[test]
+    fn gvs_fetch_a_gvs_failure_end_stores_and_wants_a_fetch() {
+        // GVS-fetch: the game server never confirmed the end, yet Riot keeps a summary for the game.
+        let (state, fx) = step(one_running(), &game_ended(SeriesKind::Online, "s1", "g1", GameResult::GvsFailure));
+        assert_eq!(state, open(vec![set_game("g1", 1, Some(GameResult::GvsFailure), false)], false));
+        assert_eq!(fx, vec![SetEffect::FetchWanted { game: gid("g1") }]);
+    }
+
+    #[test]
     fn open_game_ended_any_other_result_stores_without_a_fetch() {
         let results = [
             GameResult::EndRequested,
             GameResult::SpectateCleanup,
             GameResult::UnhandledTickManagerShutdown,
-            GameResult::GvsFailure,
             GameResult::Other("Whatever".to_string()),
         ];
         for result in results {
@@ -813,9 +819,9 @@ States:
 
 Effects:
 
-- `FetchWanted`: this game ended in a way that has a result file to download (Complete or
-  Disconnect). Every other way a game can end stores the result and fetches nothing. It is reported
-  once per game, even if the same game end arrives twice.
+- `FetchWanted`: this game ended in a way that has a result file to download (Complete,
+  Disconnect or GvsFailure). Every other way a game can end stores the result and fetches
+  nothing. It is reported once per game, even if the same game end arrives twice.
 - `SetClosed(AfterGame)`: the set ended normally, after a finished game.
 - `SetClosed(MidGame)`: the set ended during a game or during character select.
 - `SetClosed(Interrupted)`: the set was cut off, because another series started or the log rotated.

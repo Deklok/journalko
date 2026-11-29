@@ -3,7 +3,7 @@ source: crates/store/tests/golden.rs
 expression: report
 ---
 journal report
-sets: 33  games: 148  recorded: 60  pending: 87  log-only: 0  unreadable: 0
+sets: 33  games: 148  recorded: 60  pending: 88  log-only: 0  unreadable: 0
 lab: 11 sessions, 3h 34m active
 anomalies: 0 tracking, 0 cold start, 0 summary, 0 store, 0 account
 unnamed stats: none
@@ -122,7 +122,7 @@ unnamed stats: none
   G2 - complete pending
 2026-11-05 23:22:12  0-0  5 games  after_game  -  0ff2458f
   G1 - complete pending
-  G2 - gvs_failure none
+  G2 - gvs_failure pending
   G3 - complete pending
   G4 - complete pending
   G5 - complete pending

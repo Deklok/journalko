@@ -63,7 +63,7 @@ fn totals_across_all_fixture_logs() {
     assert_eq!(abandoned, 1);
     assert_eq!(closed.iter().map(|c| c.games.len()).sum::<usize>(), 148);
     let fetches = stories.iter().filter(|s| matches!(s.kind, StoryKind::FetchWanted { .. })).count();
-    assert_eq!(fetches, 147);
+    assert_eq!(fetches, 148);
 }
 
 #[test]
