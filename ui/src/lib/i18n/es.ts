@@ -16,6 +16,12 @@ export const es: Words = {
   somethingWrong: (reason) => `Algo no anda bien: ${reason}.`,
   hideThis: 'Ocultar',
 
+  // Update strip
+  updateReady: (version) => `JournalKO ${version} ya está disponible.`,
+  installRestart: 'Instalar y reiniciar',
+  updating: 'Actualizando...',
+  later: 'Más tarde',
+
   today: 'Hoy',
   yesterday: 'Ayer',
   months: ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'],

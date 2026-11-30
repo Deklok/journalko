@@ -117,6 +117,8 @@ export async function shellView(account?: string | null): Promise<ShellView> {
     canFeedback: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('feedback') === '1',
     // `#trouble=<text>` shows the trouble strip with that reason (its id is the text) until its × is pressed.
     trouble: mockTrouble(),
+    // `#update=<version>` shows the update strip for that version until its × is pressed.
+    update: mockUpdate(),
   };
 }
 
@@ -136,6 +138,23 @@ function mockTrouble(): { id: string; text: string } | null {
 
 export function dismissTrouble(id: string): void {
   troubleGone = id;
+}
+
+let updateGone = false;
+let updateInstalling = false;
+function mockUpdate(): ShellView['update'] {
+  const version = typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('update');
+  if (!version || updateGone) return null;
+  const notes = language.current === 'es' ? 'Avisa cuando hay una versión nueva.' : 'Tells you when a new version is out.';
+  return { version, notes, installing: updateInstalling };
+}
+
+export function installUpdate(): void {
+  updateInstalling = true;
+}
+
+export function dismissUpdate(): void {
+  updateGone = true;
 }
 
 export function dismissFirstStartNotice(): void {

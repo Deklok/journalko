@@ -16,6 +16,12 @@ export const en = {
   somethingWrong: (reason: string) => `Something looks wrong: ${reason}.`,
   hideThis: 'Hide this',
 
+  // Update strip
+  updateReady: (version: string) => `JournalKO ${version} is ready.`,
+  installRestart: 'Install and restart',
+  updating: 'Updating...',
+  later: 'Later',
+
   // Dates
   today: 'Today',
   yesterday: 'Yesterday',

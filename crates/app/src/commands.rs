@@ -19,7 +19,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::lang::Lang;
 use crate::runtime::{Clock, Status, SystemClock};
 use crate::startup::{self, RunKey, StartupView, UNAVAILABLE};
-use crate::{applog, feedback, first_start, lang, tray, trouble};
+use crate::{applog, feedback, first_start, lang, tray, trouble, update};
 use crate::watcher::store_error_text;
 use crate::window::OpenTimer;
 
@@ -121,6 +121,9 @@ pub struct ShellView {
     pub can_feedback: bool,
     /// Trouble worth a bug report, for the strip under the top bar; none during a game.
     pub trouble: Option<trouble::Trouble>,
+    /// A newer version waiting to be installed, for the strip under the trouble strip; none during a
+    /// game or for a day after its ×.
+    pub update: Option<update::UpdateOffer>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -165,6 +168,7 @@ fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Optio
             accounts,
             can_feedback: false,
             trouble: None,
+            update: None,
         },
         None => {
             let roster = Roster::bundled().champions().into_iter().map(|(slug, name)| Face { slug, name }).collect();
@@ -180,6 +184,7 @@ fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Optio
                 accounts: Vec::new(),
                 can_feedback: false,
                 trouble: None,
+                update: None,
             }
         }
     }
@@ -357,11 +362,27 @@ pub fn shell_view(app: AppHandle, account: Option<String>) -> Result<ShellView, 
     let mut view = shell_for(data.as_deref(), &status, lang, account.as_deref());
     view.can_feedback = feedback::can_send(placed);
     view.trouble = trouble::current(&status, view.can_feedback, lang);
+    view.update = app.try_state::<update::Updates>().and_then(|updates| updates.offer(trouble::game_active(), lang));
     // Without a tracked data folder the choice could not be stored, so the notice would stay for good.
     if let (Some(data), Some(_)) = (data.as_deref(), placement) {
         view.first_start_notice = first_start::notice(placed, first_start::dismissed_this_run(), || first_start::stored(data));
     }
     Ok(view)
+}
+
+/// The update strip's `Install and restart`: the tray's install, through the same machine, so
+/// however many clicks it is one install. The window comes back after it.
+#[tauri::command(async)]
+pub fn install_update(app: AppHandle) {
+    update::install_from_window(&app);
+}
+
+/// The update strip's ×: hidden for a day, then shown again while the update still waits.
+#[tauri::command(async)]
+pub fn dismiss_update(app: AppHandle) {
+    if let Some(updates) = app.try_state::<update::Updates>() {
+        updates.dismiss();
+    }
 }
 
 /// The strip's ×: that reason (by its id) stays hidden for the rest of this run.
@@ -706,7 +727,7 @@ mod tests {
         let json = serde_json::to_value(&view).unwrap();
         let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "player", "roster", "sets", "sinceMs", "status", "statusKind", "trouble"]);
+        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "player", "roster", "sets", "sinceMs", "status", "statusKind", "trouble", "update"]);
     }
 
     /// The fixtures' last day (Sunday 2026-11-08, UTC) and its week.

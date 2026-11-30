@@ -45,6 +45,8 @@ pub enum Word {
     ReportBugItem,
     RebuildJournal,
     StartWithWindows,
+    /// The tray switch for the automatic update checks.
+    CheckDaily,
     Quit,
     CheckForUpdates,
     CheckingForUpdates,
@@ -82,6 +84,8 @@ pub fn word(word: Word, lang: Lang) -> &'static str {
         (RebuildJournal, Lang::Es) => "Reconstruir diario",
         (StartWithWindows, Lang::En) => "Start with Windows",
         (StartWithWindows, Lang::Es) => "Iniciar con Windows",
+        (CheckDaily, Lang::En) => "Check for updates daily",
+        (CheckDaily, Lang::Es) => "Buscar actualizaciones a diario",
         (Quit, Lang::En) => "Quit",
         (Quit, Lang::Es) => "Salir",
         (CheckForUpdates, Lang::En) => "Check for updates",

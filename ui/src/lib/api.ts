@@ -69,6 +69,25 @@ export async function dismissTrouble(id: string): Promise<void> {
   return noApp();
 }
 
+// The update strip's `Install and restart`: the app installs through the same path as the tray.
+export async function installUpdate(): Promise<void> {
+  if (inApp()) return invoke<void>('install_update');
+  if (import.meta.env.DEV) return (await import('../dev/mock')).installUpdate();
+  return noApp();
+}
+
+// The update strip's ×: the app keeps the offer hidden for a day.
+export async function dismissUpdate(): Promise<void> {
+  if (inApp()) return invoke<void>('dismiss_update');
+  if (import.meta.env.DEV) return (await import('../dev/mock')).dismissUpdate();
+  return noApp();
+}
+
+// The update offer changed (found, moved to a newer version, installing, gone).
+export function onUpdateChanged(cb: () => void): () => void {
+  return onEvent('update-changed', cb);
+}
+
 // The tray's Report a bug… was clicked: on a request (and once at start, for a window the click
 // created), `cb` hears whether to open the dialog. True once per click.
 export function onFeedbackRequested(cb: () => void): () => void {

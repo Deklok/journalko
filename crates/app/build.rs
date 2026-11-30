@@ -25,6 +25,8 @@ fn main() {
                 "take_feedback_request",
                 "dismiss_trouble",
                 "set_language",
+                "install_update",
+                "dismiss_update",
             ])),
     )
     .unwrap();

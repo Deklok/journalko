@@ -106,10 +106,14 @@ pub fn dismiss(id: &str) {
     MEMORY.lock().unwrap_or_else(PoisonError::into_inner).dismiss(id);
 }
 
-pub fn current(status: &Status, can_send: bool, lang: Lang) -> Option<Trouble> {
+/// A game is running now: the strips under the top bar stay away during one.
+pub fn game_active() -> bool {
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    let active = i128::from(ACTIVE_UNTIL_MS.load(Ordering::Relaxed)) > now_ms as i128;
-    MEMORY.lock().unwrap_or_else(PoisonError::into_inner).current(status, active, can_send, lang)
+    i128::from(ACTIVE_UNTIL_MS.load(Ordering::Relaxed)) > now_ms as i128
+}
+
+pub fn current(status: &Status, can_send: bool, lang: Lang) -> Option<Trouble> {
+    MEMORY.lock().unwrap_or_else(PoisonError::into_inner).current(status, game_active(), can_send, lang)
 }
 
 #[cfg(test)]

@@ -104,7 +104,9 @@ fn main() {
             commands::send_feedback,
             commands::take_feedback_request,
             commands::dismiss_trouble,
-            commands::set_language
+            commands::set_language,
+            commands::install_update,
+            commands::dismiss_update
         ])
         .setup(move |app| {
             // No copy was running: nothing to close, and nothing may start.
@@ -126,15 +128,27 @@ fn main() {
             if let Some(placement) = placement {
                 app.manage(placement);
             }
-            tray::build(app.handle(), can_start_with_windows, can_update, feedback::can_send(can_update))?;
+            // Before the tray, which shows the switch; logged once the log is open. Without a data
+            // folder there is no switch and the checks stay on.
+            let check_off_stored = match places.as_ref().ok().filter(|_| can_update) {
+                Some((places, _)) => settings::read(&places.data, update::CHECK_OFF_KEY),
+                None => Ok(None),
+            };
+            let checks_on = update::checks_on(&check_off_stored);
+            let mut reopen = false;
+            tray::build(app.handle(), can_start_with_windows, can_update, feedback::can_send(can_update), checks_on)?;
             if can_update {
-                app.manage(update::Updates::default());
+                app.manage(update::Updates::new(checks_on));
             }
             match places {
                 Ok((places, riot_dir)) => {
                     applog::init(&places.data.diagnostics());
                     applog::info(concat!("JournalKO ", env!("CARGO_PKG_VERSION")));
                     lang::log_pick(language, stored.as_deref(), junk.as_deref());
+                    if let Err(e) = &check_off_stored {
+                        applog::warn(&format!("update: the daily switch cannot be read ({e}); checks stay on"));
+                    }
+                    reopen = can_update && update::take_reopen(&places.data);
                     match moved {
                         Some(folders::DataMove::Moved) => applog::info("data folder moved to the new name"),
                         Some(folders::DataMove::BothExist) => {
@@ -189,9 +203,13 @@ fn main() {
             if can_update {
                 // After the watcher, on both arms: the check runs in the background and its
                 // outcome never reaches the tracking status.
-                update::send(app.handle(), update::Event::CheckAsked);
+                if let Some(event) = update::at_start(checks_on) {
+                    update::send(app.handle(), event);
+                }
+                update::spawn_checker(app.handle());
             }
-            if launch == Launch::Window {
+            // An install the window started comes back with the window, also when Windows ran it.
+            if launch == Launch::Window || reopen {
                 window::open_logged(app.handle());
             }
             Ok(())

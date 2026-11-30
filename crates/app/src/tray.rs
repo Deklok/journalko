@@ -24,6 +24,8 @@ pub struct TrayItems {
     feedback: MenuItem<Wry>,
     /// Start with Windows; only for a placed copy. Its check follows the registry.
     startup: Option<CheckMenuItem<Wry>>,
+    /// The daily update checks; only for a copy that can update and has a data folder.
+    autocheck: Option<CheckMenuItem<Wry>>,
     /// Check for and install updates; only for a copy that can update itself. Its text follows
     /// the update state.
     update: Option<MenuItem<Wry>>,
@@ -92,6 +94,7 @@ struct ItemTexts {
     rebuild: &'static str,
     feedback: &'static str,
     startup: &'static str,
+    autocheck: &'static str,
     quit: &'static str,
 }
 
@@ -102,6 +105,7 @@ fn item_texts(status: &Status, lang: Lang) -> ItemTexts {
         rebuild: word(Word::RebuildJournal, lang),
         feedback: word(Word::ReportBugItem, lang),
         startup: word(Word::StartWithWindows, lang),
+        autocheck: word(Word::CheckDaily, lang),
         quit: word(Word::Quit, lang),
     }
 }
@@ -139,7 +143,7 @@ pub fn retext(app: &AppHandle) {
     let Some(items) = app.try_state::<TrayItems>() else { return };
     let (status, lang) = (last_status(), lang::current());
     // Destructured whole, so an item added to `ItemTexts` cannot be left out here.
-    let ItemTexts { open, status: line, rebuild, feedback, startup, quit } = item_texts(&status, lang);
+    let ItemTexts { open, status: line, rebuild, feedback, startup, autocheck, quit } = item_texts(&status, lang);
     let mut failed = false;
     for done in [
         items.open.set_text(open),
@@ -147,6 +151,7 @@ pub fn retext(app: &AppHandle) {
         items.rebuild.set_text(rebuild),
         items.feedback.set_text(feedback),
         items.startup.as_ref().map_or(Ok(()), |item| item.set_text(startup)),
+        items.autocheck.as_ref().map_or(Ok(()), |item| item.set_text(autocheck)),
         items.quit.set_text(quit),
     ] {
         failed |= done.is_err();
@@ -164,7 +169,8 @@ pub fn retext(app: &AppHandle) {
 }
 
 /// The menu, top to bottom. The switch is there only for a copy that can start with Windows, the
-/// update item only for a copy that can update itself.
+/// update item only for a copy that can update itself. The daily switch needs both: a copy that can
+/// start with Windows has a data folder to store it in.
 fn menu_ids(startup: bool, update: bool, can_feedback: bool) -> Vec<&'static str> {
     let mut ids = vec!["open", "status", "rebuild"];
     if can_feedback {
@@ -172,6 +178,9 @@ fn menu_ids(startup: bool, update: bool, can_feedback: bool) -> Vec<&'static str
     }
     if startup {
         ids.push("startup");
+    }
+    if startup && update {
+        ids.push("autocheck");
     }
     if update {
         ids.push("update");
@@ -220,6 +229,15 @@ fn click_update(app: &AppHandle) {
     }
 }
 
+/// The menu has already flipped the check; the switch holds from now on.
+fn toggle_autocheck(app: &AppHandle) {
+    let Some(Some(item)) = app.try_state::<TrayItems>().map(|items| items.autocheck.clone()) else { return };
+    match item.is_checked() {
+        Ok(on) => update::switch_checks(app, on),
+        Err(e) => applog::error(&format!("update: the daily switch cannot be read from the menu ({e})")),
+    }
+}
+
 /// The menu has already flipped the check. The registry work runs off the main thread, and the
 /// check is then set to what the registry holds, also when the switch failed.
 fn toggle_startup(app: &AppHandle) {
@@ -239,15 +257,22 @@ fn toggle_startup(app: &AppHandle) {
 /// `startup`: the copy can start with Windows, so the switch is shown (unchecked until the registry
 /// has been read). `update`: the copy can update itself, so the update item is shown.
 /// `can_feedback`: the copy has somewhere to send a report, so Report a bug… is shown.
-pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool) -> tauri::Result<()> {
+/// `checks_on`: the daily switch's stored state, its check.
+pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool, checks_on: bool) -> tauri::Result<()> {
     let lang = lang::current();
-    let ItemTexts { open, status, rebuild, feedback: feedback_text, startup: startup_text, quit } = item_texts(&last_status(), lang);
+    let ItemTexts { open, status, rebuild, feedback: feedback_text, startup: startup_text, autocheck: autocheck_text, quit } =
+        item_texts(&last_status(), lang);
     let open = MenuItem::with_id(app, "open", open, true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", status, false, None::<&str>)?;
     let rebuild = MenuItem::with_id(app, "rebuild", rebuild, true, None::<&str>)?;
     let send_feedback = MenuItem::with_id(app, "feedback", feedback_text, true, None::<&str>)?;
     let switch = if startup {
         Some(CheckMenuItem::with_id(app, "startup", startup_text, true, false, None::<&str>)?)
+    } else {
+        None
+    };
+    let autocheck = if startup && update {
+        Some(CheckMenuItem::with_id(app, "autocheck", autocheck_text, true, checks_on, None::<&str>)?)
     } else {
         None
     };
@@ -267,6 +292,7 @@ pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool) -
                 "rebuild" => Some(&rebuild),
                 "feedback" => Some(&send_feedback),
                 "startup" => switch.as_ref().map(|s| s as &dyn IsMenuItem<Wry>),
+                "autocheck" => autocheck.as_ref().map(|s| s as &dyn IsMenuItem<Wry>),
                 "update" => updater.as_ref().map(|u| u as &dyn IsMenuItem<Wry>),
                 "quit" => Some(&quit),
                 _ => None,
@@ -274,7 +300,7 @@ pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool) -
         })
         .collect();
     let menu = Menu::with_items(app, &items)?;
-    app.manage(TrayItems { menu, open, status, rebuild, feedback: send_feedback, startup: switch, update: updater, quit });
+    app.manage(TrayItems { menu, open, status, rebuild, feedback: send_feedback, startup: switch, autocheck, update: updater, quit });
     // Registered once: the app keeps every menu handler it is given, also those of an icon that
     // was removed, so registering it in `show` would run each click once more per restore.
     app.on_menu_event(|app, event| match event.id.as_ref() {
@@ -293,6 +319,7 @@ pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool) -
             let _ = app.emit("feedback-requested", ());
         }
         "startup" => toggle_startup(app),
+        "autocheck" => toggle_autocheck(app),
         "update" => click_update(app),
         "quit" => app.exit(0),
         _ => {}
@@ -333,9 +360,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn upd_menu_the_daily_switch_sits_between_start_with_windows_and_the_update_item() {
+        assert_eq!(menu_ids(true, true, false), ["open", "status", "rebuild", "startup", "autocheck", "update", "quit"]);
+        assert_eq!(item_texts(&Status::Watching, Lang::En).autocheck, "Check for updates daily");
+        assert_eq!(item_texts(&Status::Watching, Lang::Es).autocheck, "Buscar actualizaciones a diario");
+    }
+
+    #[test]
     fn the_update_item_sits_between_the_switch_and_quit() {
-        assert_eq!(menu_ids(true, true, false), ["open", "status", "rebuild", "startup", "update", "quit"]);
-        assert_eq!(menu_ids(false, true, false), ["open", "status", "rebuild", "update", "quit"]);
+        assert_eq!(menu_ids(false, true, false), ["open", "status", "rebuild", "update", "quit"], "no data folder, no daily switch");
         assert_eq!(menu_ids(true, false, false), ["open", "status", "rebuild", "startup", "quit"]);
         assert_eq!(menu_ids(false, false, false), ["open", "status", "rebuild", "quit"]);
     }
@@ -347,7 +380,7 @@ mod tests {
 
     #[test]
     fn fb_entry_send_feedback_sits_between_rebuild_and_the_switch() {
-        assert_eq!(menu_ids(true, true, true), ["open", "status", "rebuild", "feedback", "startup", "update", "quit"]);
+        assert_eq!(menu_ids(true, true, true), ["open", "status", "rebuild", "feedback", "startup", "autocheck", "update", "quit"]);
         assert_eq!(menu_ids(false, false, true), ["open", "status", "rebuild", "feedback", "quit"]);
     }
 
@@ -417,6 +450,7 @@ mod tests {
             rebuild: "Reconstruir diario",
             feedback: "Reportar un error\u{2026}",
             startup: "Iniciar con Windows",
+            autocheck: "Buscar actualizaciones a diario",
             quit: "Salir",
         };
         assert_eq!(item_texts(&Status::Watching, Lang::Es), expected, "every item reads Spanish after a switch");

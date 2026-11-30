@@ -4,9 +4,12 @@
   import {
     dismissFirstStartNotice,
     dismissTrouble,
+    dismissUpdate,
+    installUpdate,
     onFeedbackRequested,
     onJournalChanged,
     onStatusChanged,
+    onUpdateChanged,
     setDetail,
     shellView,
     takeFeedbackRequest,
@@ -29,6 +32,7 @@
   import FeedbackDialog from './components/FeedbackDialog.svelte';
   import TopBar from './components/TopBar.svelte';
   import TroubleStrip from './components/TroubleStrip.svelte';
+  import UpdateStrip from './components/UpdateStrip.svelte';
   import Tooltip from './components/Tooltip.svelte';
   import { contextMenuAllowed } from './lib/tip';
 
@@ -70,6 +74,31 @@
       await dismissTrouble(id);
     } catch {
       // Not kept by the app: the strip shows again on the next shell answer, and × works again.
+    }
+    loadShell();
+  }
+
+  // The update strip's ×: hidden at once; the app keeps it hidden for a day.
+  async function hideUpdate() {
+    shells.start();
+    if (shell) shell = { ...shell, update: null };
+    try {
+      await dismissUpdate();
+    } catch {
+      // Not kept by the app: the strip shows again on the next shell answer, and × works again.
+    }
+    loadShell();
+  }
+
+  // Marked installing at once, so a second click cannot reach the app; an answer already on its way
+  // is dropped. The shell read after the ask says what the app holds, also when it did not take it.
+  async function startUpdate() {
+    shells.start();
+    if (shell?.update) shell = { ...shell, update: { ...shell.update, installing: true } };
+    try {
+      await installUpdate();
+    } catch {
+      // Not taken: the read below turns the button back on.
     }
     loadShell();
   }
@@ -164,6 +193,7 @@
     // Both listeners read once as soon as they are registered; outside the app, read here.
     const offJournal = onJournalChanged(loadShell);
     const offStatus = onStatusChanged(loadShell);
+    const offUpdate = onUpdateChanged(loadShell);
     const offFeedback = onFeedbackRequested(trayFeedback);
     if (!('__TAURI_INTERNALS__' in window)) loadShell();
     // Dev builds only: the hash can name a set to open at load. The scope waits for the tile count.
@@ -192,6 +222,7 @@
       shells.stop();
       offJournal();
       offStatus();
+      offUpdate();
       offFeedback();
     };
   });
@@ -221,6 +252,10 @@
   {#if shell?.trouble}
     {@const trouble = shell.trouble}
     <TroubleStrip reason={trouble.text} onreport={() => (feedbackOpen = true)} ondismiss={() => hideTrouble(trouble.id)} />
+  {/if}
+  {#if shell?.update}
+    {@const offer = shell.update}
+    <UpdateStrip version={offer.version} notes={offer.notes} installing={offer.installing} oninstall={startUpdate} ondismiss={hideUpdate} />
   {/if}
   <!-- Rebuilt on a switch of account, so no filter, search or place in a list carries over. -->
   {#key account.switches}

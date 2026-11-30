@@ -73,6 +73,9 @@ export type ShellView = {
   // Trouble worth a bug report, for the strip under the top bar; null during a game.
   // `id` names the reason whatever the language; the strip's × sends it back.
   trouble: { id: string; text: string } | null;
+  // A newer version waiting to be installed, for the strip under the trouble strip; null during a
+  // game, for a day after its ×, and while none waits. `notes` is already in the app's language.
+  update: { version: string; notes: string | null; installing: boolean } | null;
 };
 
 export type Banner = { text: string };
