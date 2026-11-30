@@ -22,8 +22,10 @@ Rules (the reference timings the tests hold):
 - A new series or a rotation drops an open game.
 
 Cabinet training: an online game's end is held; the bot line that follows releases it, and from then on
-the series' games count at their end. A game start, a new series, Idle or a rotation before any bot line
-drops the held game, so a real online set never yields lab time.
+the series' games count at their end. A game start, a new series or a rotation before any bot line drops
+the held game, so a real online set never yields lab time. Idle with a game held waits one event: a bot line
+as the very next event releases it (training quit after one game writes it ~140 ms after Idle); a repeated
+Idle keeps it waiting; anything else drops it and is handled as with no session.
 
 ## No session
 
@@ -165,8 +167,26 @@ drops the held game, so a real online set never yields lab time.
 | PauseChanged(UNPAUSE) | Online, game held | (none) |
 | GameEnded | Online, game held | (none) |
 | BotController | Online practice, no game open | LabGame(c1) |
-| PhaseChanged(Idle) | No session | (none) |
+| PhaseChanged(Idle) | Online, game held, after close | (none) |
 | SeriesEndedNotice | Online, game held | (none) |
+| Rotated | No session | (none) |
+
+## Online, game held, after close (Idle came after the end)
+
+| Input | Next state | Output |
+|---|---|---|
+| SeriesStarted(Training) | Training, no game open | (none) |
+| SeriesStarted(Online) | Online, no game open | (none) |
+| SeriesStarted(Spectated, Bots, Replay) | No session | (none) |
+| ChampionSelected(LeftPoint or LeftAssist) | No session | (none) |
+| ModifierSelected(LeftPoint) | No session | (none) |
+| GameStarted | No session | (none) |
+| PauseChanged(PAUSE) | No session | (none) |
+| PauseChanged(UNPAUSE) | No session | (none) |
+| GameEnded | No session | (none) |
+| BotController | No session | LabGame(c1) |
+| PhaseChanged(Idle) | Online, game held, after close | (none) |
+| SeriesEndedNotice | No session | (none) |
 | Rotated | No session | (none) |
 
 ## Online practice, game open

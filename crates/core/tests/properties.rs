@@ -154,6 +154,43 @@ fn run_with(events: &[LogEventKind], copies: usize) -> Vec<Story> {
     stories
 }
 
+/// How one set ended: its series, its games, and whether it was dropped (cabinet training).
+struct SetEnding<'a> {
+    series: &'a SeriesId,
+    games: Vec<&'a GameId>,
+    dropped: bool,
+}
+
+/// Each set's final ending, in order. A set closed just before its late bot line is then dropped: that
+/// drop (same series, same games, the very next story) replaces the close.
+fn set_endings(stories: &[Story]) -> Vec<SetEnding<'_>> {
+    let mut endings: Vec<SetEnding> = Vec::new();
+    let mut previous_was_close = false;
+    for story in stories {
+        let is_close = matches!(story.kind, StoryKind::SetClosed(_));
+        match &story.kind {
+            StoryKind::SetClosed(c) => {
+                endings.push(SetEnding { series: &c.series, games: c.games.iter().map(|g| &g.game).collect(), dropped: false })
+            }
+            StoryKind::SetDropped { series, games } => {
+                let games: Vec<&GameId> = games.iter().collect();
+                if previous_was_close && endings.last().is_some_and(|e| e.series == series && e.games == games) {
+                    endings.pop();
+                }
+                endings.push(SetEnding { series, games, dropped: true });
+            }
+            StoryKind::GameStarted { .. }
+            | StoryKind::GameEnded { .. }
+            | StoryKind::FetchWanted { .. }
+            | StoryKind::SetAbandoned { .. }
+            | StoryKind::LabGame(_)
+            | StoryKind::Anomaly { .. } => {}
+        }
+        previous_was_close = is_close;
+    }
+    endings
+}
+
 fn run(events: Vec<LogEventKind>) -> Vec<Story> {
     run_with(&events, 1)
 }
@@ -238,11 +275,8 @@ proptest! {
             stories.extend(out);
         }
         stories.extend(tracker.rotated(at(events.len())).1);
-        let in_sets: HashSet<GameId> = stories
-            .iter()
-            .filter_map(|s| if let StoryKind::SetClosed(c) = &s.kind { Some(c) } else { None })
-            .flat_map(|c| c.games.iter().map(|g| g.game.clone()))
-            .collect();
+        let in_sets: HashSet<&GameId> =
+            set_endings(&stories).into_iter().filter(|e| !e.dropped).flat_map(|e| e.games).collect();
         // A game id that starts again after its end can tell a second lab story: the journal keeps lab
         // games by id, so that is stored once (and the real log never reuses a game id).
         for story in &stories {
@@ -266,21 +300,10 @@ proptest! {
         let (tracker, out) = tracker.rotated(at(events.len()));
         stories.extend(out);
         prop_assert_eq!(tracker, Tracker::new());
+        let endings = set_endings(&stories);
         for story in &stories {
             if let StoryKind::GameStarted { series, game, .. } = &story.kind {
-                let holding = stories
-                    .iter()
-                    .filter(|s| match &s.kind {
-                        StoryKind::SetClosed(c) => c.series == *series && c.games.iter().any(|g| g.game == *game),
-                        StoryKind::SetDropped { series: s, games } => s == series && games.contains(game),
-                        StoryKind::GameStarted { .. }
-                        | StoryKind::GameEnded { .. }
-                        | StoryKind::FetchWanted { .. }
-                        | StoryKind::SetAbandoned { .. }
-                        | StoryKind::LabGame(_)
-                        | StoryKind::Anomaly { .. } => false,
-                    })
-                    .count();
+                let holding = endings.iter().filter(|e| e.series == series && e.games.contains(&game)).count();
                 prop_assert_eq!(holding, 1, "game {:?} of {:?} is in {} closed or dropped sets", game, series, holding);
             }
         }

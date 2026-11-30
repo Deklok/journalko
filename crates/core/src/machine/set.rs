@@ -120,6 +120,10 @@ pub fn step(state: SetState, input: &SeriesEffect) -> (SetState, Vec<SetEffect>)
             }
             // Without an open set there is nothing to flag, or to drop.
             SeriesEffect::OptionsChanged { .. } | SeriesEffect::BecamePractice { .. } => (SetState::NoSet, Vec::new()),
+            // The set this series made was just closed: it was cabinet training after all.
+            SeriesEffect::PracticeAfterClose { series, games } => {
+                (SetState::NoSet, vec![SetEffect::SetDropped { series: series.clone(), games: games.clone() }])
+            }
             SeriesEffect::Anomaly { .. } => (SetState::NoSet, Vec::new()),
         },
         SetState::Open(mut set) => match input {
@@ -203,6 +207,8 @@ pub fn step(state: SetState, input: &SeriesEffect) -> (SetState, Vec<SetEffect>)
                     (SetState::NoSet, vec![SetEffect::SetDropped { series: set.series, games }])
                 }
             }
+            // It follows a close at once, so a set is never open by then.
+            SeriesEffect::PracticeAfterClose { .. } => (SetState::Open(set), anomaly("Open", "PracticeAfterClose")),
             SeriesEffect::Anomaly { .. } => (SetState::Open(set), Vec::new()),
         },
     }
@@ -276,6 +282,25 @@ mod tests {
         assert_eq!((state.clone(), fx), (SetState::NoSet, vec![]));
         let (state, fx) = step(state, &closed(SeriesKind::Practice, "s1", CloseHow::AfterGame));
         assert_eq!((state, fx), (SetState::NoSet, vec![]));
+    }
+
+    fn practice_after_close(series: &str) -> SeriesEffect {
+        SeriesEffect::PracticeAfterClose { series: sid(series), games: vec![gid("g1")] }
+    }
+
+    #[test]
+    fn set_closed_then_practice_the_just_closed_set_is_dropped() {
+        let (state, fx) = step(open(vec![set_game("g1", 1, Some(GameResult::EndRequested), false)], false), &closed(SeriesKind::Online, "s1", CloseHow::MidGame));
+        assert_eq!(state, SetState::NoSet);
+        assert!(matches!(&fx[..], [SetEffect::SetClosed(_)]), "{fx:?}");
+        let (state, fx) = step(state, &practice_after_close("s1"));
+        assert_eq!(state, SetState::NoSet);
+        assert_eq!(fx, vec![SetEffect::SetDropped { series: sid("s1"), games: vec![gid("g1")] }]);
+        // never while a set is open
+        let before = one_finished();
+        let (state, fx) = step(before.clone(), &practice_after_close("s1"));
+        assert_eq!(state, before);
+        assert_eq!(fx, vec![anomaly_fx("Open", "PracticeAfterClose")]);
     }
 
     #[test]
@@ -671,6 +696,7 @@ mod tests {
                 v.push(("series: OptionsChanged".into(), options_changed("s1", 1)));
                 v.push(("series: Closed(Online, AfterGame)".into(), closed(SeriesKind::Online, "s1", CloseHow::AfterGame)));
                 v.push(("series: BecamePractice".into(), became_practice("s1")));
+                v.push(("series: PracticeAfterClose".into(), practice_after_close("s1")));
             }
             SetState::Open(set) => {
                 v.push(("series: Opened(Online, another series)".into(), opened(SeriesKind::Online, "s2")));
@@ -724,6 +750,7 @@ mod tests {
                 ));
                 v.push(("series: BecamePractice(this series)".into(), became_practice("s1")));
                 v.push(("series: BecamePractice(another series)".into(), became_practice("s2")));
+                v.push(("series: PracticeAfterClose".into(), practice_after_close("s1")));
             }
         }
         v.extend(non_online_inputs());
@@ -829,6 +856,8 @@ Effects:
 - `SetDropped`: the set's series showed a bot controller (`BecamePractice`): it is cabinet training in
   a private lobby, not a set. The set and its games are removed and their fetches cancelled. Later
   games of that series are `Practice` and, like every other non-online input, change nothing.
+  Also after `PracticeAfterClose`: the bot line came right after the series closed, so the set just
+  closed is removed the same way.
 - `Anomaly`: an input the machine did not expect in that state. It is reported so a change in the
   game's log after a patch shows up. Usually nothing else happens; the rows where something
   does (`Opened` for another series while a set is open) say so in the Effects column.

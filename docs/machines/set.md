@@ -38,6 +38,8 @@ Effects:
 - `SetDropped`: the set's series showed a bot controller (`BecamePractice`): it is cabinet training in
   a private lobby, not a set. The set and its games are removed and their fetches cancelled. Later
   games of that series are `Practice` and, like every other non-online input, change nothing.
+  Also after `PracticeAfterClose`: the bot line came right after the series closed, so the set just
+  closed is removed the same way.
 - `Anomaly`: an input the machine did not expect in that state. It is reported so a change in the
   game's log after a patch shows up. Usually nothing else happens; the rows where something
   does (`Opened` for another series while a set is open) say so in the Effects column.
@@ -73,6 +75,7 @@ Notes:
 | series: OptionsChanged | NoSet | (none) | - |
 | series: Closed(Online, AfterGame) | NoSet | Anomaly | - |
 | series: BecamePractice | NoSet | (none) | - |
+| series: PracticeAfterClose | NoSet | SetDropped | - |
 | series: Opened(Spectated) | NoSet | (none) | - |
 | series: GameStarted(Offline, Training) | NoSet | (none) | - |
 | series: Anomaly | NoSet | (none) | - |
@@ -96,6 +99,7 @@ Notes:
 | series: Closed(Online, another series, AfterGame) | Open(no games) | Anomaly | - |
 | series: BecamePractice(this series) | NoSet | SetDropped | - |
 | series: BecamePractice(another series) | Open(no games) | Anomaly | - |
+| series: PracticeAfterClose | Open(no games) | Anomaly | - |
 | series: Opened(Spectated) | Open(no games) | (none) | - |
 | series: GameStarted(Offline, Training) | Open(no games) | (none) | - |
 | series: Anomaly | Open(no games) | (none) | - |
@@ -127,6 +131,7 @@ Notes:
 | series: Closed(Online, another series, AfterGame) | Open(game 1 finished: Complete) | Anomaly | - |
 | series: BecamePractice(this series) | NoSet | SetDropped | the closed set holds 1 game |
 | series: BecamePractice(another series) | Open(game 1 finished: Complete) | Anomaly | - |
+| series: PracticeAfterClose | Open(game 1 finished: Complete) | Anomaly | - |
 | series: Opened(Spectated) | Open(game 1 finished: Complete) | (none) | - |
 | series: GameStarted(Offline, Training) | Open(game 1 finished: Complete) | (none) | - |
 | series: Anomaly | Open(game 1 finished: Complete) | (none) | - |
@@ -158,6 +163,7 @@ Notes:
 | series: Closed(Online, another series, AfterGame) | Open(game 1 finished: Complete, game 2 running) | Anomaly | - |
 | series: BecamePractice(this series) | NoSet | SetDropped | the closed set holds 2 games |
 | series: BecamePractice(another series) | Open(game 1 finished: Complete, game 2 running) | Anomaly | - |
+| series: PracticeAfterClose | Open(game 1 finished: Complete, game 2 running) | Anomaly | - |
 | series: Opened(Spectated) | Open(game 1 finished: Complete, game 2 running) | (none) | - |
 | series: GameStarted(Offline, Training) | Open(game 1 finished: Complete, game 2 running) | (none) | - |
 | series: Anomaly | Open(game 1 finished: Complete, game 2 running) | (none) | - |
@@ -189,6 +195,7 @@ Notes:
 | series: Closed(Online, another series, AfterGame) | Open(game 1 running, options-changed flag set) | Anomaly | - |
 | series: BecamePractice(this series) | NoSet | SetDropped | the closed set holds 1 game |
 | series: BecamePractice(another series) | Open(game 1 running, options-changed flag set) | Anomaly | - |
+| series: PracticeAfterClose | Open(game 1 running, options-changed flag set) | Anomaly | - |
 | series: Opened(Spectated) | Open(game 1 running, options-changed flag set) | (none) | - |
 | series: GameStarted(Offline, Training) | Open(game 1 running, options-changed flag set) | (none) | - |
 | series: Anomaly | Open(game 1 running, options-changed flag set) | (none) | - |

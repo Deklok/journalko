@@ -49,6 +49,9 @@ struct Session {
     paused_at: Option<LogTime>,
     /// An online game that ended, waiting for the bot line.
     held: Option<LabGame>,
+    /// Idle came with a game held: only a bot line as the very next event releases it (the series
+    /// machine's `JustClosed`).
+    after_close: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +92,15 @@ fn open_session(kind: &SeriesKind, series: &SeriesId) -> Option<Session> {
         open: None,
         paused_at: None,
         held: None,
+        after_close: false,
     })
+}
+
+impl LabState {
+    /// Idle came with a game held: the next event decides whether it was practice.
+    pub(crate) fn waits_after_close(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.after_close)
+    }
 }
 
 fn keep(s: Session) -> LabState {
@@ -110,6 +121,16 @@ pub fn step(state: LabState, input: LabInput, at: LogTime) -> (LabState, Option<
         LabInput::Rotated => return (LabState::default(), None),
         LabInput::Line(kind) => kind,
     };
+    if s.after_close {
+        if matches!(kind, LogEventKind::BotController) {
+            return (LabState::default(), s.held.take());
+        }
+        // A repeated Idle changes nothing, as in the series machine.
+        if matches!(kind, LogEventKind::PhaseChanged(Phase::Idle)) {
+            return (keep(s), None);
+        }
+        return step(LabState::default(), input, at);
+    }
     if s.closing {
         return closing_step(s, kind, at);
     }
@@ -142,7 +163,8 @@ pub fn step(state: LabState, input: LabInput, at: LogTime) -> (LabState, Option<
             // The team is the left side's picks, as offline; online (cabinet training) the player may sit on
             // the right, and then only the right side has picks.
             let left = (s.point.clone(), s.assist.clone(), s.fuse.clone());
-            let no_left = left == (None, None, None);
+            // Champions decide the side: a cabinet player on the right can still log a fuse for the left dummy.
+            let no_left = left.0.is_none() && left.1.is_none();
             let (point, assist, fuse) = if s.online && no_left { s.right.clone() } else { left };
             // A second start replaces the open game: the timer restarts, as in the earlier prototype.
             s.open = Some(OpenGame { game: game.clone(), start: at, paused_ms: 0, point, assist, fuse });
@@ -245,11 +267,14 @@ fn closing_step(mut s: Session, kind: &LogEventKind, at: LogTime) -> (LabState, 
     }
 }
 
-/// The series closed. With no game open the session is over (a held game goes with it); with a game
-/// open, that game's end still counts and then ends the session.
+/// The series closed. With a game open, that game's end still counts and then ends the session. With a
+/// game held, the very next event decides it (a bot line releases it). Otherwise the session is over.
 fn close(mut s: Session) -> (LabState, Option<LabGame>) {
     if s.open.is_some() {
         s.closing = true;
+        (keep(s), None)
+    } else if s.held.is_some() {
+        s.after_close = true;
         (keep(s), None)
     } else {
         (LabState::default(), None)
@@ -570,8 +595,9 @@ mod tests {
         let (_, games) = step(state, LabInput::Line(&bot()), LogTime(61_000));
         assert_eq!(games.map(|g| (g.game, g.ended_at)), Some((gid("c1"), LogTime(60_000))));
 
-        // A game start, a series start, Idle or a rotation before any bot line drops the held game.
-        for next in [Some(start("c2")), Some(online("o2")), Some(training("t2")), Some(idle()), None] {
+        // A game start, a series start or a rotation before any bot line drops the held game (Idle: the
+        // `lab_*_after_idle` tests).
+        for next in [Some(start("c2")), Some(online("o2")), Some(training("t2")), None] {
             let mut events: Vec<(i64, Option<LogEventKind>)> =
                 picked(online("o1")).into_iter().map(|(t, k)| (t, Some(k))).collect();
             events.extend([(0, Some(start("c1"))), (60, Some(end("c1"))), (61, next.clone()), (62, Some(bot())), (70, Some(end("c2")))]);
@@ -587,7 +613,9 @@ mod tests {
             let from = 100 * i as i64;
             events.extend([(from, start(id)), (from + 60, end(id)), (from + 61, LogEventKind::PhaseChanged(Phase::PostMatch))]);
         }
-        events.extend([(300, LogEventKind::SeriesEndedNotice), (301, idle()), (302, bot()), (303, bot())]);
+        // In the real order: Idle, then the notice a few seconds later. A real set writes no bot line; one
+        // that came after the notice would not be this series'.
+        events.extend([(300, idle()), (301, LogEventKind::SeriesEndedNotice), (302, bot()), (303, bot())]);
         let (state, games) = run(events);
         assert!(games.is_empty(), "{games:?}");
         assert_eq!(state, LabState::default());
@@ -663,6 +691,27 @@ mod tests {
     }
 
     #[test]
+    fn lab_bot_after_idle_releases_the_held_game() {
+        // One game of cabinet training quit without a reset: end, Idle, then the bot pair.
+        let (state, games) = run(with(picked(online("o1")), vec![(0, start("c1")), (10, pause()), (20, unpause()), (60, end("c1")), (61, idle()), (61, idle()), (62, bot()), (63, bot())]));
+        assert_eq!(games.iter().map(|g| (g.game.0.as_str(), g.active_ms)).collect::<Vec<_>>(), vec![("c1", 50_000)]);
+        assert_eq!(state, LabState::default());
+    }
+
+    #[test]
+    fn lab_other_after_idle_drops_the_held_game() {
+        for next in [LogEventKind::SeriesEndedNotice, LogEventKind::ConnectionClosed, start("c2")] {
+            let (state, games) = run(with(picked(online("o1")), vec![(0, start("c1")), (60, end("c1")), (61, idle()), (62, next.clone()), (63, bot())]));
+            assert!(games.is_empty(), "{next:?}: {games:?}");
+            assert_eq!(state, LabState::default(), "{next:?}");
+        }
+        // A new series right after is opened as usual.
+        let (state, games) = run(with(picked(online("o1")), vec![(0, start("c1")), (60, end("c1")), (61, idle()), (62, training("t2"))]));
+        assert!(games.is_empty());
+        assert_eq!(state_label(&state), "Training, no game open");
+    }
+
+    #[test]
     fn a_cabinet_player_on_the_right_keeps_his_team() {
         // Online logs carry the local player's picks only, on whichever side they sit.
         let mut events = vec![
@@ -675,6 +724,17 @@ mod tests {
         let (_, games) = run(events);
         assert_eq!(games.len(), 1);
         assert_eq!((games[0].point.clone(), games[0].assist.clone(), games[0].fuse.clone()), (Some(guid(SETT)), Some(guid(LUX)), Some(guid(FUSE))));
+        // A fuse picked for the left dummy, with no left champions, still leaves the right side as the team.
+        let mut events = vec![
+            (-5, online("o3")),
+            (-4, fuse(Slot::LeftPoint, 8)),
+            (-3, pick(Slot::RightPoint, LUX)),
+            (-2, pick(Slot::RightAssist, THRESH)),
+            (-1, fuse(Slot::RightPoint, FUSE)),
+        ];
+        events.extend(cabinet_game("c3", 0));
+        let (_, games) = run(events);
+        assert_eq!((games[0].point.clone(), games[0].assist.clone(), games[0].fuse.clone()), (Some(guid(LUX)), Some(guid(THRESH)), Some(guid(FUSE))), "lab-right-side-left-fuse");
         // With picks on both sides the left ones are the team, as offline.
         let mut events = vec![(-6, online("o2")), (-5, pick(Slot::LeftPoint, THRESH)), (-4, pick(Slot::RightPoint, SETT))];
         events.extend(cabinet_game("c2", 0));
@@ -703,6 +763,7 @@ mod tests {
             ("Online, no game ended yet", at(picked(online("o1")))),
             ("Online, game open", at(with(picked(online("o1")), vec![(0, start("c1"))]))),
             ("Online, game held (ended, no bot line yet)", at(with(picked(online("o1")), vec![(0, start("c1")), (60, end("c1"))]))),
+            ("Online, game held, after close (Idle came after the end)", at(with(picked(online("o1")), vec![(0, start("c1")), (60, end("c1")), (61, idle())]))),
             ("Online practice, game open", at(with(with(picked(online("o1")), cabinet_game("c1", 0)), vec![(100, start("c2"))]))),
         ]
     }
@@ -743,6 +804,9 @@ mod tests {
         if s.closing {
             label.push_str(", closing");
         }
+        if s.after_close {
+            label.push_str(", after close");
+        }
         label
     }
 
@@ -767,8 +831,10 @@ Rules (the reference timings the tests hold):
 - A new series or a rotation drops an open game.
 
 Cabinet training: an online game's end is held; the bot line that follows releases it, and from then on
-the series' games count at their end. A game start, a new series, Idle or a rotation before any bot line
-drops the held game, so a real online set never yields lab time.
+the series' games count at their end. A game start, a new series or a rotation before any bot line drops
+the held game, so a real online set never yields lab time. Idle with a game held waits one event: a bot line
+as the very next event releases it (training quit after one game writes it ~140 ms after Idle); a repeated
+Idle keeps it waiting; anything else drops it and is handled as with no session.
 ";
 
     fn render_table() -> String {

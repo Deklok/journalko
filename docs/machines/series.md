@@ -35,6 +35,11 @@ Effects:
   lobby, not a set: the series becomes `Practice` and is reported once. Its games go on being
   reported, as `Practice`. Before any of its games has ended the line changes nothing: offline
   training writes it just after its own Idle, and a new online series can start in that moment.
+- `PracticeAfterClose`: the bot controller line came as the very next event after an online series
+  closed with its last game finished (`JustClosed`). Cabinet training quit after one game, with no
+  reset, writes it about 140 ms after Idle; a real set never writes one. The set machine drops the
+  set it just closed. A repeated Idle keeps it waiting; any other event first and the close stands:
+  the event is handled as in `None`.
 - `Anomaly`: an input the machine has no rule for in that state. Nothing else changes and the anomaly
   is counted, so a game patch that changes the log shows up.
 
@@ -138,7 +143,7 @@ Notes:
 | GameEnded(an earlier game of this series, Complete) | Active(Online, PostMatch, game 2 finished) | (none) | - |
 | GameEnded(a game not in this series, Complete) | Active(Online, PostMatch, game 2 finished) | Anomaly | - |
 | GameEnded(a game not in this series, SpectateCleanup) | Active(Online, PostMatch, game 2 finished) | (none) | - |
-| PhaseChanged(Idle) | None | Closed(AfterGame) | - |
+| PhaseChanged(Idle) | JustClosed(Online, last game finished) | Closed(AfterGame) | - |
 | PhaseChanged(Pregame) | Active(Online, Pregame, between games: game 2 finished) | OptionsChanged(before game 3) | - |
 | PhaseChanged(InGame) | Active(Online, InGame, game 2 finished) | (none) | - |
 | PhaseChanged(PostMatch) | Active(Online, PostMatch, game 2 finished) | (none) | - |
@@ -192,7 +197,7 @@ Notes:
 | GameEnded(an earlier game of this series, Complete) | Active(Online, Pregame, between games: game 2 finished) | (none) | - |
 | GameEnded(a game not in this series, Complete) | Active(Online, Pregame, between games: game 2 finished) | Anomaly | - |
 | GameEnded(a game not in this series, SpectateCleanup) | Active(Online, Pregame, between games: game 2 finished) | (none) | - |
-| PhaseChanged(Idle) | None | Closed(MidGame) | - |
+| PhaseChanged(Idle) | JustClosed(Online, last game finished) | Closed(MidGame) | - |
 | PhaseChanged(Pregame) | Active(Online, Pregame, between games: game 2 finished) | (none) | - |
 | PhaseChanged(InGame) | Active(Online, InGame, game 2 finished) | (none) | - |
 | PhaseChanged(PostMatch) | Active(Online, PostMatch, game 2 finished) | (none) | - |
@@ -340,3 +345,24 @@ Notes:
 | PauseChanged(PAUSE) | Active(Practice, InGame, game 2 finished) | (none) | - |
 | Unrecognized | Active(Practice, InGame, game 2 finished) | Anomaly | - |
 | Rotated | None | Closed(Rotated) | - |
+
+## JustClosed(Online, last game finished)
+
+| Input | Next state | Effects | Recorded |
+|---|---|---|---|
+| SeriesStarted | Active(Online, Idle, no games yet) | Opened | new series with empty picks |
+| GameStarted | None | Anomaly | - |
+| GameEnded(Complete) | None | (none) | - |
+| PhaseChanged(Idle) | JustClosed(Online, last game finished) | (none) | - |
+| PhaseChanged(Pregame) | None | (none) | - |
+| PhaseChanged(InGame) | None | (none) | - |
+| PhaseChanged(PostMatch) | None | (none) | - |
+| ChampionSelected | None | (none) | - |
+| ModifierSelected | None | (none) | - |
+| RunbackSelected(Accepted) | None | (none) | - |
+| SeriesEndedNotice | None | (none) | - |
+| ConnectionClosed | None | (none) | - |
+| BotController | None | PracticeAfterClose | - |
+| PauseChanged(PAUSE) | None | (none) | - |
+| Unrecognized | None | Anomaly | - |
+| Rotated | None | (none) | - |

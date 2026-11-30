@@ -1169,6 +1169,46 @@ fn a_dropped_set_makes_no_request() {
     assert!(report.contains("anomalies: 0 tracking"), "{report}");
 }
 
+/// Cabinet training quit after one game with no reset (ids made up, address masked): the series goes
+/// Idle before its bot lines. The end is `complete` here, so a fetch is wanted before the bot line.
+fn one_game_cabinet_lines() -> Vec<String> {
+    let id = "0a0a0a0a-1111-4222-8333-444444444441";
+    vec![
+        "[2026.11.21-18.51.30:100][  1]LogLionSeriesManager: starting new online series 5a5a5a5a-6b6b-4c7c-8d8d-9e9e9e9e9e9e from 203.0.113.1:7777 [pod scope: lionriot.aws-dfw2-prod.prod]".to_string(),
+        "[2026.11.21-18.51.31:200][  2]LogLionSeriesManager: Update state [State:ELionSeriesState::Pregame]".to_string(),
+        "[2026.11.21-18.51.50:500][  5]LogLionSeriesManager: Update state [State:ELionSeriesState::InGame]".to_string(),
+        format!("[2026.11.21-18.52.10:000][ 10]LogLionSeriesManager: game started [game-id: {id}]"),
+        format!("[2026.11.21-18.55.00:000][ 12]LogLionGameMode: Completed ProcessEndOfGame for {id}: Result:ELionMegaPacketOutcomeResult::complete"),
+        "[2026.11.21-18.55.00:010][ 12]LogLionSeriesManager: Update state [State:ELionSeriesState::Idle]".to_string(),
+        "[2026.11.21-18.55.00:150][ 13]LogLionGameMode: Destroy BotController".to_string(),
+        "[2026.11.21-18.55.00:151][ 13]LogLionGameMode: Destroy MLBotController".to_string(),
+        "[2026.11.21-18.55.05:000][ 20]LogLionSeriesManager: Series ended, trimming allocator caches.".to_string(),
+    ]
+}
+
+#[test]
+fn a_set_closed_just_before_its_bot_line_is_dropped_with_its_fetch() {
+    let lines = one_game_cabinet_lines();
+    let idle = lines.iter().position(|l| l.contains("State::Idle")).unwrap();
+    let mut rig = Rig::new(served());
+    rig.play(&lines[..=idle], 1);
+    assert_eq!(rig.jobs().len(), 1, "the complete end asked for a fetch");
+    let bot = idle + 1;
+    rig.play(&lines[bot..=bot], 1);
+    assert!(
+        rig.turn().events.contains(&Event::SetDropped { series: "5a5a5a5a-6b6b-4c7c-8d8d-9e9e9e9e9e9e".into(), games: 1 }),
+        "a dropped set is told to app.log: {:?}",
+        rig.turn().events
+    );
+    assert!(rig.jobs().is_empty(), "the late bot line dropped the job before its first attempt");
+    rig.play(&lines[bot + 1..], 1);
+    rig.drive_until(finish_time(&lines));
+    assert_eq!(rig.riot.total_calls(), 0);
+    let report = rig.report();
+    assert!(report.contains("sets: 0  games: 0"), "{report}");
+    assert!(report.contains("anomalies: 0 tracking"), "{report}");
+}
+
 // ---- regions ---------------------------------------------------------------------------------
 
 fn region_key(s: &str) -> RegionKey {

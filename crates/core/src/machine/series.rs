@@ -13,6 +13,10 @@ use crate::log::{GameResult, LogEventKind, Phase, RunbackChoice, SeriesKind, Slo
 pub enum SeriesState {
     None,
     Active(Series),
+    /// An online series just went Idle with its last game ended. Only the next event is looked at:
+    /// cabinet training quit after one game writes its bot line ~140 ms after Idle, and a real set
+    /// never writes one. Anything else is handled as with no series.
+    JustClosed { series: SeriesId, games: Vec<GameId> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -71,6 +75,9 @@ pub enum SeriesEffect {
     Closed { series: SeriesId, kind: SeriesKind, games_started: u32, how: CloseHow },
     /// The online series showed a bot controller: it is cabinet training, not a set. Reported once.
     BecamePractice { series: SeriesId },
+    /// The bot line came as the very next event after the online series closed: it was cabinet
+    /// training, not a set.
+    PracticeAfterClose { series: SeriesId, games: Vec<GameId> },
     Anomaly { state: &'static str, input: String },
 }
 
@@ -126,8 +133,27 @@ fn opened(id: SeriesId, kind: SeriesKind) -> (Series, SeriesEffect) {
     (series, effect)
 }
 
+/// The state after Idle closed `s`: an online series whose last game ended waits one event for a late bot line.
+fn after_idle(s: Series) -> SeriesState {
+    if s.kind == SeriesKind::Online && s.seen.last().is_some_and(|g| g.ended) {
+        SeriesState::JustClosed { series: s.id, games: s.seen.into_iter().map(|g| g.game).collect() }
+    } else {
+        SeriesState::None
+    }
+}
+
 pub fn step(state: SeriesState, input: SeriesInput) -> (SeriesState, Vec<SeriesEffect>) {
     match state {
+        SeriesState::JustClosed { series, games } => match input {
+            SeriesInput::Line(LogEventKind::BotController) => {
+                (SeriesState::None, vec![SeriesEffect::PracticeAfterClose { series, games }])
+            }
+            // A repeated Idle changes nothing, as with no series.
+            SeriesInput::Line(LogEventKind::PhaseChanged(Phase::Idle)) => {
+                (SeriesState::JustClosed { series, games }, Vec::new())
+            }
+            other @ (SeriesInput::Line(_) | SeriesInput::Rotated) => step(SeriesState::None, other),
+        },
         SeriesState::None => match &input {
             SeriesInput::Line(LogEventKind::SeriesStarted { kind, series }) => {
                 let (s, effect) = opened(series.clone(), kind.clone());
@@ -170,11 +196,11 @@ pub fn step(state: SeriesState, input: SeriesInput) -> (SeriesState, Vec<SeriesE
                         Phase::Idle => (SeriesState::Active(s), Vec::new()),
                         Phase::PostMatch => {
                             let effects = vec![closed(&s, CloseHow::AfterGame)];
-                            (SeriesState::None, effects)
+                            (after_idle(s), effects)
                         }
                         Phase::Pregame | Phase::InGame => {
                             let effects = vec![closed(&s, CloseHow::MidGame)];
-                            (SeriesState::None, effects)
+                            (after_idle(s), effects)
                         }
                     },
                     Phase::Pregame => match s.phase {
@@ -397,7 +423,7 @@ mod tests {
     fn series_of(state: &SeriesState) -> &Series {
         match state {
             SeriesState::Active(s) => s,
-            SeriesState::None => panic!("expected Active"),
+            SeriesState::None | SeriesState::JustClosed { .. } => panic!("expected Active"),
         }
     }
     fn closed_fx(kind: SeriesKind, games_started: u32, how: CloseHow) -> SeriesEffect {
@@ -486,7 +512,8 @@ mod tests {
     #[test]
     fn a_normal_three_game_set() {
         let (state, effects) = run(normal_set());
-        assert_eq!(state, SeriesState::None);
+        // its last game ended, so the next event is checked for a late bot line
+        assert!(matches!(&state, SeriesState::JustClosed { series, .. } if *series == sid("s1")), "{state:?}");
         assert_eq!(effects, expected_normal_effects());
     }
 
@@ -494,7 +521,7 @@ mod tests {
     fn replaying_lines_changes_nothing() {
         let doubled: Vec<SeriesInput> = normal_set().into_iter().flat_map(|i| [i.clone(), i]).collect();
         let (state, effects) = run(doubled);
-        assert_eq!(state, SeriesState::None);
+        assert!(matches!(&state, SeriesState::JustClosed { series, .. } if *series == sid("s1")), "{state:?}");
         assert_eq!(effects, expected_normal_effects());
     }
 
@@ -975,6 +1002,69 @@ mod tests {
         }
     }
 
+    fn one_game_cabinet_quit() -> Vec<SeriesInput> {
+        vec![
+            started(SeriesKind::Online, "s1"),
+            phase(Phase::Pregame),
+            phase(Phase::InGame),
+            game_started("g1"),
+            game_ended("g1", GameResult::EndRequested),
+            phase(Phase::Idle),
+        ]
+    }
+
+    #[test]
+    fn ser_bot_after_idle_a_late_bot_line_makes_the_closed_series_practice() {
+        let (state, fx) = run(one_game_cabinet_quit());
+        assert_eq!(fx.last(), Some(&closed_fx(SeriesKind::Online, 1, CloseHow::MidGame)));
+        assert_eq!(state, SeriesState::JustClosed { series: sid("s1"), games: vec![gid("g1")] });
+        // a repeated Idle line keeps it waiting
+        let (state, fx) = step(state, phase(Phase::Idle));
+        assert_eq!((&state, fx), (&SeriesState::JustClosed { series: sid("s1"), games: vec![gid("g1")] }, vec![]));
+        let (state, fx) = step(state, bot_controller());
+        assert_eq!(state, SeriesState::None);
+        assert_eq!(fx, vec![SeriesEffect::PracticeAfterClose { series: sid("s1"), games: vec![gid("g1")] }]);
+        // the second line of the pair changes nothing
+        let (state, fx) = step(state, bot_controller());
+        assert_eq!(state, SeriesState::None);
+        assert!(fx.is_empty(), "{fx:?}");
+    }
+
+    #[test]
+    fn ser_bot_after_other_any_other_event_first_keeps_the_close() {
+        let (state, _) = run(one_game_cabinet_quit());
+        let (state, fx) = step(state, line(LogEventKind::SeriesEndedNotice));
+        assert_eq!(state, SeriesState::None);
+        assert!(fx.is_empty(), "{fx:?}");
+        let (_, fx) = step(state, bot_controller());
+        assert!(fx.is_empty(), "a bot line after another event is not this series': {fx:?}");
+        // the event that comes first is handled as with no series
+        let (state, _) = run(one_game_cabinet_quit());
+        let (state, fx) = step(state, started(SeriesKind::Online, "s2"));
+        assert_eq!(series_of(&state).id, sid("s2"));
+        assert!(matches!(&fx[..], [SeriesEffect::Opened { .. }]), "{fx:?}");
+    }
+
+    #[test]
+    fn ser_idle_before_any_end_only_an_online_series_with_its_last_game_ended_waits() {
+        // no game ended: the close is final at once
+        let (state, _) = run(vec![started(SeriesKind::Online, "s1"), phase(Phase::Pregame), phase(Phase::Idle)]);
+        assert_eq!(state, SeriesState::None);
+        let (state, _) = run(vec![started(SeriesKind::Online, "s1"), game_started("g1"), phase(Phase::InGame), phase(Phase::Idle)]);
+        assert_eq!(state, SeriesState::None, "the last game still running");
+        // other kinds never wait
+        for kind in [SeriesKind::Offline(Ruleset::Training), SeriesKind::Spectated, SeriesKind::Bots] {
+            let (state, _) = run(vec![
+                started(kind.clone(), "s1"),
+                phase(Phase::InGame),
+                game_started("g1"),
+                game_ended("g1", GameResult::EndRequested),
+                phase(Phase::Idle),
+            ]);
+            assert_eq!(state, SeriesState::None, "{kind:?}");
+        }
+    }
+
     // ---- generated table ----
 
     fn state_samples() -> Vec<(String, SeriesState)> {
@@ -998,6 +1088,7 @@ mod tests {
         add(active_two_games(SeriesKind::Spectated, Phase::InGame));
         add(active_two_games(SeriesKind::Bots, Phase::InGame));
         add(sample(SeriesKind::Practice, Phase::InGame, true, true));
+        add(SeriesState::JustClosed { series: sid("s1"), games: vec![gid("g1")] });
         v
     }
 
@@ -1018,6 +1109,7 @@ mod tests {
     fn state_label(s: &SeriesState) -> String {
         match s {
             SeriesState::None => "None".to_string(),
+            SeriesState::JustClosed { .. } => "JustClosed(Online, last game finished)".to_string(),
             SeriesState::Active(s) => {
                 let n = s.games_started();
                 let mut game = match s.seen.last() {
@@ -1105,7 +1197,7 @@ mod tests {
 
     fn inputs_for(state: &SeriesState) -> Vec<(String, SeriesInput)> {
         match state {
-            SeriesState::None => inputs_without_series(),
+            SeriesState::None | SeriesState::JustClosed { .. } => inputs_without_series(),
             SeriesState::Active(s) => inputs_with_series(s.seen.len()),
         }
     }
@@ -1124,6 +1216,7 @@ mod tests {
             SeriesEffect::OptionsChanged { before_game, .. } => format!("OptionsChanged(before game {before_game})"),
             SeriesEffect::Closed { how, .. } => format!("Closed({how:?})"),
             SeriesEffect::BecamePractice { .. } => "BecamePractice".to_string(),
+            SeriesEffect::PracticeAfterClose { .. } => "PracticeAfterClose".to_string(),
             SeriesEffect::Anomaly { .. } => "Anomaly".to_string(),
         }
     }
@@ -1163,10 +1256,10 @@ mod tests {
                 }
             }
             (SeriesState::Active(_), SeriesState::Active(_))
-            | (SeriesState::None, SeriesState::Active(_)) => {
+            | (SeriesState::None | SeriesState::JustClosed { .. }, SeriesState::Active(_)) => {
                 notes.push("new series with empty picks".to_string());
             }
-            (SeriesState::None, SeriesState::None) | (SeriesState::Active(_), SeriesState::None) => {}
+            (_, SeriesState::None | SeriesState::JustClosed { .. }) => {}
         }
         for e in effects {
             if let SeriesEffect::GameStarted { picks, .. } = e {
@@ -1223,6 +1316,11 @@ Effects:
   lobby, not a set: the series becomes `Practice` and is reported once. Its games go on being
   reported, as `Practice`. Before any of its games has ended the line changes nothing: offline
   training writes it just after its own Idle, and a new online series can start in that moment.
+- `PracticeAfterClose`: the bot controller line came as the very next event after an online series
+  closed with its last game finished (`JustClosed`). Cabinet training quit after one game, with no
+  reset, writes it about 140 ms after Idle; a real set never writes one. The set machine drops the
+  set it just closed. A repeated Idle keeps it waiting; any other event first and the close stands:
+  the event is handled as in `None`.
 - `Anomaly`: an input the machine has no rule for in that state. Nothing else changes and the anomaly
   is counted, so a game patch that changes the log shows up.
 

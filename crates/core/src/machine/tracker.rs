@@ -64,6 +64,7 @@ fn series_story(effect: &SeriesEffect) -> Option<StoryKind> {
         | SeriesEffect::Opened { .. }
         | SeriesEffect::OptionsChanged { .. }
         | SeriesEffect::BecamePractice { .. }
+        | SeriesEffect::PracticeAfterClose { .. }
         | SeriesEffect::Closed { .. } => None,
     }
 }
@@ -85,18 +86,28 @@ impl Tracker {
 
     pub fn feed(self, event: LogEvent) -> (Self, Vec<Story>) {
         let Tracker { series, set, lab } = self;
+        let lab_waited = lab.waits_after_close();
         let (lab, lab_game) = lab::step(lab, LabInput::Line(&event.kind), event.at);
-        Tracker { series, set, lab }.run(SeriesInput::Line(event.kind), event.at, lab_game)
+        Tracker { series, set, lab }.run(SeriesInput::Line(event.kind), event.at, lab_game, lab_waited)
     }
 
     pub fn rotated(self, at: LogTime) -> (Self, Vec<Story>) {
         let Tracker { series, set, lab } = self;
         let (lab, lab_game) = lab::step(lab, LabInput::Rotated, at);
-        Tracker { series, set, lab }.run(SeriesInput::Rotated, at, lab_game)
+        Tracker { series, set, lab }.run(SeriesInput::Rotated, at, lab_game, false)
     }
 
-    fn run(self, input: SeriesInput, at: LogTime, lab_game: Option<LabGame>) -> (Self, Vec<Story>) {
-        let (series_state, series_effects) = series::step(self.series, input);
+    /// `lab_waited`: the lab machine was waiting after a close when this event came.
+    fn run(self, input: SeriesInput, at: LogTime, lab_game: Option<LabGame>, lab_waited: bool) -> (Self, Vec<Story>) {
+        let (series_state, mut series_effects) = series::step(self.series, input);
+        // A bot line right after a close is practice only when both machines were waiting for it: otherwise
+        // (only on repeated lines) the close stands and its game is no lab time.
+        let late_practice = series_effects.iter().any(|e| matches!(e, SeriesEffect::PracticeAfterClose { .. }));
+        let lab_released = lab_waited && lab_game.is_some();
+        let lab_game = if lab_waited && !late_practice { None } else { lab_game };
+        if late_practice && !lab_released {
+            series_effects.retain(|e| !matches!(e, SeriesEffect::PracticeAfterClose { .. }));
+        }
         let mut set_state = self.set;
         let mut stories = Vec::new();
         for effect in series_effects {
@@ -446,6 +457,82 @@ mod tests {
             vec!["GameStarted 1", "GameEnded 1", "SetDropped [1]", "LabGame 1 500", "LabGame 2 500", "LabGame 3 500"]
         );
         assert_eq!(tracker, Tracker::new());
+    }
+
+    /// Cabinet training quit after one game, no reset, in the session's line shapes (ids made up, address
+    /// masked): the series goes Idle first and the bot lines come ~140 ms later.
+    fn one_game_cabinet_quit_lines() -> Vec<String> {
+        let id = "0a0a0a0a-1111-4222-8333-444444444441";
+        vec![
+            "[2026.11.30-00.27.47:584][510]LogLionSeriesManager: starting new online series 5a5a5a5a-6b6b-4c7c-8d8d-9e9e9e9e9e9e from 203.0.113.1:7777 [pod scope: lionriot.aws-dfw2-prod.prod]".to_string(),
+            "[2026.11.30-00.27.47:805][524]LogLionSeriesManager: Update state [State:ELionSeriesState::Pregame]".to_string(),
+            "[2026.11.30-00.27.51:706][757]LogLionSeriesManager: Processing PlayerSelectedChampion [slot: ELionPregameSlot::LeftPoint, champion: 311B672550B8468BB40E9A33F25323AF]".to_string(),
+            "[2026.11.30-00.28.06:872][664]LogLionSeriesManager: Update state [State:ELionSeriesState::InGame]".to_string(),
+            format!("[2026.11.30-00.28.15:934][151]LogLionSeriesManager: game started [game-id: {id}]"),
+            "[2026.11.30-00.28.16:434][152]LogLionPauseManager: Pause state changed event: PAUSE [current-frame:10 target-frame:11 player-index:0 menu-tag:None]".to_string(),
+            format!("[2026.11.30-00.29.40:397][186]LogLionGameMode: Completed ProcessEndOfGame for {id}: Result:ELionMegaPacketOutcomeResult::end_requested"),
+            "[2026.11.30-00.29.40:400][186]LogLionSeries: series finished with incomplete outcome [outcome: ELionMegaPacketOutcomeResult::end_requested]".to_string(),
+            "[2026.11.30-00.29.40:409][186]LogLionSeriesManager: Update state [State:ELionSeriesState::Idle]".to_string(),
+            "[2026.11.30-00.29.40:547][187]LogLionGameMode: ALionGameManager::DestroyAllControllers. ManagedLocalPlayers: 0, LocalPlayers: 1".to_string(),
+            "[2026.11.30-00.29.40:547][187]LogLionGameMode: Destroy BotController".to_string(),
+            "[2026.11.30-00.29.40:548][187]LogLionGameMode: Destroy MLBotController".to_string(),
+            "[2026.11.30-00.29.45:190][431]LogLionSeriesManager: Series ended, trimming allocator caches.".to_string(),
+        ]
+    }
+
+    #[test]
+    fn trk_one_game_cabinet_quit_is_dropped_and_counts_as_lab_time() {
+        let lines = one_game_cabinet_quit_lines();
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let (tracker, stories) = feed_lines(Tracker::new(), &refs);
+        let got = kinds_and_games(&stories);
+        assert!(got[2].starts_with("SetClosed("), "{got:?}");
+        assert_eq!(
+            [&got[..2], &got[3..]].concat(),
+            vec!["GameStarted 1", "GameEnded 1", "SetDropped [1]", "LabGame 1 500"]
+        );
+        assert_eq!(tracker, Tracker::new());
+    }
+
+    fn late_bot_outcome(stories: &[Story]) -> (bool, bool, bool) {
+        let closed = stories.iter().any(|s| matches!(s.kind, StoryKind::SetClosed(_)));
+        let dropped = stories.iter().any(|s| matches!(s.kind, StoryKind::SetDropped { .. }));
+        let lab = stories.iter().any(|s| matches!(s.kind, StoryKind::LabGame(_)));
+        (closed, dropped, lab)
+    }
+
+    #[test]
+    fn trk_late_bot_both_machines_must_agree_lab_waiting_alone_keeps_the_set() {
+        // A repeated start makes the lab machine hold g1 at Idle while the series machine's last game (g2)
+        // never ended: the series closes for good, so g1 must not also become lab time.
+        let (_, stories) = feed_all(vec![
+            started(SeriesKind::Online),
+            phase(Phase::InGame),
+            game_started("g1"),
+            game_started("g2"),
+            game_started("g1"),
+            game_ended("g1", GameResult::EndRequested),
+            phase(Phase::Idle),
+            LogEventKind::BotController,
+        ]);
+        assert_eq!(late_bot_outcome(&stories), (true, false, false), "closed, not dropped, no lab: {stories:?}");
+    }
+
+    #[test]
+    fn trk_late_bot_both_machines_must_agree_series_waiting_alone_keeps_the_set() {
+        // The reverse: the series machine waits (its last game ended) while the lab machine has g1 open again.
+        let (_, stories) = feed_all(vec![
+            started(SeriesKind::Online),
+            phase(Phase::InGame),
+            game_started("g1"),
+            game_ended("g1", GameResult::EndRequested),
+            game_started("g2"),
+            game_ended("g2", GameResult::EndRequested),
+            game_started("g1"),
+            phase(Phase::Idle),
+            LogEventKind::BotController,
+        ]);
+        assert_eq!(late_bot_outcome(&stories), (true, false, false), "closed, not dropped, no lab: {stories:?}");
     }
 
     #[test]
