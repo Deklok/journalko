@@ -256,6 +256,9 @@ pub struct Runtime {
     roster: Roster,
     names: Captures,
     last_bytes: Option<LogTime>,
+    /// The first unblocked read since start is done. Bytes before it may be old: the game wrote them
+    /// while the app was not running, so they say a game is active only if the log was written lately.
+    backlog_read: bool,
     /// Since when every poll has been blocked by an io error.
     blocked_since: Option<LogTime>,
     blocked_reported: bool,
@@ -317,6 +320,7 @@ impl Runtime {
             roster: Roster::bundled(),
             names: Captures::default(),
             last_bytes: None,
+            backlog_read: false,
             blocked_since: None,
             blocked_reported: false,
             dropped_seen: 0,
@@ -407,9 +411,10 @@ impl Runtime {
     /// Reads whatever the tailer finds, stores and syncs it, then feeds it.
     fn read_log(&mut self, now: LogTime) -> Result<()> {
         let polled = self.tailer.poll();
-        if polled.bytes > 0 {
+        if polled.bytes > 0 && (self.backlog_read || log_written_within(&self.places.log_dir, now, ACTIVE_WINDOW_MS)) {
             self.last_bytes = Some(now);
         }
+        self.backlog_read |= !polled.blocked;
         if polled.blocked {
             let since = *self.blocked_since.get_or_insert(now);
             if !self.blocked_reported && blocked_long_enough(Some(since), now) {

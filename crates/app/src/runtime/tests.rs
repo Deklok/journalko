@@ -865,6 +865,70 @@ fn status_follows_what_is_happening() {
     assert_eq!(turn.status, Status::Watching);
 }
 
+/// Plays the first half of fixture A up to its first fetch, then stops the app while the game writes
+/// the rest of that stretch: those lines wait in `Lion.log` for the next start.
+fn rig_with_unread_lines() -> Rig {
+    let lines = fixture_lines(A);
+    let upto = first_line_with(&lines, is_fetch_wanted);
+    let mut rig = Rig::new(served());
+    rig.play(&lines[..upto / 2], 1);
+    rig.kill();
+    rig.game.append(&lines[upto / 2..upto]);
+    rig
+}
+
+/// Sets the live log's write time `age_ms` before the rig's clock.
+fn set_log_age(rig: &Rig, age_ms: i64) {
+    let at = UNIX_EPOCH + std::time::Duration::from_millis(u64::try_from(rig.clock.get().0 - age_ms).unwrap());
+    let file = std::fs::File::options().write(true).open(rig.places.log_dir.join("Lion.log")).unwrap();
+    file.set_modified(at).unwrap();
+}
+
+#[test]
+fn rt_backlog_quiet_lines_left_from_a_closed_game_do_not_say_game_running() {
+    let mut rig = rig_with_unread_lines();
+    set_log_age(&rig, 600_000);
+    rig.restart();
+    assert_eq!(rig.turn().status, Status::Watching, "RT-backlog-quiet");
+
+    // After the first read, new bytes alone say a game is active: the write time is not asked again.
+    let lines = fixture_lines(A);
+    let upto = first_line_with(&lines, is_fetch_wanted);
+    rig.game.append(&lines[upto..=upto]);
+    set_log_age(&rig, 600_000);
+    let turn = rig.rt().handle(Wake::Log).unwrap();
+    assert_eq!(turn.status, Status::GameRunning, "RT-backlog-quiet: new lines after the start");
+}
+
+#[test]
+fn rt_backlog_live_lines_the_game_just_wrote_say_game_running() {
+    let mut rig = rig_with_unread_lines();
+    set_log_age(&rig, 0);
+    rig.restart();
+    assert_eq!(rig.turn().status, Status::GameRunning, "RT-backlog-live");
+}
+
+#[test]
+fn rt_backlog_rotated_an_old_log_read_from_its_backup_does_not_say_game_running() {
+    let mut rig = rig_with_unread_lines();
+    rig.game.relaunch();
+    set_log_age(&rig, 600_000);
+    rig.restart();
+    assert_eq!(rig.turn().status, Status::Watching, "RT-backlog-rotated");
+}
+
+#[test]
+fn rt_backlog_blocked_a_blocked_first_read_leaves_the_backlog_check_to_the_next_read() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut rig = rig_with_unread_lines();
+    set_log_age(&rig, 600_000);
+    let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(rig.places.log_dir.join("Lion.log")).unwrap();
+    rig.restart();
+    drop(lock);
+    let turn = rig.rt().handle(Wake::Log).unwrap();
+    assert_eq!(turn.status, Status::Watching, "RT-backlog-blocked");
+}
+
 #[test]
 fn idle_wakes_are_a_minute_apart() {
     let rig = Rig::new(served());

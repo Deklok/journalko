@@ -2144,7 +2144,7 @@ dependencies = [
 
 [[package]]
 name = "journal-core"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "flate2",
  "insta",
@@ -2156,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "journal-sources"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "base64 0.22.1",
  "journal-core",
@@ -2169,7 +2169,7 @@ dependencies = [
 
 [[package]]
 name = "journal-store"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "flate2",
  "insta",
@@ -2183,7 +2183,7 @@ dependencies = [
 
 [[package]]
 name = "journalko"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "flate2",
  "journal-core",

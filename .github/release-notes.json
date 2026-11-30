@@ -1,4 +1,8 @@
 {
+  "0.9.9": {
+    "en": "Fixed: the status could say Game running for a minute after JournalKO started with the game closed.",
+    "es": "Corregido: el estado podía decir Partida en curso un minuto después de abrir JournalKO con el juego cerrado."
+  },
   "0.9.8": {
     "en": "JournalKO now checks for updates on its own and shows a new version in the window. Turn it off in the tray menu.",
     "es": "JournalKO ahora busca actualizaciones solo y muestra la versión nueva en la ventana. Se desactiva en el menú de la bandeja."
