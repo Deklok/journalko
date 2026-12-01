@@ -2,7 +2,6 @@
   import type { WonLost } from '../lib/types';
 
   // A record with wins and losses in their own colours: `11-9` as lime 11, red 9. A zero stays dim.
-  // Takes the halves apart, or a `W-L` text (the counts never hold a dash).
   let { value }: { value: WonLost | string } = $props();
   let parts = $derived.by(() => {
     if (typeof value !== 'string') return value;

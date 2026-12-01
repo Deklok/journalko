@@ -22,7 +22,6 @@
     onrival?: (id: string) => void;
   } = $props();
 
-  // Without a board there are no names: just the faces of that tile.
   let me: HeaderPlayer[] = $derived(
     board ? board.me : [{ name: '', id: null, fuse: null, faces: fallback.myFaces }],
   );

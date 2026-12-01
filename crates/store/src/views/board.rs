@@ -5,12 +5,10 @@ use super::{Board, Card, Cell, GameFacts, HeaderPlayer, Lead, Names, StatRow};
 use journal_core::roster::Named;
 use journal_core::summary::{GameRecord, TeamRecord};
 
-/// The recorded games a board adds up, in order.
 pub(super) type Scope<'a> = [(&'a GameFacts, &'a GameRecord)];
 
 const COMBO: usize = 3;
 
-/// One champion of one player, added up over the games in scope.
 struct Total {
     player: usize,
     champ: Named,

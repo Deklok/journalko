@@ -12,7 +12,6 @@
   import HistoryRow from '../components/HistoryRow.svelte';
   import StartupNotice from '../components/StartupNotice.svelte';
 
-  // `compact`: the narrow list beside an open set. `picked`: the set open beside it.
   // `onnewest`: the newest set of the list, after every first read (the wide layout opens it when
   // nothing is picked). `preset`: a filter another tab sent (Home's "All N sets", a character's sets);
   // it is applied when it arrives and every filter change after it works as usual.
@@ -55,7 +54,6 @@
     },
     untrack(() => language.current),
   );
-  // A language switch: the list starts again at its first page, in the new words.
   $effect(() => {
     const lang = language.current;
     untrack(() => pages.switched(lang));
@@ -139,7 +137,6 @@
     return () => seen.disconnect();
   });
 
-  // A preset sent while the list is already showing replaces its filter.
   $effect(() => {
     const p = preset;
     if (p && p.n !== presetSeen) {

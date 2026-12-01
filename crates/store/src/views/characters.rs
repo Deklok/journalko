@@ -15,7 +15,6 @@ use crate::Result;
 const DAY_MS: i64 = 86_400_000;
 /// Characters with fewer games go after the others in the win % sort.
 const WINRATE_MIN_GAMES: i64 = 5;
-/// The newest sets shown under a character before "All N".
 const SETS_SHOWN: i64 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -106,7 +105,6 @@ pub struct CharacterDetail {
     pub games_win: Option<u8>,
     pub on_point: String,
     pub best_combo: String,
-    /// Time in the lab. `None` with no lab time.
     pub lab: Option<String>,
     pub per_game: Vec<Stat>,
     /// Every partner, most games first; the UI shows three and "All N".
@@ -118,7 +116,6 @@ pub struct CharacterDetail {
     /// How many sets, all time, have this character on the player's side: what its "All N" opens in
     /// History, which has no range.
     pub sets_total: u32,
-    /// No game with this character in the range.
     pub empty: bool,
 }
 
@@ -139,7 +136,6 @@ fn unsigned(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
 
-/// One character's kept numbers, from the totals or counted from the rows.
 #[derive(Default)]
 struct Numbers {
     sets_won: i64,

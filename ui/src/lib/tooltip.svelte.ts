@@ -1,12 +1,11 @@
-// The app's tooltip: `use:tooltip={text}` on any element, one shared box drawn by `Tooltip.svelte` in
-// App. Replaces the system `title` tooltip everywhere (it waited about a second and needed a still pointer).
-// Elements keep their own accessible names (aria-label, alt, visible text): the box is only for the eye.
+// `use:tooltip={text}`: one shared box drawn by Tooltip.svelte. Elements keep their own accessible
+// names (aria-label, alt, text); the box is visual only.
 import { TIP_DELAY_MS, type Anchor } from './tip';
 
 export const tip: { text: string; anchor: Anchor | null } = $state({ text: '', anchor: null });
 
-let owner: HTMLElement | null = null; // the element the box is showing for
-let pending: HTMLElement | null = null; // the element waiting out the delay
+let owner: HTMLElement | null = null;
+let pending: HTMLElement | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 function show(node: HTMLElement, text: string) {

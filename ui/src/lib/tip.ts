@@ -1,16 +1,12 @@
-// The app's own tooltip, in place of the system one (`title`), which waits about a second, needs a
-// perfectly still pointer and does not look like the app. This file is the pure part: where the box
-// goes and which right clicks keep the menu. `tooltip.svelte.ts` holds the action and the shared state.
+// Pure part of the tooltip: box placement and which right clicks keep the menu. The action and shared state: tooltip.svelte.ts.
 
-/** Pointer rest before the tooltip shows. Short, so it feels instant but does not flash while passing over. */
 export const TIP_DELAY_MS = 120;
 
-const GAP = 6; // between the thing hovered and the box
-const EDGE = 4; // the box keeps this far from the window's sides
+const GAP = 6;
+const EDGE = 4;
 
 export type Anchor = { left: number; top: number; width: number; height: number };
 
-/** Above the anchor and centred on it; below when there is no room above; never past the window's sides. */
 export function placeTip(
   anchor: Anchor,
   box: { w: number; h: number },

@@ -1,17 +1,13 @@
-// When the Report a bug dialog's Send works, and how a failed send is worded. Its words are in `i18n`.
 import { t } from './i18n/lang.svelte';
 
 // The same bound as the app's: longer messages are refused there.
 export const MESSAGE_MAX = 4000;
 
-// Escape closes the dialog only while nothing the player wrote would be lost: an empty box, or
-// one that still holds just the text it opened with.
 export function escapeCloses(message: string, prefill: string): boolean {
   const text = message.trim();
   return text === '' || text === prefill.trim();
 }
 
-// Send is off while the message is empty (spaces count as empty) or a send is running.
 export function canSend(message: string, sending: boolean): boolean {
   if (sending) return false;
   const text = message.trim();
@@ -50,7 +46,6 @@ export function errorText(e: FeedbackError): string {
   }
 }
 
-// Runs one send. A failure carries the app's kind, worded here.
 export async function submit(send: (message: string) => Promise<void>, message: string): Promise<SendResult> {
   try {
     await send(message.trim());

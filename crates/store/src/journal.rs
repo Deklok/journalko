@@ -20,12 +20,7 @@ use crate::state::Job;
 use crate::{Result, StoreError};
 
 pub const SCHEMA_VERSION: i64 = 10;
-// Schema 7: `lab_team_totals.sessions` and `lab_team_fuses.sessions` count series, no longer games, so a journal
-// kept by an older build must be rebuilt once.
-// Schema 8: `game_opps`, one row per opponent per game.
-// Schema 9: accounts. A `runs` table, the run of every set and lab game, who a recorded game was read as,
-// and an account on every row and in the key of every kept total.
-// Schema 10: a gvs_failure game end asks for a fetch, so old journals rebuild once to mark those games `pending`.
+// Bump when a table or its meaning changes: an older journal is then rebuilt once.
 const _: () = assert!(SCHEMA_VERSION >= 10);
 
 /// Records bake in the names of `crates/core/roster.json`, so a change to it needs a rebuild:
@@ -175,7 +170,6 @@ impl AnomalyClass {
     }
 }
 
-/// What `apply_summary` needs to know about a game's row.
 pub(crate) struct GameRow {
     pub series: SeriesId,
     pub started_at: LogTime,
@@ -203,7 +197,6 @@ fn sibling(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// How often and how long `remove_if_present` waits for a reader that still holds the file.
 const REMOVE_TRIES: u32 = 10;
 const REMOVE_PAUSE: Duration = Duration::from_millis(100);
 
@@ -287,9 +280,7 @@ impl Journal {
         };
         let healthy = (|| -> rusqlite::Result<bool> {
             conn.busy_timeout(Duration::from_millis(2000))?;
-            // Bounded before the check: `quick_check` reads every page, and with SQLite's default cache those
-            // pages stayed committed in the app's heap after the cache was cut down (measured: 2.5 MB on a
-            // 1,500-set journal).
+            // Bounded before the check: `quick_check` reads every page, and an unbounded cache would keep them committed in the app's heap.
             conn.pragma_update(None, "cache_size", -crate::PAGE_CACHE_KIB)?;
             let check: String = conn.pragma_query_value(None, "quick_check", |r| r.get(0))?;
             if check != "ok" {
@@ -571,7 +562,6 @@ impl Journal {
         Ok(account.unwrap_or_default())
     }
 
-    /// The account of a run; `''` for a run with no row.
     pub fn run_account(&self, run: &str) -> Result<String> {
         let account: Option<String> =
             self.conn.query_row("SELECT account FROM runs WHERE run = ?1", [run], |r| r.get(0)).optional()?;
@@ -610,12 +600,10 @@ impl Journal {
         Ok(())
     }
 
-    /// The last name seen for a player, if any.
     pub fn latest_name(&self, puuid: &str) -> Result<Option<String>> {
         Ok(self.conn.query_row("SELECT name FROM names WHERE puuid = ?1", [puuid], |r| r.get(0)).optional()?)
     }
 
-    /// The recorded games of a set, in `idx` order.
     pub(crate) fn recorded_games(&self, series: &SeriesId) -> Result<Vec<GameId>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT game_id FROM games WHERE series_id = ?1 AND summary = 'recorded' ORDER BY idx, started_at",
@@ -906,7 +894,6 @@ mod tests {
         }
         std::fs::write(&path, junk).unwrap();
         assert!(Journal::open(&path).unwrap().is_none(), "corrupt");
-        // And create replaces it.
         assert!(Journal::create(&path).is_ok());
     }
 

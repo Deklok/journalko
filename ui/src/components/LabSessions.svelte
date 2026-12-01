@@ -8,8 +8,7 @@
   import Face from './Face.svelte';
   import Fuse from './Fuse.svelte';
 
-  // Latest sessions: the two newest, then "All N sessions" expanding in place into a list
-  // that loads 50 at a time as it scrolls. No bot setting (it is not in the kept log lines).
+  // No bot setting: it is not in the kept log lines.
   let { latest, total }: { latest: LabSession[]; total: number } = $props();
 
   let open = $state(false);

@@ -45,12 +45,9 @@ export type HistoryFilter = {
 
 // One account, as the top bar's picker shows it. Mirrors AccountRow in crates/store/src/views/account.rs.
 export type AccountRow = {
-  // The own player id; empty while the journal does not know whose it is.
   id: string;
-  // What to call it: its name, else its region tag and "account", else "Account".
   label: string;
   name: string | null;
-  // NA, EU, APAC; null when no run of it has shown a region.
   tag: string | null;
   lastPlayedMs: number;
 };
@@ -68,9 +65,7 @@ export type ShellView = {
   firstStartNotice: boolean;
   account: string;
   accounts: AccountRow[];
-  // The copy has somewhere to send a report: the top bar shows Report a bug.
   canFeedback: boolean;
-  // Trouble worth a bug report, for the strip under the top bar; null during a game.
   // `id` names the reason whatever the language; the strip's × sends it back.
   trouble: { id: string; text: string } | null;
   // A newer version waiting to be installed, for the strip under the trouble strip; null during a
@@ -79,6 +74,16 @@ export type ShellView = {
 };
 
 export type Banner = { text: string };
+
+// What About shows. `checking`: a check is out, the button waits. `found`: a version on offer or
+// being installed. `lastResult`: how the last check ended, `none` since a check started.
+export type AboutInfo = {
+  version: string;
+  canUpdate: boolean;
+  checking: boolean;
+  lastResult: 'none' | 'newest' | 'failed';
+  found: string | null;
+};
 
 export type HistoryPage = {
   rows: HistoryRow[];
@@ -136,10 +141,8 @@ export type SetDetail = {
 };
 
 // Start with Windows. Mirrors StartupView in crates/app/src/startup.rs (camelCase).
-// `available` is false for a copy that is not placed (a build folder or test folders).
 export type StartupView = { available: boolean; on: boolean; notice: boolean };
 
-// Home. Mirrors crates/store/src/views/home.rs.
 export type TeamRow = {
   team: string;
   faces: Face[];
@@ -157,9 +160,7 @@ export type TeamRow = {
 };
 export type MainCard = { row: TeamRow; share: string };
 export type SetChip = { seriesId: string; outcome: Outcome; score: [number, number] | null; theirFaces: Face[] };
-// A sets record with its halves apart. Mirrors WonLost in crates/store/src/views/home.rs.
 export type WonLost = { won: string; lost: string };
-// Today's or this week's numbers; `sets` and `matches` are null with no sets. Mirrors DayTotals.
 export type DayTotals = { sets: WonLost | null; live: number; matches: string | null; lab: string | null };
 export type Today = { chips: SetChip[]; more: number; totals: DayTotals };
 export type WeekDay = { outcomes: Outcome[]; more: number; record: WonLost | null; lab: string | null };
@@ -174,10 +175,8 @@ export type HomeView = {
   recent: HistoryRow[];
   setsTotal: number;
 };
-// Local day boundaries (UTC ms): today [start, end), week 8 boundaries from Monday 00:00.
 export type HomeWindow = { today: [number, number]; week: number[] };
 
-// Characters. Mirrors crates/store/src/views/characters.rs.
 export type CharSort = 'games' | 'sets' | 'winrate' | 'time' | 'recent';
 export type Range = '7d' | '30d' | 'all';
 export const RANGES: Range[] = ['7d', '30d', 'all'];

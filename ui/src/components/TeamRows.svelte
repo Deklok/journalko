@@ -7,8 +7,6 @@
   import Ring from './Ring.svelte';
   import WinLoss from './WinLoss.svelte';
 
-  // Teams: the main one first, then the most played. A star picks the main team; "All N teams"
-  // opens the whole list in place, in its own scroll, and "Fewer" closes it again.
   let {
     teams,
     total,

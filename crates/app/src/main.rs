@@ -24,7 +24,6 @@ use tauri::{Emitter, Manager};
 
 use runtime::Status;
 
-/// What a launch asks for, from its arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Launch {
     /// `--report`: write the report and exit. Wins over everything.
@@ -106,7 +105,10 @@ fn main() {
             commands::dismiss_trouble,
             commands::set_language,
             commands::install_update,
-            commands::dismiss_update
+            commands::dismiss_update,
+            commands::check_for_updates,
+            commands::about_info,
+            commands::take_about_request
         ])
         .setup(move |app| {
             // No copy was running: nothing to close, and nothing may start.

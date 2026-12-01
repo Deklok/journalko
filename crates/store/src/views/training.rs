@@ -22,7 +22,6 @@ const MINUTE_MS: i64 = 60_000;
 const SESSIONS: &str = "WITH s AS (SELECT series_id || '/' || team AS key, min(started_at) AS start, point, assist, \
     fuse, sum(active_ms) AS active FROM lab_games GROUP BY series_id, team)";
 
-/// Sessions per page of "All N sessions".
 pub const LAB_PAGE: u32 = 50;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -32,9 +31,7 @@ pub struct LabTeamCard {
     pub faces: Vec<Face>,
     pub fuse: Option<String>,
     pub main: bool,
-    /// Active lab time in the range, `2h 31m`.
     pub lab: String,
-    /// Match time in the range.
     pub matches: String,
     pub sessions: String,
     /// The newest lab game's start in the range ("last labbed").
@@ -71,7 +68,6 @@ pub struct LabSession {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarDay {
-    /// The day's active time, `None` with none.
     pub active: Option<String>,
     /// 0 for no lab, then 1 under 15 minutes, 2 under 45, 3 under 90, 4 from 90.
     pub level: u8,
@@ -82,17 +78,14 @@ pub struct CalendarDay {
 pub struct TrainingView {
     /// The two most-labbed teams in the range.
     pub cards: Vec<LabTeamCard>,
-    /// Every other team labbed in the range, by lab time.
     pub rows: Vec<LabTeamRow>,
     /// The two newest sessions, whatever the range.
     pub latest: Vec<LabSession>,
     pub sessions_total: u32,
-    /// One entry per day of the shown month.
     pub calendar: Vec<CalendarDay>,
     pub week: String,
     pub month: String,
     pub all_time: String,
-    /// No training session at all yet.
     pub empty: bool,
 }
 
@@ -113,7 +106,6 @@ pub struct TrainingWindow {
 }
 
 impl TrainingView {
-    /// What Training shows before there is a journal, or while it is rebuilt.
     pub fn empty(window: &TrainingWindow) -> TrainingView {
         TrainingView {
             cards: Vec::new(),
@@ -129,7 +121,6 @@ impl TrainingView {
     }
 }
 
-/// Lab milliseconds as `duration` text (floored to the minute).
 pub(crate) fn lab_text(ms: i64) -> String {
     duration(u64::try_from(ms / 1000).unwrap_or(0))
 }
@@ -144,7 +135,6 @@ fn level(ms: i64) -> u8 {
     }
 }
 
-/// The range's first instant, `None` for all time.
 fn range_from(range: Range, now: LogTime) -> Option<i64> {
     match range {
         Range::All => None,
@@ -153,7 +143,6 @@ fn range_from(range: Range, now: LogTime) -> Option<i64> {
     }
 }
 
-/// How lab time compares with match time in the range.
 fn note(lab_ms: i64, match_ms: i64, played_ever: bool, range: Range, lang: Lang) -> String {
     let note = if match_ms <= 0 {
         match (range, played_ever) {
@@ -172,7 +161,6 @@ fn note(lab_ms: i64, match_ms: i64, played_ever: bool, range: Range, lang: Lang)
     lab_note(note, lang)
 }
 
-/// One team's lab numbers in a range.
 struct LabTeam {
     team: String,
     active_ms: i64,
@@ -258,7 +246,6 @@ impl Reader {
         Ok(rows.into_iter().collect())
     }
 
-    /// Active lab milliseconds of the sessions that started in `[from, to)`.
     pub(super) fn lab_ms_between(&self, from: i64, to: i64) -> Result<i64> {
         Ok(self.conn.query_row(
             "SELECT coalesce(sum(active_ms), 0) FROM lab_games WHERE started_at >= ?1 AND started_at < ?2",
@@ -278,7 +265,6 @@ impl Reader {
         let rows = stmt.query_map(params![first, last], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
         for row in rows {
             let (at, ms) = row?;
-            // The day whose [start, next start) holds `at`.
             let day = bounds.partition_point(|b| *b <= at).saturating_sub(1);
             if let Some(slot) = out.get_mut(day) {
                 *slot += ms;
@@ -398,7 +384,6 @@ impl Reader {
         Ok(view)
     }
 
-    /// The kept all-time lab milliseconds of every labbed team.
     pub(super) fn lab_ms_by_team(&self) -> Result<HashMap<String, i64>> {
         let mut stmt = self.conn.prepare_cached("SELECT team, active_ms FROM lab_team_totals")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;

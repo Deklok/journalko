@@ -5,15 +5,13 @@
   import type { RivalStep } from '../lib/types';
   import { dayLabel } from '../lib/when';
 
-  // Every set against them in time order: up for a set won, down for a set lost, flat and
-  // grey for an even set, from the dashed "even" line. Month labels under the steps; each step's column
   // shows its score and day on hover. The journal sends at most the last 40; `total` is all of them.
   let { steps, total }: { steps: RivalStep[]; total: number } = $props();
 
-  const LINE = 64; // the line's own height
+  const LINE = 64;
   const PAD = 5; // room for the dots at the top, bottom and right
   const LEFT = 6;
-  const MONTHS = 14; // the month labels' row
+  const MONTHS = 14;
   const fmt = new Intl.NumberFormat('en-US');
 
   let width = $state(0);

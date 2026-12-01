@@ -7,7 +7,6 @@
   import HistoryRow from './HistoryRow.svelte';
   import Ring from './Ring.svelte';
 
-  // The picked character over a range. The range changes every block here.
   let {
     detail,
     range,

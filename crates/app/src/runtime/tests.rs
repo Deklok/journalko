@@ -244,7 +244,6 @@ fn a_log_that_cannot_be_read_for_a_minute_is_a_problem_until_it_can() {
     let turn = rig.rt().handle(Wake::Timer).unwrap();
     assert_eq!(turn.status, problem);
     assert_eq!(turn.events.iter().filter(|e| **e == Event::LogUnreadable).count(), 1);
-    // Said once, not on every poll.
     rig.clock.advance_to(LogTime(rig.clock.get().0 + 10_000));
     let turn = rig.rt().handle(Wake::Timer).unwrap();
     assert_eq!(turn.status, problem);
@@ -1015,7 +1014,6 @@ fn gvs_jobless_a_pending_game_with_no_job_gets_one_job_at_start_and_keeps_it() {
     let jobs = rig.jobs();
     assert_eq!(jobs.len(), 1, "GVS-jobless: the pending game got no job");
     assert_eq!((&jobs[0].game, jobs[0].ended_at, &jobs[0].state), (&lost.game, lost.ended_at, &lost.state));
-    // A second start finds the job and leaves it as it was.
     rig.restart();
     assert_eq!(rig.jobs(), jobs);
 }
@@ -1108,7 +1106,6 @@ fn one_client_check_per_minute_however_many_jobs_wait() {
     assert_eq!(rig.jobs().len(), 3);
     assert!(rig.jobs().iter().all(|j| j.state == FetchState::WaitingForClient { requests: 0 }));
 
-    // The client is there but does not answer.
     rig.riot.set_client(true);
     rig.riot.set_silent(true);
     let start = rig.clock.get().0;
@@ -1497,12 +1494,10 @@ fn a_rebuild_under_a_run_with_no_lines_keeps_the_run() {
     let game = one_game();
     let mut rig = Rig::new(served());
     rig.riot.set_client(false);
-    // The game starts: its log exists and holds nothing the journal keeps.
     rig.game.relaunch();
     rig.rt().handle(Wake::Log).unwrap();
     assert_eq!(run_accounts(&rig), [""]);
     rig.rt().handle(Wake::Rebuild).unwrap();
-    // Then the run shows who is playing.
     let line = vec![player_line(OTHER_PLAYER, &game[0])];
     rig.play(&line, 1);
     assert_eq!(run_accounts(&rig), [OTHER_PLAYER]);
@@ -1551,7 +1546,6 @@ fn nudge_unreadable_a_live_fetch_that_reads_garbage_notes_it() {
     let mut rig = Rig::new(all);
     rig.play_all(&lines);
     assert_eq!(rig.trouble().as_deref(), Some("a game's summary couldn't be read"), "NUDGE-unreadable");
-    // A rebuild reads the same garbage again from disk and notes nothing.
     rig.forget_trouble();
     let turn = rig.rt().handle(Wake::Rebuild).unwrap();
     rig.set_turn(turn);
@@ -1561,7 +1555,6 @@ fn nudge_unreadable_a_live_fetch_that_reads_garbage_notes_it() {
 
 #[test]
 fn nudge_quiet_normal_give_ups_note_nothing() {
-    // Out of attempts: every lookup said "not published".
     let lines = fixture_lines(A);
     let mut rig = Rig::new(Default::default());
     rig.play_all(&lines);

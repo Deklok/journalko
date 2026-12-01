@@ -1,5 +1,5 @@
-//! The lab machine on every fixture log must match the reference timings from an earlier prototype
-//! to the millisecond (the numbers held in `REFERENCE` below, computed on the same logs).
+//! The lab machine on every fixture log must match the reference timings in `REFERENCE` below
+//! to the millisecond.
 
 mod common;
 
@@ -101,7 +101,7 @@ fn the_fixtures_match_labtime() {
 
 #[test]
 fn no_online_set_of_the_fixtures_is_lab_time() {
-    // Every fixture lab game belongs to an offline training series: none of the 33 sets' series.
+    // Every fixture lab game belongs to an offline training series: none of the sets' series.
     let sets: std::collections::HashSet<String> = all_stories()
         .into_iter()
         .flat_map(|(_, s)| s)

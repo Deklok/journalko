@@ -5,8 +5,6 @@
   import type { Tile } from '../lib/types';
   import MomentumLine from './MomentumLine.svelte';
 
-  // The set's momentum line over one tile per game. The tiles pick what the board shows: the
-  // whole set, or one game. Each segment of the line sits over its game's tile.
   // `whole`: the WHOLE SET tile (Home's live set has no board to switch, so it leaves it out).
   let {
     tiles,

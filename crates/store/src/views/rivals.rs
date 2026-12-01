@@ -15,7 +15,6 @@ use super::{Face, HistoryRow, Names};
 use crate::Result;
 
 const DAY_MS: i64 = 86_400_000;
-/// The newest sets listed under a rival before "All N".
 pub const RIVAL_SETS_SHOWN: i64 = 6;
 /// The rivalry line keeps this many of the newest closed sets.
 pub const RIVAL_LINE_MAX: usize = 40;
@@ -35,7 +34,6 @@ pub enum RivalSort {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RivalEntry {
-    /// The lower-case player id.
     pub id: String,
     /// The latest name; "Unknown" when none.
     pub name: String,
@@ -45,9 +43,7 @@ pub struct RivalEntry {
     pub sets: String,
     /// "50 games": games played, whatever their state.
     pub games: String,
-    /// The sets record, "8-6".
     pub record: String,
-    /// The sets win %, the ring's hover text.
     pub pct: Option<String>,
     /// The ring fill; `None` when no set is decided.
     pub win: Option<u8>,
@@ -63,13 +59,11 @@ pub struct RivalsView {
     pub under: u32,
 }
 
-/// One closed set on the rivalry line.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RivalStep {
     pub series_id: String,
     pub started_at_ms: i64,
-    /// `w`, `l` or `e`.
     pub result: char,
     /// The set's games score as History shows it, "3-1"; "–" when no game is scored.
     pub score: String,
@@ -118,18 +112,15 @@ pub struct RivalDetail {
     pub sets_rows: Vec<HistoryRow>,
     /// Sets against them all time: what "All N" opens in History.
     pub sets_total: u32,
-    /// No set against them in the range.
     pub empty: bool,
 }
 
-/// A set against the rival, as `set_summary` knows it.
 struct RivalSet {
     series_id: String,
     started_at: i64,
     closed: bool,
     /// `w`, `l`, `e`, or `o` (open, or no summary yet).
     result: char,
-    /// Your majority team.
     my_team: Option<String>,
 }
 
@@ -139,7 +130,6 @@ impl RivalSet {
     }
 }
 
-/// One game against the rival, from `game_opps`.
 struct OppGame {
     their_team: Option<String>,
     their_fuse: Option<String>,
@@ -148,14 +138,12 @@ struct OppGame {
     won: bool,
 }
 
-/// What one team has done against the rival.
 #[derive(Default)]
 struct TeamTally {
     won: u64,
     lost: u64,
     sets: u64,
     games: u64,
-    /// Fuse counts in the order first seen.
     fuses: Vec<(String, u64)>,
 }
 
@@ -188,7 +176,6 @@ fn vote(votes: &mut Vec<(String, u64)>, key: &str) {
     }
 }
 
-/// One opponent's numbers before they are written out.
 struct Tally {
     id: String,
     name: String,
@@ -318,7 +305,6 @@ impl Reader {
         Ok(RivalsView { rivals, under })
     }
 
-    /// The latest name of every player, by lower-case id.
     fn latest_names(&self) -> Result<Names> {
         let mut names = Names::new();
         // Oldest first, so the latest name of an id wins, whatever case the id was stored in.
@@ -340,7 +326,6 @@ impl Reader {
             Range::All => i64::MIN,
         };
 
-        // One pass over the rival's sets, oldest first.
         let mut all_sets = Vec::new();
         {
             let mut stmt = self.conn.prepare_cached(
@@ -395,7 +380,6 @@ impl Reader {
             }
         }
 
-        // The sets in range, oldest first.
         let picked: Vec<&RivalSet> = all_sets.iter().filter(|s| s.started_at >= from).collect();
         let (mut sets_won, mut sets_lost, mut closed) = (0u64, 0u64, 0u64);
         let (mut games_won, mut games_lost, mut games_played) = (0u64, 0u64, 0u64);
@@ -447,7 +431,6 @@ impl Reader {
             }
         }
 
-        // Header faces: their most-played team in the range, else all time.
         let faces_key = match first_max_sorted(&team_votes) {
             Some(k) => Some(k),
             None => {
@@ -480,7 +463,6 @@ impl Reader {
         let their_teams = team_rows(their);
         let my_teams = team_rows(mine);
 
-        // The sets on the page: the newest rows, and the closed sets the line draws.
         let line: Vec<&&RivalSet> = picked.iter().filter(|s| s.decided()).collect();
         let steps_total = u32::try_from(line.len()).unwrap_or(u32::MAX);
         let line = &line[line.len().saturating_sub(RIVAL_LINE_MAX)..];
@@ -789,7 +771,6 @@ mod tests {
         let m: Vec<(&str, &str, &str)> = d.my_teams.iter().map(|t| (t.key.as_str(), t.sets.as_str(), t.record.as_str())).collect();
         assert_eq!(m, [("lux+sett", "3", "1-1"), ("lux+thresh", "2", "2-0")]);
         assert_eq!(d.my_teams[0].fuse, Some(r.fuse_name("2x-assist")));
-        // The newest sets, newest first.
         let rows: Vec<&str> = d.sets_rows.iter().map(|s| s.series_id.as_str()).collect();
         assert_eq!(rows, ["s5", "s4", "s3", "s2", "s1"]);
         assert_eq!(d.sets_rows[0].score, Some((2, 0)));
@@ -858,7 +839,6 @@ mod tests {
         assert_eq!((d.sets_pct, d.sets_win, d.games_pct, d.games_win), (None, None, None, None));
         assert!(d.steps.is_empty() && d.sets_rows.is_empty() && d.their_teams.is_empty() && d.my_teams.is_empty());
         assert_eq!((d.steps_total, d.name.as_str(), d.first_at_ms, d.last_at_ms, d.sets_total), (0, "Rival0001", 70 * DAY, 80 * DAY, 3));
-        // The header is identity: their most-played team all time.
         assert_eq!(slugs(&d.faces), ["akali", "yasuo"]);
     }
 

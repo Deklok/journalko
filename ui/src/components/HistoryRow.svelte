@@ -41,7 +41,6 @@
   let when = $derived(whenLabel(row.startedAtMs, Date.now()));
   // No opponent means no stats were saved: the row stays, dim and compact.
   let bare = $derived(row.theirNames.length === 0 && row.theirFaces.length === 0);
-  // The second line of a compact row: mode, time, then the tags as text.
   let parts = $derived(nameParts(row.theirNames, row.theirIds));
   let sub = $derived(rowSub(row, Date.now(), dated));
 </script>
@@ -298,7 +297,6 @@
     font: 400 12px var(--font);
     color: var(--dim);
   }
-  /* The compact row, in the list beside an open set. */
   .c {
     display: grid;
     grid-template-columns: 66px auto minmax(0, 1fr) 104px;

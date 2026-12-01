@@ -124,7 +124,6 @@ pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
 }
 
-/// Every fixture log's file name, in name order.
 pub fn fixture_names() -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(repo_root().join("fixtures").join("logs"))
         .unwrap()
@@ -135,7 +134,6 @@ pub fn fixture_names() -> Vec<String> {
     names
 }
 
-/// The kept lines of the fixture log whose file name contains `part`.
 pub fn fixture_lines(part: &str) -> Vec<String> {
     let name = fixture_names().into_iter().find(|n| n.contains(part)).expect("no such fixture");
     let file = std::fs::File::open(repo_root().join("fixtures").join("logs").join(name)).unwrap();
@@ -144,7 +142,6 @@ pub fn fixture_lines(part: &str) -> Vec<String> {
     text.split('\n').filter(|l| !l.is_empty()).map(str::to_string).collect()
 }
 
-/// All 60 fixture summaries by game id, bytes as captured.
 pub fn fixture_summaries() -> HashMap<String, Vec<u8>> {
     let mut all = HashMap::new();
     for entry in std::fs::read_dir(repo_root().join("fixtures").join("summaries")).unwrap() {
@@ -316,7 +313,6 @@ pub fn restamp(lines: &[String], last_at: LogTime) -> Vec<String> {
         .collect()
 }
 
-/// The report of what the journal and the job table hold right now.
 pub fn report(places: &Places) -> String {
     let journal = Journal::open(&places.data.journal_db()).unwrap().expect("journal.db is usable");
     let state = StateDb::open(&places.data.state_db()).unwrap();

@@ -29,7 +29,6 @@ pub(crate) fn mark_requested() {
     REQUESTED.store(true, Ordering::SeqCst);
 }
 
-/// True once per tray request.
 pub(crate) fn take_request() -> bool {
     REQUESTED.swap(false, Ordering::SeqCst)
 }
@@ -129,7 +128,6 @@ fn read_lossy(path: &Path) -> String {
     std::fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
 }
 
-/// The last `max` bytes of `text`, starting at a whole line.
 fn newest_part(text: &str, max: usize) -> &str {
     if text.len() <= max {
         return text;

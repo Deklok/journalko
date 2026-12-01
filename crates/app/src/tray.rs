@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use tauri::{
@@ -29,6 +30,7 @@ pub struct TrayItems {
     /// Check for and install updates; only for a copy that can update itself. Its text follows
     /// the update state.
     update: Option<MenuItem<Wry>>,
+    about: MenuItem<Wry>,
     quit: MenuItem<Wry>,
 }
 
@@ -95,6 +97,7 @@ struct ItemTexts {
     feedback: &'static str,
     startup: &'static str,
     autocheck: &'static str,
+    about: &'static str,
     quit: &'static str,
 }
 
@@ -106,6 +109,7 @@ fn item_texts(status: &Status, lang: Lang) -> ItemTexts {
         feedback: word(Word::ReportBugItem, lang),
         startup: word(Word::StartWithWindows, lang),
         autocheck: word(Word::CheckDaily, lang),
+        about: word(Word::AboutItem, lang),
         quit: word(Word::Quit, lang),
     }
 }
@@ -143,7 +147,7 @@ pub fn retext(app: &AppHandle) {
     let Some(items) = app.try_state::<TrayItems>() else { return };
     let (status, lang) = (last_status(), lang::current());
     // Destructured whole, so an item added to `ItemTexts` cannot be left out here.
-    let ItemTexts { open, status: line, rebuild, feedback, startup, autocheck, quit } = item_texts(&status, lang);
+    let ItemTexts { open, status: line, rebuild, feedback, startup, autocheck, about, quit } = item_texts(&status, lang);
     let mut failed = false;
     for done in [
         items.open.set_text(open),
@@ -152,6 +156,7 @@ pub fn retext(app: &AppHandle) {
         items.feedback.set_text(feedback),
         items.startup.as_ref().map_or(Ok(()), |item| item.set_text(startup)),
         items.autocheck.as_ref().map_or(Ok(()), |item| item.set_text(autocheck)),
+        items.about.set_text(about),
         items.quit.set_text(quit),
     ] {
         failed |= done.is_err();
@@ -185,6 +190,7 @@ fn menu_ids(startup: bool, update: bool, can_feedback: bool) -> Vec<&'static str
     if update {
         ids.push("update");
     }
+    ids.push("about");
     ids.push("quit");
     ids
 }
@@ -221,7 +227,6 @@ pub fn set_update(app: &AppHandle, state: update::State) {
     }
 }
 
-/// A click on the update item: what it means follows the update state.
 fn click_update(app: &AppHandle) {
     let Some(updates) = app.try_state::<update::Updates>() else { return };
     if let Some(event) = update::click(&updates.state()) {
@@ -260,7 +265,7 @@ fn toggle_startup(app: &AppHandle) {
 /// `checks_on`: the daily switch's stored state, its check.
 pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool, checks_on: bool) -> tauri::Result<()> {
     let lang = lang::current();
-    let ItemTexts { open, status, rebuild, feedback: feedback_text, startup: startup_text, autocheck: autocheck_text, quit } =
+    let ItemTexts { open, status, rebuild, feedback: feedback_text, startup: startup_text, autocheck: autocheck_text, about, quit } =
         item_texts(&last_status(), lang);
     let open = MenuItem::with_id(app, "open", open, true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", status, false, None::<&str>)?;
@@ -282,6 +287,7 @@ pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool, c
     } else {
         None
     };
+    let about = MenuItem::with_id(app, "about", about, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
     let items: Vec<&dyn IsMenuItem<Wry>> = menu_ids(startup, update, can_feedback)
         .into_iter()
@@ -294,37 +300,75 @@ pub fn build(app: &AppHandle, startup: bool, update: bool, can_feedback: bool, c
                 "startup" => switch.as_ref().map(|s| s as &dyn IsMenuItem<Wry>),
                 "autocheck" => autocheck.as_ref().map(|s| s as &dyn IsMenuItem<Wry>),
                 "update" => updater.as_ref().map(|u| u as &dyn IsMenuItem<Wry>),
+                "about" => Some(&about),
                 "quit" => Some(&quit),
                 _ => None,
             }
         })
         .collect();
     let menu = Menu::with_items(app, &items)?;
-    app.manage(TrayItems { menu, open, status, rebuild, feedback: send_feedback, startup: switch, autocheck, update: updater, quit });
+    app.manage(TrayItems { menu, open, status, rebuild, feedback: send_feedback, startup: switch, autocheck, update: updater, about, quit });
     // Registered once: the app keeps every menu handler it is given, also those of an icon that
     // was removed, so registering it in `show` would run each click once more per restore.
-    app.on_menu_event(|app, event| match event.id.as_ref() {
-        "open" => {
-            window::open_logged(app);
+    app.on_menu_event(|app, event| {
+        if let Some(dialog) = window_dialog(event.id.as_ref()) {
+            open_on(app, dialog);
+            return;
         }
-        "rebuild" => {
-            if let Some(watcher) = app.try_state::<WatcherHandle>() {
-                watcher.rebuild();
+        match event.id.as_ref() {
+            "open" => {
+                window::open_logged(app);
             }
+            "rebuild" => {
+                if let Some(watcher) = app.try_state::<WatcherHandle>() {
+                    watcher.rebuild();
+                }
+            }
+            "startup" => toggle_startup(app),
+            "autocheck" => toggle_autocheck(app),
+            "update" => click_update(app),
+            "quit" => app.exit(0),
+            _ => {}
         }
-        "feedback" => {
-            // The flag reaches a window this click creates; the event, one already open.
-            feedback::mark_requested();
-            window::open_logged(app);
-            let _ = app.emit("feedback-requested", ());
-        }
-        "startup" => toggle_startup(app),
-        "autocheck" => toggle_autocheck(app),
-        "update" => click_update(app),
-        "quit" => app.exit(0),
-        _ => {}
     });
     show(app)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dialog {
+    Feedback,
+    About,
+}
+
+fn window_dialog(id: &str) -> Option<Dialog> {
+    match id {
+        "feedback" => Some(Dialog::Feedback),
+        "about" => Some(Dialog::About),
+        _ => None,
+    }
+}
+
+/// A flag, not only an event, so a window the click itself creates still opens on the panel.
+static ABOUT_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn take_about_request() -> bool {
+    ABOUT_REQUESTED.swap(false, Ordering::SeqCst)
+}
+
+/// The flag reaches a window this click creates; the event, one already open.
+fn open_on(app: &AppHandle, dialog: Dialog) {
+    let event = match dialog {
+        Dialog::Feedback => {
+            feedback::mark_requested();
+            "feedback-requested"
+        }
+        Dialog::About => {
+            ABOUT_REQUESTED.store(true, Ordering::SeqCst);
+            "about-requested"
+        }
+    };
+    window::open_logged(app);
+    let _ = app.emit(event, ());
 }
 
 /// Creates the tray icon `main` from the kept menu, with the tooltip of the last status. The one
@@ -361,16 +405,29 @@ mod tests {
 
     #[test]
     fn upd_menu_the_daily_switch_sits_between_start_with_windows_and_the_update_item() {
-        assert_eq!(menu_ids(true, true, false), ["open", "status", "rebuild", "startup", "autocheck", "update", "quit"]);
+        assert_eq!(menu_ids(true, true, false), ["open", "status", "rebuild", "startup", "autocheck", "update", "about", "quit"]);
         assert_eq!(item_texts(&Status::Watching, Lang::En).autocheck, "Check for updates daily");
         assert_eq!(item_texts(&Status::Watching, Lang::Es).autocheck, "Buscar actualizaciones a diario");
     }
 
     #[test]
     fn the_update_item_sits_between_the_switch_and_quit() {
-        assert_eq!(menu_ids(false, true, false), ["open", "status", "rebuild", "update", "quit"], "no data folder, no daily switch");
-        assert_eq!(menu_ids(true, false, false), ["open", "status", "rebuild", "startup", "quit"]);
-        assert_eq!(menu_ids(false, false, false), ["open", "status", "rebuild", "quit"]);
+        assert_eq!(menu_ids(false, true, false), ["open", "status", "rebuild", "update", "about", "quit"], "no data folder, no daily switch");
+        assert_eq!(menu_ids(true, false, false), ["open", "status", "rebuild", "startup", "about", "quit"]);
+        assert_eq!(menu_ids(false, false, false), ["open", "status", "rebuild", "about", "quit"]);
+    }
+
+    #[test]
+    fn about_open_the_about_item_sits_above_quit_and_opens_the_panel() {
+        assert_eq!(menu_ids(false, false, false), ["open", "status", "rebuild", "about", "quit"]);
+        assert_eq!(item_texts(&Status::Watching, Lang::En).about, "About JournalKO");
+        assert_eq!(window_dialog("about"), Some(Dialog::About), "the tray's about item must open the About panel");
+        assert_eq!(window_dialog("feedback"), Some(Dialog::Feedback));
+        assert_eq!(window_dialog("quit"), None);
+        take_about_request();
+        ABOUT_REQUESTED.store(true, Ordering::SeqCst);
+        assert!(take_about_request(), "a tray request reaches a window built afterwards");
+        assert!(!take_about_request(), "and opens the panel once");
     }
 
     #[test]
@@ -380,8 +437,8 @@ mod tests {
 
     #[test]
     fn fb_entry_send_feedback_sits_between_rebuild_and_the_switch() {
-        assert_eq!(menu_ids(true, true, true), ["open", "status", "rebuild", "feedback", "startup", "autocheck", "update", "quit"]);
-        assert_eq!(menu_ids(false, false, true), ["open", "status", "rebuild", "feedback", "quit"]);
+        assert_eq!(menu_ids(true, true, true), ["open", "status", "rebuild", "feedback", "startup", "autocheck", "update", "about", "quit"]);
+        assert_eq!(menu_ids(false, false, true), ["open", "status", "rebuild", "feedback", "about", "quit"]);
     }
 
     #[test]
@@ -451,6 +508,7 @@ mod tests {
             feedback: "Reportar un error\u{2026}",
             startup: "Iniciar con Windows",
             autocheck: "Buscar actualizaciones a diario",
+            about: "Acerca de JournalKO",
             quit: "Salir",
         };
         assert_eq!(item_texts(&Status::Watching, Lang::Es), expected, "every item reads Spanish after a switch");

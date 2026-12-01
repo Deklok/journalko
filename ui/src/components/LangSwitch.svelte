@@ -3,7 +3,6 @@
   import { language, switchLanguage, t, type Lang } from '../lib/i18n/lang.svelte';
   import { tooltip } from '../lib/tooltip.svelte';
 
-  // `ES · EN`: the current one lit, the other dim. The same two letters in both languages.
   const LANGS: Lang[] = ['es', 'en'];
 </script>
 

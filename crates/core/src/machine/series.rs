@@ -31,7 +31,6 @@ pub struct Series {
 }
 
 impl Series {
-    /// How many games this series has started (the length of `seen`).
     pub fn games_started(&self) -> u32 {
         u32::try_from(self.seen.len()).unwrap_or(u32::MAX)
     }
@@ -342,8 +341,6 @@ mod tests {
     use super::*;
     use crate::log::Ruleset;
 
-    // ---- helpers ----
-
     fn sid(s: &str) -> SeriesId {
         SeriesId(s.to_string())
     }
@@ -445,8 +442,6 @@ mod tests {
         (state, all)
     }
 
-    // ---- scenarios ----
-
     fn normal_set() -> Vec<SeriesInput> {
         vec![
             started(SeriesKind::Online, "s1"),
@@ -541,8 +536,6 @@ mod tests {
         assert!(effects.is_empty());
     }
 
-    // ---- one test per table row: state None ----
-
     #[test]
     fn none_series_started_opens() {
         let (state, fx) = step(SeriesState::None, started(SeriesKind::Online, "s1"));
@@ -599,8 +592,6 @@ mod tests {
             assert!(fx.is_empty());
         }
     }
-
-    // ---- state Active ----
 
     #[test]
     fn active_same_series_started_is_a_replay() {
@@ -1064,8 +1055,6 @@ mod tests {
             assert_eq!(state, SeriesState::None, "{kind:?}");
         }
     }
-
-    // ---- generated table ----
 
     fn state_samples() -> Vec<(String, SeriesState)> {
         let mut v = vec![("None".to_string(), SeriesState::None)];

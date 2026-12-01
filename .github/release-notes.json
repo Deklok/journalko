@@ -1,4 +1,8 @@
 {
+  "0.9.10": {
+    "en": "New: About in the tray menu shows your version, Riot's notices and the license, with a Check for updates button.",
+    "es": "Nuevo: Acerca de, en el menú de la bandeja, muestra tu versión, los avisos de Riot y la licencia, con Buscar actualizaciones."
+  },
   "0.9.9": {
     "en": "Fixed: the status could say Game running for a minute after JournalKO started with the game closed.",
     "es": "Corregido: el estado podía decir Partida en curso un minuto después de abrir JournalKO con el juego cerrado."

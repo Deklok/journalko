@@ -50,7 +50,6 @@ pub(super) fn name_of(names: &Names, puuid: &str, lang: Lang) -> String {
         .unwrap_or_else(|| view_word(ViewWord::Unknown, lang).into())
 }
 
-/// The champions of one team, or of one of its players.
 pub(super) fn team_faces(team: &TeamRecord, player: Option<usize>, lang: Lang) -> Vec<Face> {
     team.champs
         .iter()
@@ -63,7 +62,6 @@ fn pick_faces(picks: &Picks, roster: &Roster, lang: Lang) -> Vec<Face> {
     picks.champions.values().map(|id| face(&roster.champion(id), lang)).collect()
 }
 
-/// Games with a readable summary, in order.
 fn scored(set: &SetFacts) -> Vec<(&GameFacts, &GameRecord)> {
     set.games
         .iter()

@@ -40,7 +40,6 @@ pub trait RunSink {
     /// False = not stored, and not to be fed either: the line was already stored (`end` <= last
     /// stored end), or it is a player line this run must not keep (see `is_player_line`).
     fn append(&mut self, end: u64, text: &str) -> io::Result<bool>;
-    /// Flush and `sync_data`.
     fn sync(&mut self) -> io::Result<()>;
     fn close(&mut self, at: LogTime, drained: bool) -> io::Result<()>;
     /// None when no run is open.
@@ -70,7 +69,6 @@ fn closed_line(at: LogTime, drained: bool) -> String {
     format!("#closed at={} drained={}\n", at.0, u8::from(drained))
 }
 
-/// The value of the `key=value` word, if present.
 fn field<'a>(words: &[&'a str], key: &str) -> Option<&'a str> {
     words.iter().find_map(|w| w.strip_prefix(key)?.strip_prefix('='))
 }
@@ -128,9 +126,7 @@ struct Scan {
     last_end: u64,
     last_text: Option<String>,
     closed: bool,
-    /// A player line is stored in this run.
     player_line: bool,
-    /// Any line at all is stored in this run.
     any_line: bool,
 }
 
@@ -208,10 +204,7 @@ struct OpenRun {
     path: PathBuf,
     header: RunHeader,
     pos: u64,
-    /// No player line is taken any more: one is stored, or the run was picked up with lines already
-    /// stored and none of them a player line. Such a run was not read from its top by a build that
-    /// keeps player lines (the build before dropped them all, and its run files look the same), so
-    /// the next player line could be anybody's.
+    /// No player line is taken any more: one is stored, or the run was picked up with lines already stored and none of them a player line. Such a run was not read from its top, so the next player line could be anybody's.
     player_line: bool,
     out: BufWriter<File>,
 }
@@ -250,7 +243,6 @@ impl RunLog {
         Ok(RunLog { dir: dir.to_path_buf(), open, skipped, repaired_old_runs, failed: false })
     }
 
-    /// How many old run files `open` left alone because they could not be repaired.
     pub fn skipped(&self) -> u32 {
         self.skipped
     }
@@ -432,7 +424,6 @@ pub fn run_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// Streams one run's records.
 pub struct RunReader {
     name: String,
     header: RunHeader,
@@ -525,7 +516,6 @@ mod tests {
 
     const ME: &str = "00000000-0000-5000-8000-000000000001";
     const FRIEND: &str = "00000000-0000-5000-8000-0000000000f1";
-    /// The icon-generator line that carries a player id.
     fn photo(id: &str) -> String {
         format!("[2026.11.08-15.30.12:000][400]LionRGIFriendsPlayerIconGenerator: RGIFriends Icon Generator taking photo [{id}X=150.000 Y=150.000]")
     }
@@ -590,9 +580,7 @@ mod tests {
         assert!(!bytes_on_disk(tmp.path()).contains(FRIEND));
     }
 
-    /// A run that is picked up again with lines already stored and no player line among them was not
-    /// read from its top by a build that keeps player lines (the build before this one dropped them
-    /// all). The next one it sees could be anybody's, so it takes none.
+    /// A run picked up again with lines already stored and no player line among them was not read from its top, so the next player line could be anybody's: it takes none.
     #[test]
     fn a_run_picked_up_with_lines_and_no_player_line_takes_none() {
         let tmp = tempfile::tempdir().unwrap();
@@ -614,8 +602,7 @@ mod tests {
         assert!(!log.append(500, &photo(ME)).unwrap());
     }
 
-    /// The run file as the build before this one left it when the app was closed with the game open:
-    /// a header that starts at the top, lifecycle lines only, not closed.
+    /// A run file left by an app closed with the game open: a header that starts at the top, lifecycle lines only, not closed.
     #[test]
     fn a_run_file_written_by_the_previous_build_takes_no_player_line() {
         let tmp = tempfile::tempdir().unwrap();

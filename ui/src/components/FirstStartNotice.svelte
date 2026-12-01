@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DialogCard from './DialogCard.svelte';
   import { t } from '../lib/i18n/lang.svelte';
   import { onMount } from 'svelte';
   import LangSwitch from './LangSwitch.svelte';
@@ -7,42 +8,19 @@
   onMount(() => button?.focus());
 </script>
 
-<div class="scrim">
-  <div class="card" role="dialog" aria-modal="true" aria-labelledby="first-start-title">
-    <div class="top">
-      <h2 id="first-start-title">{t().firstTitle}</h2>
-      <LangSwitch />
-    </div>
-    {#each t().firstParagraphs as text, i}
-      <p>{text}</p>
-      {#if i === 0 && t().firstLegal}<p class="legal" lang="en">{t().firstLegal}</p>{/if}
-    {/each}
-    <button bind:this={button} onclick={ondismiss}>{t().gotIt}</button>
+<DialogCard labelledby="first-start-title">
+  <div class="top">
+    <h2 id="first-start-title">{t().firstTitle}</h2>
+    <LangSwitch />
   </div>
-</div>
+  {#each t().firstParagraphs as text, i}
+    <p>{text}</p>
+    {#if i === 0 && t().firstLegal}<p class="legal" lang="en">{t().firstLegal}</p>{/if}
+  {/each}
+  <button bind:this={button} onclick={ondismiss}>{t().gotIt}</button>
+</DialogCard>
 
 <style>
-  .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 100;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background: rgba(8, 9, 11, 0.88);
-    overflow-y: auto;
-  }
-  .card {
-    box-sizing: border-box;
-    width: 100%;
-    max-width: 480px;
-    margin: auto;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-left: 4px solid var(--me);
-    padding: 16px 20px 18px;
-  }
   .top {
     display: flex;
     align-items: baseline;
@@ -62,7 +40,6 @@
     font: 400 13px/1.5 var(--font);
     color: var(--txt);
   }
-  /* Riot's own sentence, in English beside the translation: smaller and dimmer. */
   p.legal {
     margin-top: -4px;
     font-size: 11px;

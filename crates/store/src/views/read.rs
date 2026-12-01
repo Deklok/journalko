@@ -47,7 +47,6 @@ struct Bound {
     mine: bool,
 }
 
-/// A text field that is blank counts as not set.
 fn given(text: &Option<String>) -> Option<String> {
     text.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string)
 }
@@ -62,7 +61,6 @@ pub struct Reader {
 }
 
 impl HistoryPage {
-    /// What the screen shows while the journal is being rebuilt.
     pub fn rebuilding() -> HistoryPage {
         HistoryPage { rows: Vec::new(), next_before: None, banner: None, rebuilding: true }
     }
@@ -95,7 +93,6 @@ impl Reader {
         Ok(Some(reader))
     }
 
-    /// Words every view from here on in `lang`.
     pub fn use_lang(&mut self, lang: Lang) {
         self.lang = lang;
     }
@@ -190,7 +187,6 @@ impl Reader {
         Ok(ShellFacts { player, since_ms, sets: u32::try_from(sets).unwrap_or(u32::MAX), roster })
     }
 
-    /// A set of the account the reader is on.
     fn set_detail_here(&self, series_id: &str) -> Result<Option<SetDetail>> {
         let found: Option<(String, i64, bool)> = self
             .conn
@@ -217,7 +213,6 @@ impl Reader {
         Ok(detail?.map(|d| SetDetail { account, ..d }))
     }
 
-    /// The games of all `found` sets in one query.
     pub(super) fn facts(&self, found: &[(String, i64, bool)]) -> Result<Vec<SetFacts>> {
         let ids = serde_json::to_string(&found.iter().map(|f| &f.0).collect::<Vec<_>>())
             .map_err(|e| StoreError::Other(e.to_string()))?;
@@ -271,7 +266,6 @@ impl Reader {
             .collect())
     }
 
-    /// The last known name of every player in these sets' records.
     pub(super) fn names_of(&self, sets: &[SetFacts]) -> Result<Names> {
         let mut ids: Vec<&str> = sets
             .iter()
@@ -302,12 +296,10 @@ impl Reader {
             .map_or_else(|| super::build::face(&journal_core::roster::Named::Unknown(unknown_guid()), self.lang), |(slug, name)| Face { slug, name })
     }
 
-    /// The two faces of a team key (`lux+thresh`), in key order.
     pub(super) fn team_faces(&self, team: &str) -> Vec<Face> {
         team.split('+').map(|k| self.face_of_key(k)).collect()
     }
 
-    /// The display name of a kept fuse key.
     pub(super) fn fuse_name(&self, key: &str) -> String {
         self.roster.fuses().into_iter().find(|(slug, _)| slug == key).map_or_else(|| view_word(ViewWord::UnknownFuse, self.lang).to_string(), |(_, name)| name)
     }

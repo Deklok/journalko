@@ -40,7 +40,6 @@ fn resolve_with(stored: Option<&str>, detected: impl FnOnce() -> Lang) -> (Lang,
     (detected(), junk)
 }
 
-/// Logs what was picked and why, once the log is up.
 pub fn log_pick(lang: Lang, stored: Option<&str>, junk: Option<&str>) {
     if let Some(junk) = junk {
         crate::applog::warn(junk);
@@ -77,7 +76,6 @@ pub fn switch(lang: Lang, data: Option<&DataDir>) -> Result<(), String> {
     }
 }
 
-/// The script the window runs before its page, so the page mounts in the language.
 pub fn boot_script(lang: Lang) -> String {
     format!("window.__JOURNALKO_LANG__ = '{}';", lang.key())
 }

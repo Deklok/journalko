@@ -1,11 +1,6 @@
 //! One account at a time.
 //!
-//! A journal can hold more than one account (an account is one own player id). Every row that
-//! belongs to an account carries it, and a reader shows one account. That is not left to each query:
-//! when a reader opens, its connection gets a temporary view over every such table, with the same
-//! name as the table, that holds only the rows of the account the reader is on. A query that says
-//! `FROM sets` reads that view. So no view can show another account's rows by forgetting a filter,
-//! and switching account is the same queries with another account.
+//! Every row that belongs to an account carries it. When a reader opens, its connection gets a temporary view over each such table, with the table's name, holding only the rows of the account the reader is on. A query that says `FROM sets` reads that view, so no view can show another account's rows by forgetting a filter, and switching account is the same queries with another account.
 //!
 //! The tables themselves are still reachable as `main.<table>`; only this file reads them that way.
 
@@ -16,7 +11,6 @@ use serde::Serialize;
 use super::Reader;
 use crate::Result;
 
-/// Every table whose rows belong to one account.
 const SPLIT: [&str; 16] = [
     "sets",
     "games",
@@ -36,7 +30,6 @@ const SPLIT: [&str; 16] = [
     "lab_team_fuses",
 ];
 
-/// One account as the picker shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountRow {
@@ -44,11 +37,9 @@ pub struct AccountRow {
     pub id: String,
     /// What to call it: its name; with no name, its region tag and "account"; with neither, "Account".
     pub label: String,
-    /// The latest name seen for it, if any.
     pub name: Option<String>,
     /// `NA`, `EU`, `APAC`: the region of its newest run that showed one.
     pub tag: Option<String>,
-    /// The start of its newest set or training game.
     pub last_played_ms: i64,
 }
 
@@ -66,13 +57,11 @@ impl Reader {
         self.use_account(&account)
     }
 
-    /// Every view from here on shows this account.
     pub fn use_account(&self, account: &str) -> Result<()> {
         self.conn.execute("UPDATE temp.current_account SET account = ?1", [account])?;
         Ok(())
     }
 
-    /// The account the reader is on.
     pub fn account(&self) -> Result<String> {
         Ok(self.conn.query_row("SELECT account FROM temp.current_account", [], |r| r.get(0))?)
     }

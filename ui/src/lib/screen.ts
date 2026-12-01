@@ -2,7 +2,6 @@
 import type { HistoryFilter } from './types';
 
 export type Tab = 'home' | 'history' | 'characters' | 'training' | 'rivals';
-// Every tab, in the top bar's order.
 export const TABS: Tab[] = ['home', 'history', 'characters', 'training', 'rivals'];
 
 // `set` is the picked set, `scope` 0 its whole set and n its game n. `preset` is a filter another
@@ -27,9 +26,7 @@ export type ScreenEvent =
   | { t: 'tab'; tab: Tab }
   // Another account is on screen: the tab stays, everything picked under the old account goes.
   | { t: 'account' }
-  // From the Rivals tab or a name: the Rivals tab with this rival picked.
   | { t: 'rival'; id: string }
-  // From Home or Characters: History with this filter and, when named, this set picked.
   | { t: 'history'; filter?: HistoryFilter; seriesId?: string };
 
 export function step(s: Screen, e: ScreenEvent): Screen {

@@ -27,8 +27,5 @@ pub enum StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
-/// Page cache of every SQLite connection the store opens, in KiB (`PRAGMA cache_size = -N`). SQLite's default
-/// (2,000 KiB per connection) filled the watcher's cache and every window command's on a large journal, and the
-/// freed pages stayed committed in the app's heap: idle memory after a window grew with the journal. Pages are
-/// read from the OS file cache instead.
+/// Page cache of every SQLite connection the store opens, in KiB (`PRAGMA cache_size = -N`). Kept below SQLite's default (2,000 KiB) so idle memory does not grow with the journal; pages come from the OS file cache instead.
 pub const PAGE_CACHE_KIB: i64 = 256;

@@ -6,11 +6,8 @@ import type { Lang } from './i18n/lang.svelte';
 import type { LabSession, LabSessionsPage } from './types';
 
 export type LabList = {
-  // The newest session's key when the list started.
   key: string | null;
-  // Bumped on every restart; a page carries the generation it was asked for in.
   gen: number;
-  // The language its rows were read in: a switch starts it again.
   lang: Lang;
   rows: LabSession[];
   next: number | null;

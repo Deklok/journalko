@@ -1,10 +1,6 @@
-//! The watcher thread: owns the `Runtime`, wakes it, runs fetches on helper threads and keeps it alive.
-//!
-//! One thread owns a channel of messages (a `Wake`, or a fetch result tagged with the generation of
-//! the `Runtime` that started it). Two `notify` watchers (the game's log folder and the Riot
-//! Client's folder) and the fetch threads send into it; a timeout is a `Wake::Timer`. The `Runtime`
-//! is built on this thread and never leaves it. A supervisor around the loop catches panics and
-//! errors, tells the tray, waits out a backoff and starts a new `Runtime` from disk.
+//! The watcher thread: owns the `Runtime` (built and kept on this thread), wakes it, runs fetches on
+//! helper threads. Fetch results carry the generation of the `Runtime` that started them. A supervisor
+//! catches panics and errors, tells the tray, backs off and starts a new `Runtime` from disk.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
@@ -28,7 +24,7 @@ use journal_store::StoreError;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::applog;
-use crate::runtime::{Clock, Event, FetchOrder, Places, ProblemKind, Runtime, Status, SystemClock, Turn, Wake};
+use crate::runtime::{Clock, Event, FetchOrder, Places, ProblemKind, Runtime, ShiftedClock, Status, SystemClock, Turn, Wake};
 
 pub const RESTART_BACKOFF_S: [u64; 4] = [1, 5, 30, 60];
 /// This long without a failure and the next one starts the backoff over.
@@ -44,7 +40,6 @@ enum Msg {
     Fetched { generation: u64, game: GameId, result: FetchResult },
 }
 
-/// What the menu uses to reach the watcher thread.
 pub struct WatcherHandle {
     tx: Sender<Msg>,
 }
@@ -91,6 +86,7 @@ pub fn spawn_with(
             generation: 0,
             rebuild_pending: false,
             workers: Arc::new(AtomicUsize::new(0)),
+            clock: crate::window::watcher_clock(),
             notifier: Notifier { last: None, callback: Box::new(on_status) },
             on_change: Box::new(on_change),
         };
@@ -102,7 +98,6 @@ pub fn spawn_with(
     handle
 }
 
-/// Calls the callback when the status differs from the last one given.
 struct Notifier {
     last: Option<Status>,
     callback: Box<dyn Fn(Status) + Send>,
@@ -184,7 +179,6 @@ impl Watches {
         }
     }
 
-    /// Called on timer wakes.
     fn maintain(&mut self) {
         if self.tried.elapsed() >= Duration::from_millis(IDLE_POLL_MS.unsigned_abs()) {
             self.arm();
@@ -200,7 +194,6 @@ struct World {
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     notifier: Notifier,
-    /// Called after a turn that wrote to `journal.db`.
     on_change: Box<dyn Fn() + Send>,
     /// Counts the runtimes started so far; the current one's number tags its fetch workers.
     generation: u64,
@@ -208,9 +201,10 @@ struct World {
     rebuild_pending: bool,
     /// Fetch workers alive right now (from before the thread starts until its result is sent).
     workers: Arc<AtomicUsize>,
+    /// The runtime's clock, and the one its wakes are measured on.
+    clock: ShiftedClock,
 }
 
-/// Counts one live fetch worker for as long as it exists.
 struct Live(Arc<AtomicUsize>);
 
 impl Drop for Live {
@@ -295,7 +289,7 @@ impl World {
         self.generation += 1;
         let wrap = &self.wrap_sink;
         let (mut runtime, mut turn) =
-            Runtime::start_with_sink(self.places.clone(), Box::new(SystemClock), self.riot.clone(), |log| wrap(log))?;
+            Runtime::start_with_sink(self.places.clone(), Box::new(self.clock), self.riot.clone(), |log| wrap(log))?;
         self.after(&mut turn);
         if self.rebuild_pending {
             turn = runtime.handle(Wake::Rebuild)?;
@@ -304,7 +298,7 @@ impl World {
             self.after(&mut turn);
         }
         loop {
-            let wait = u64::try_from(turn.next_wake.0 - SystemClock.now().0).unwrap_or(0);
+            let wait = u64::try_from(turn.next_wake.0 - self.clock.now().0).unwrap_or(0);
             let first = match self.rx.recv_timeout(Duration::from_millis(wait)) {
                 Ok(msg) => msg,
                 Err(RecvTimeoutError::Timeout) => {
@@ -972,11 +966,9 @@ mod tests {
     fn the_change_callback_fires_once_per_changed_turn() {
         let mut world = World::new();
         let handle = world.start(fake_riot(), identity);
-        // The first turn is a change; whatever the start did is counted before anything else.
         wait_for("the start turn's signal", || world.changes.load(Ordering::SeqCst) >= 1);
         std::thread::sleep(Duration::from_millis(300));
         let settled = world.changes.load(Ordering::SeqCst);
-        // Timer wakes with nothing due are idle turns: none of them signals.
         for _ in 0..5 {
             handle.tx.send(Msg::Wake(Wake::Timer)).unwrap();
             std::thread::sleep(Duration::from_millis(100));

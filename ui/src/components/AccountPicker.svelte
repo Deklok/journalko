@@ -4,11 +4,9 @@
   import type { ShellView } from '../lib/types';
   import { sinceLabel } from '../lib/when';
 
-  // Shown in the top bar in place of the plain name when the journal holds two or more accounts.
   let { shell, onpick }: { shell: ShellView; onpick: (id: string) => void } = $props();
 
   let open = $state(false);
-  // The row the arrow keys are on while the list is open.
   let active = $state(0);
   let now = $state(Date.now());
   let root: HTMLElement | undefined = $state();
@@ -50,7 +48,6 @@
     }
   }
 
-  // A click anywhere else closes the list.
   function outside(ev: MouseEvent) {
     if (open && root && ev.target instanceof Node && !root.contains(ev.target)) open = false;
   }

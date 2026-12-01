@@ -8,8 +8,6 @@
   import LabSessions from '../components/LabSessions.svelte';
   import LabTeams from '../components/LabTeams.svelte';
 
-  // Training: lab time by team, the latest sessions, and a month
-  // calendar with this week's, the shown month's and all-time active lab time. Active time only.
   let { onready }: { onready: () => void } = $props();
 
   const now = new Date();

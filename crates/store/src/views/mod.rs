@@ -89,7 +89,6 @@ pub struct HistoryRow {
     pub their_names: Vec<String>,
     /// Player ids of `their_names`, same order and length, lower case.
     pub their_ids: Vec<String>,
-    /// The player's own champions only.
     pub my_faces: Vec<Face>,
     /// Our own duo only; an enemy duo sets nothing.
     pub duo_partner: Option<String>,
@@ -111,7 +110,6 @@ pub struct HistoryFilter {
     pub result: Option<ResultFilter>,
     /// `casual` or `private`, as stored in `sets.lobby`.
     pub lobby: Option<String>,
-    /// A roster slug, on either side.
     pub character: Option<String>,
     /// With `character`: only sets where the player played it (set_tags kind `mine`).
     pub mine: bool,
@@ -126,16 +124,13 @@ pub enum ResultFilter {
     Loss,
 }
 
-/// What the top bar and the filters need, whatever the tab.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellFacts {
     /// The player's last-seen name, from the newest recorded game. `None` until one is known.
     pub player: Option<String>,
-    /// When the first tracked set started.
     pub since_ms: Option<i64>,
     pub sets: u32,
-    /// Every champion of the roster, sorted by name.
     pub roster: Vec<Face>,
 }
 
@@ -197,7 +192,6 @@ pub struct Card {
     pub games: Option<String>,
     /// One per stat row, same order as `Board::rows`.
     pub cells: Vec<Cell>,
-    /// Label and value.
     pub special: Vec<(String, String)>,
 }
 
@@ -242,7 +236,6 @@ pub struct SetDetail {
     pub notes: Vec<Option<String>>,
 }
 
-/// One game of a set, as the journal knows it.
 #[derive(Debug, Clone)]
 pub struct GameFacts {
     pub idx: u32,
@@ -261,7 +254,6 @@ pub struct SetFacts {
     pub games: Vec<GameFacts>,
 }
 
-/// Player id to display name.
 pub type Names = HashMap<String, String>;
 
 #[cfg(test)]

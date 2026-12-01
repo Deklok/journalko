@@ -1,6 +1,5 @@
 //! Lab machine: time spent in training mode, from the same log events the series machine reads.
-//! `step` is pure. For offline training it follows the reference timings, taken from an earlier
-//! prototype; cabinet training in a private lobby (an online series followed by bot-controller
+//! `step` is pure. Offline training follows the reference timings checked in `tests/lab.rs`; cabinet training in a private lobby (an online series followed by bot-controller
 //! lines) gets the same rules, with each game held until the bot line proves it was practice. The
 //! table in `docs/machines/lab.md` is generated from it by the `transition_table_matches_docs` test.
 
@@ -45,7 +44,7 @@ struct Session {
     /// The right side's picks: online logs carry the local player's picks only, on whichever side they sit.
     right: (Option<Guid>, Option<Guid>, Option<Guid>),
     open: Option<OpenGame>,
-    /// When the current pause began. Kept on the session, as the earlier prototype keeps it.
+    /// When the current pause began. Kept on the session: a restarted game keeps it.
     paused_at: Option<LogTime>,
     /// An online game that ended, waiting for the bot line.
     held: Option<LabGame>,
@@ -117,7 +116,7 @@ pub fn step(state: LabState, input: LabInput, at: LogTime) -> (LabState, Option<
         };
     };
     let kind = match input {
-        // The log rotated: an open or held game is lost, as at the end of a file in the earlier prototype.
+        // The log rotated: an open or held game is lost.
         LabInput::Rotated => return (LabState::default(), None),
         LabInput::Line(kind) => kind,
     };
@@ -166,7 +165,7 @@ pub fn step(state: LabState, input: LabInput, at: LogTime) -> (LabState, Option<
             // Champions decide the side: a cabinet player on the right can still log a fuse for the left dummy.
             let no_left = left.0.is_none() && left.1.is_none();
             let (point, assist, fuse) = if s.online && no_left { s.right.clone() } else { left };
-            // A second start replaces the open game: the timer restarts, as in the earlier prototype.
+            // A second start replaces the open game: the timer restarts.
             s.open = Some(OpenGame { game: game.clone(), start: at, paused_ms: 0, point, assist, fuse });
             (keep(s), None)
         }
@@ -185,7 +184,7 @@ pub fn step(state: LabState, input: LabInput, at: LogTime) -> (LabState, Option<
             (keep(s), None)
         }
         LogEventKind::GameEnded { game, .. } => {
-            // Offline, the end closes the open game whatever its id, as the earlier prototype does. Online, it
+            // Offline, the end closes the open game whatever its id. Online, it
             // must name the open game, as the series machine requires before it counts a game as ended: a set's
             // game is then never lab time.
             if s.online && s.open.as_ref().is_some_and(|o| o.game != *game) {
@@ -226,7 +225,7 @@ pub fn step(state: LabState, input: LabInput, at: LogTime) -> (LabState, Option<
             }
         }
         LogEventKind::PhaseChanged(Phase::Idle) => close(s),
-        // Only Idle ends a session. The earlier prototype also ends one on the `Series ended` notice, but the
+        // Only Idle ends a session, not the `Series ended` notice: the
         // previous series' notice can arrive seconds after the next series started, and would end it before its first
         // game (no real log has it either way; the numbers are the same).
         LogEventKind::PhaseChanged(Phase::Pregame | Phase::InGame | Phase::PostMatch)
@@ -543,7 +542,7 @@ mod tests {
 
     #[test]
     fn active_is_never_negative() {
-        // A pause carried over a restarted game (as the earlier prototype keeps it) can be longer than the new game.
+        // A pause carried over a restarted game can be longer than the new game.
         let (_, games) =
             run(with(picked(training("t1")), vec![(0, start("g1")), (5, pause()), (50, start("g2")), (60, end("g2"))]));
         assert_eq!(games[0].wall_ms, 10_000);
@@ -555,8 +554,6 @@ mod tests {
         let (_, games) = run(with(picked(training("t1")), vec![(10, end("g1"))]));
         assert!(games.is_empty());
     }
-
-    // ---- cabinet training (an online series) ----
 
     fn cabinet_game(id: &str, from: i64) -> Vec<(i64, LogEventKind)> {
         vec![
@@ -749,8 +746,6 @@ mod tests {
         let (_, games) = run(events);
         assert_eq!(games.len(), 1);
     }
-
-    // ---- the generated table ----
 
     fn state_samples() -> Vec<(&'static str, LabState)> {
         let at = |events: Vec<(i64, LogEventKind)>| run(events).0;

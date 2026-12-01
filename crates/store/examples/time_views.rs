@@ -28,7 +28,6 @@ fn main() {
     let cold = std::env::args().nth(2).as_deref() == Some("--cold");
     let path = Path::new(&dir).join("journal.db");
     println!("{}", if cold { "cold: a fresh reader per call" } else { "warm: one reader for every call" });
-    // Every account of the journal in turn, the one that played last first.
     let accounts = Reader::open(&path).unwrap().expect("a current, complete journal.db").accounts().unwrap();
     let mut worst_of_all = 0;
     for account in &accounts {
@@ -81,8 +80,6 @@ fn time_account(path: &Path, cold: bool, account: &str) -> u128 {
             r.character_detail(&most, range, now).unwrap();
         })));
     }
-    // Rivals: every sort with the 5-game cut and with everyone, and a search; then a rival's page over each range, for the
-    // top rival (most games) and for an opponent met in one set only.
     for (name, sort) in [("games", RivalSort::Games), ("sets", RivalSort::Sets), ("winrate", RivalSort::Winrate), ("recent", RivalSort::Recent)] {
         for (all_name, everyone) in [("cut", false), ("all", true)] {
             all.push(worst(&format!("rivals ({name}, {all_name})"), || run(&mut |r| {
@@ -96,7 +93,6 @@ fn time_account(path: &Path, cold: bool, account: &str) -> u128 {
     all.push(worst(&format!("rivals (search \"{search}\")"), || run(&mut |r| {
         r.rivals(RivalSort::Games, false, Some(&search)).unwrap();
     })));
-    // The opponent with the fewest sets that has at least one.
     let one_set = everyone.iter().rev().find(|r| r.sets == "1 set").map(|r| r.id.clone()).unwrap_or_else(|| everyone.last().unwrap().id.clone());
     for (who, id) in [("top", &top), ("one set", &one_set)] {
         for (name, range) in [("7d", Range::Days7), ("30d", Range::Days30), ("all", Range::All)] {
@@ -105,7 +101,6 @@ fn time_account(path: &Path, cold: bool, account: &str) -> u128 {
             })));
         }
     }
-    // Training: this week, and the 30 days that end with "today".
     let training_window = TrainingWindow { week: (monday, monday + 7 * DAY), month: (0..=30).map(|i| today - 29 * DAY + i * DAY).collect() };
     for (name, range) in [("7d", Range::Days7), ("30d", Range::Days30), ("all", Range::All)] {
         all.push(worst(&format!("training ({name})"), || run(&mut |r| {

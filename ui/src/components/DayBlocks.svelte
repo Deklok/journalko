@@ -4,7 +4,6 @@
   import Face from './Face.svelte';
   import WinLoss from './WinLoss.svelte';
 
-  // Today as one chip per set; this week as one column per day with one block per set.
   // `todayIndex`: which column is today (0 = Monday).
   let {
     today,

@@ -6,8 +6,6 @@
   import Face from './Face.svelte';
   import Ring from './Ring.svelte';
 
-  // A rival page's team block: their teams, or yours against them. One row per team: faces,
-  // fuse icon, names, sets and your set record with its ring. Three rows, then "All N" opens the rest in place.
   let { title, rows, side }: { title: string; rows: TeamVsRow[]; side: 'me' | 'them' } = $props();
 
   const SHOWN = 3;

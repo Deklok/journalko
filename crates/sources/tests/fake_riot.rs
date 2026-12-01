@@ -439,7 +439,7 @@ fn a_run_region_the_app_does_not_know_counts_as_no_region() {
     assert_eq!(fake.count("/bucket/"), 0);
     assert_eq!(r.lookup_host, None);
     assert_eq!(r.self_puuid.as_deref(), Some(PLAYER));
-    // NA goes to the Americas server, as 0.9.0 does whatever the log says: a renamed key in a
+    // NA goes to the Americas server, whatever the log says: a renamed key in a
     // game patch must not cost every NA player their results.
     let (r, fake) = run_in(Some("amer"), Scenario::default());
     assert_eq!(r.outcome, Outcome::Saved);
@@ -465,7 +465,7 @@ fn a_silent_region_call_does_not_stop_a_run_with_a_region() {
     assert_eq!(r.outcome, Outcome::Saved);
     assert_eq!(lookups(&fake), (0, 1, 0));
     assert_eq!(r.client_region, None);
-    // With no region on the job the same silence is what it is in 0.9.0: no client, nothing sent.
+    // With no region on the job the same silence is no client, nothing sent.
     let (r, fake) = run_in(None, silent());
     assert_eq!(r.outcome, Outcome::NoClient);
     assert_eq!(lookups(&fake), (0, 0, 0));

@@ -1,5 +1,4 @@
-// A win-rate ring: the lime arc is the share of wins, drawn clockwise from the top over the red of the
-// losses. The share and its percentage text come from the journal (the UI never counts); this only draws them.
+// The UI never counts: the share and its percentage text come from the journal.
 import { t } from './i18n/lang.svelte';
 
 export const RING_STROKE = 3;

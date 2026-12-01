@@ -3,7 +3,6 @@
   import type { CharSort, RosterEntry } from '../lib/types';
   import Face from './Face.svelte';
 
-  // Every character: played ones lit with the sorted value as a badge, the rest greyed.
   // The arrow keys move the pick while focus is in the grid.
   let {
     roster,

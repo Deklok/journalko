@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use journal_core::ids::GameId;
 
-/// The app's data folder and the fixed places inside it.
 #[derive(Debug, Clone)]
 pub struct DataDir {
     root: PathBuf,

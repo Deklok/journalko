@@ -1,7 +1,5 @@
 import type { Tile } from './types';
 
-// The momentum line of a set: it starts on the "even" line in the middle, a won game steps up, a
-// lost one steps down, a game with no known winner stays flat. Pure geometry; MomentumLine draws it.
 
 export type Seg = { x1: number; y1: number; x2: number; y2: number; kind: 'w' | 'l' | 'n' };
 export type Momentum = { segs: Seg[]; mid: number };

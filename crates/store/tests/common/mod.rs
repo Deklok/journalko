@@ -18,7 +18,6 @@ pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
 }
 
-/// All fixture log files, sorted by name.
 pub fn log_files() -> Vec<PathBuf> {
     let dir = repo_root().join("fixtures").join("logs");
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)

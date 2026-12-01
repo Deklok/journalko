@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JournalKO: track your 2XKO match history</title>
+<meta name="description" content="Track your 2XKO match history. A small Windows tray app. Lightweight, reliable and free!">
+<link rel="canonical" href="{{site}}/">
+<meta name="theme-color" content="#cdf564">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="JournalKO">
+<meta property="og:title" content="JournalKO: track your 2XKO match history">
+<meta property="og:description" content="A small Windows tray app. Lightweight, reliable and free!">
+<meta property="og:url" content="{{site}}/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="es_MX">
+<!--if:shots-->
+<meta property="og:image" content="{{site}}/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="JournalKO's Home screen with a set in progress, beside the line Track your 2XKO match history">
+<meta name="twitter:card" content="summary_large_image">
+<!--end:shots-->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpolygon points='56,22 200,22 218,40 218,172 160,234 38,234 38,40' fill='%231e1f21' stroke='%23cdf564' stroke-width='12'/%3E%3Cpolygon points='218,172 160,234 160,172' fill='%23cdf564'/%3E%3C/svg%3E">
+<script>
+  // Before the body is drawn, so the page never flashes in the other language. A #lang= link wins over the
+  // stored choice, the stored choice over the browser's language.
+  (function () {
+    var lang = null;
+    var hash = /[#&]lang=(en|es)\b/.exec(location.hash);
+    if (hash) lang = hash[1];
+    if (!lang) { try { lang = localStorage.getItem('journalko-lang'); } catch (e) {} }
+    if (lang !== 'en' && lang !== 'es') lang = /^es\b/i.test(navigator.language || '') ? 'es' : 'en';
+    document.documentElement.setAttribute('data-lang', lang);
+    document.documentElement.lang = lang;
+  })();
+</script>
+<style>
+  :root {
+    --bg: #08090b; --panel: #111318; --panel2: #191c23; --line: #262a33;
+    --txt: #f4f5f7; --body: #d9dce2; --dim: #a3a9b6;
+    --lime: #cdf564; --blue: #7fd6ff; --ink: #0b0d07;
+    --disp: 'Bahnschrift', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+    --font: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background-color: var(--bg);
+    background-image: radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1.4px);
+    background-size: 7px 7px;
+    color: var(--txt); font: 18px/1.6 var(--font);
+  }
+  html[data-lang="en"] [lang="es"], html[data-lang="es"] [lang="en"] { display: none; }
+  a { color: var(--lime); }
+  .wrap { position: relative; max-width: 1480px; margin: 0 auto; padding: 0 24px; }
+  /* Two slow glows in the app's colours drift behind the page; still for anyone who asks for less motion. */
+  body::before, body::after { content: ""; position: fixed; z-index: -1; width: 70vmax; height: 70vmax; border-radius: 50%;
+    pointer-events: none; filter: blur(40px); will-change: transform; }
+  body::before { top: -30vmax; left: -20vmax; background: radial-gradient(circle, rgba(205, 245, 100, .13), transparent 62%);
+    animation: drift-a 26s ease-in-out infinite alternate; }
+  body::after { bottom: -35vmax; right: -25vmax; background: radial-gradient(circle, rgba(127, 214, 255, .11), transparent 62%);
+    animation: drift-b 32s ease-in-out infinite alternate; }
+  @keyframes drift-a { to { transform: translate(28vw, 22vh) scale(1.15); } }
+  @keyframes drift-b { to { transform: translate(-30vw, -18vh) scale(1.1); } }
+  .streaks { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .5;
+    background: repeating-linear-gradient(115deg, transparent 0 140px, rgba(205, 245, 100, .035) 140px 142px, transparent 142px 300px);
+    background-size: 600px 600px; animation: streak 18s linear infinite; }
+  @keyframes streak { to { background-position: 600px 0; } }
+  @media (prefers-reduced-motion: reduce) { body::before, body::after, .streaks { animation: none; } }
+  .top { display: grid; gap: 40px; align-items: start; margin: 10px 0 44px; }
+  .top:has(.tour) { grid-template-columns: minmax(360px, 5fr) 8fr; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+  .brand { display: flex; align-items: center; gap: 12px; font: italic 800 26px/1 var(--disp); letter-spacing: .02em; text-transform: uppercase; }
+  .brand svg { width: 40px; height: 40px; }
+  .brand b { color: var(--lime); }
+  .switch { font: italic 700 17px/1 var(--disp); letter-spacing: .08em; color: var(--dim); }
+  .switch button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 8px 6px; }
+  html[data-lang="en"] .switch [data-set="en"], html[data-lang="es"] .switch [data-set="es"] { color: var(--lime); }
+
+  .hero { border-left: 5px solid var(--lime); padding: 20px 0 8px 24px; }
+  h1 { font: italic 800 clamp(38px, 4.6vw, 72px)/1.02 var(--disp); margin: 0 0 14px; text-transform: uppercase; letter-spacing: .01em; }
+  .sub { color: var(--body); font-size: clamp(20px, 2.4vw, 24px); margin: 0 0 28px; }
+  .btn { display: inline-block; font: italic 800 20px/1 var(--disp); text-transform: uppercase; letter-spacing: .04em;
+    padding: 18px 30px; border-radius: 3px; text-decoration: none; }
+  a.btn { background: var(--lime); color: var(--ink); }
+  a.btn:hover { filter: brightness(1.08); }
+  .btn.off { background: var(--panel2); color: var(--body); border: 1px solid var(--line); margin: 0; }
+  .meta { color: var(--dim); font-size: 17px; margin: 12px 0 0; }
+  .note { color: var(--dim); font-size: 16px; margin: 18px 0 0; padding-left: 12px; border-left: 2px solid var(--line); max-width: 640px; }
+
+  .tour { min-width: 0; }
+  .bar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .tabs { display: flex; gap: 8px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: none; }
+  .tabs button { flex: none; background: var(--panel2); border: 1px solid var(--line); color: var(--body); cursor: pointer;
+    font: italic 800 16px/1 var(--disp); text-transform: uppercase; letter-spacing: .05em; padding: 12px 14px; border-radius: 3px; }
+  .tabs button[aria-selected="true"] { background: var(--lime); border-color: var(--lime); color: var(--ink); }
+  .track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; outline: none; }
+  .track::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }
+  /* The track is as tall as its tallest slide; a short caption takes the spare room above it, so every caption
+     sits right on its picture. */
+  .slide { flex: 0 0 100%; scroll-snap-align: start; margin: 0; display: flex; flex-direction: column; justify-content: flex-end; }
+  .slide figcaption { font-size: 19px; color: var(--body); margin: 0 0 12px; }
+  .slide figcaption b { font: italic 800 20px/1 var(--disp); text-transform: uppercase; letter-spacing: .05em; color: var(--lime); margin-right: 10px; }
+  .slide img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+  .arrow { flex: none; width: 46px; height: 44px; border-radius: 3px; border: 1px solid var(--line); background: var(--panel2);
+    color: var(--lime); font: 800 26px/1 var(--disp); cursor: pointer; }
+  .slide a { display: block; }
+
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 0 0 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--lime); border-radius: 4px; padding: 8px 24px 14px; }
+  .card.aside { background: #0f1820; border-color: #1e3442; border-top-color: var(--blue); }
+  h2 { font: italic 800 24px/1.15 var(--disp); text-transform: uppercase; letter-spacing: .04em; color: var(--lime); margin: 18px 0 10px; }
+  .aside h2 { color: var(--blue); }
+  .card p, .card li { color: var(--body); }
+  .card ul { padding-left: 22px; }
+  .card li { margin: 8px 0; }
+  code { background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px; font-size: 16px; }
+  .steps { counter-reset: step; list-style: none; padding: 0 !important; }
+  .steps li { counter-increment: step; }
+  .steps li::before { content: counter(step); display: inline-block; width: 28px; height: 28px; margin-right: 10px; border-radius: 50%;
+    background: var(--blue); color: var(--ink); font: 800 16px/28px var(--disp); text-align: center; }
+  .riot { border-top: 1px solid var(--line); margin-top: 30px; padding-top: 6px; }
+  .riot h2 { font-size: 18px; color: var(--dim); }
+  .riot p { color: var(--dim); font-size: 16px; }
+  footer { color: var(--dim); font-size: 16px; padding: 18px 0 44px; }
+  @media (max-width: 1100px) { .top:has(.tour) { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) {
+    body { font-size: 17px; }
+    .hero { padding: 16px 0 4px 16px; }
+    .btn { display: block; text-align: center; }
+    .cards { grid-template-columns: 1fr; }
+    .card { padding: 6px 18px 12px; }
+    h2 { font-size: 21px; }
+    .slide figcaption, .slide figcaption b { font-size: 18px; }
+    .arrow { width: 40px; }
+  }
+</style>
+</head>
+<body>
+<div class="streaks" aria-hidden="true"></div>
+<div class="wrap">
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 256 256" aria-hidden="true"><polygon points="56,22 200,22 218,40 218,172 160,234 38,234 38,40" fill="#1e1f21" stroke="#1e1f21" stroke-width="30"/><polygon points="56,22 200,22 218,40 218,172 160,234 38,234 38,40" fill="#1e1f21" stroke="#cdf564" stroke-width="12"/><polygon points="60,76 70,66 78,74 96,54 106,64 78,94" fill="#cdf564"/><polygon points="126,58 190,58 182,78 118,78" fill="#cdf564"/><polygon points="60,122 70,112 78,120 96,100 106,110 78,140" fill="#cdf564"/><polygon points="126,104 190,104 182,124 118,124" fill="#cdf564"/><polygon points="64,148 74,148 84,160 94,148 104,148 90,166 104,184 94,184 84,172 74,184 64,184 78,166" fill="#7c9140"/><polygon points="126,150 190,150 182,170 118,170" fill="#7c9140"/><polygon points="218,172 160,234 160,172" fill="#cdf564" stroke="#1e1f21" stroke-width="6"/></svg>
+    <span>Journal<b>KO</b></span>
+  </div>
+  <div class="switch"><button type="button" data-set="es">ES</button> · <button type="button" data-set="en">EN</button></div>
+</header>
+
+<main lang="en">
+  <div class="top">
+  <div class="hero">
+    <h1>Track your 2XKO match history</h1>
+    <p class="sub">A small Windows tray app. Lightweight, reliable and free!</p>
+<!--if:testing-->
+    <p class="btn off">Testing now. The download opens with 1.0.</p>
+<!--end:testing-->
+<!--if:release-->
+    <a class="btn" href="/JournalKO-setup.exe" download>Download for Windows</a>
+    <p class="meta">Version {{version}} · <a href="/SHA256SUMS.txt">SHA-256 checksums</a></p>
+<!--end:release-->
+    <p class="note">Seen working on the Americas servers. Playing in another region? Open an issue and tell us if it works.</p>
+  </div>
+<!--if:shots-->
+  <div class="tour" data-tour>
+    <div class="bar">
+      <div class="tabs" role="tablist" aria-label="Screens">
+        <button type="button" role="tab">Home</button><button type="button" role="tab">Live set</button><button type="button" role="tab">History</button><button type="button" role="tab">Characters</button><button type="button" role="tab">Training</button><button type="button" role="tab">Rivals</button>
+      </div>
+      <button type="button" class="arrow prev" aria-label="Previous screen">‹</button>
+      <button type="button" class="arrow next" aria-label="Next screen">›</button>
+    </div>
+    <div class="track" tabindex="0">
+        <figure class="slide"><figcaption><b>Home</b>Today and this week by set, your main team and your recent sets.</figcaption><a href="shots/en/home.png"><img src="shots/en/home.png" alt="The Home screen" width="1322" height="852"></a></figure>
+        <figure class="slide"><figcaption><b>Live set</b>The set you're playing right now: the score, and each game as it finishes.</figcaption><a href="shots/en/live.png"><img src="shots/en/live.png" alt="Home with a set still being played" width="1322" height="852" loading="lazy"></a></figure>
+        <figure class="slide"><figcaption><b>History</b>Every set you've played, game by game.</figcaption><a href="shots/en/history.png"><img src="shots/en/history.png" alt="The History screen with a set open" width="1322" height="852" loading="lazy"></a></figure>
+        <figure class="slide"><figcaption><b>Characters</b>Your roster: games, sets, win % and time on each character.</figcaption><a href="shots/en/characters.png"><img src="shots/en/characters.png" alt="The Characters screen" width="1322" height="852" loading="lazy"></a></figure>
+        <figure class="slide"><figcaption><b>Training</b>How long you've spent in the lab.</figcaption><a href="shots/en/training.png"><img src="shots/en/training.png" alt="The Training screen" width="1322" height="852" loading="lazy"></a></figure>
+        <figure class="slide"><figcaption><b>Rivals</b>Your own record against people you've played. The ones with 5 games or more come first.</figcaption><a href="shots/en/rivals.png"><img src="shots/en/rivals.png" alt="The Rivals screen" width="1322" height="852" loading="lazy"></a></figure>
+    </div>
+  </div>
+<!--end:shots-->
+  </div>
+  <div class="cards">
+    <section class="card">
+      <h2>What is JournalKO?</h2>
+      <p>JournalKO sits in your tray while you play. When an online set ends, it writes it into your journal: every game, both teams, the score. Open the window whenever you want to look back.</p>
+      <p>There's no overlay, and it never shows another player's rank.</p>
+      <p>Your journal stays on your PC, in <code>%LOCALAPPDATA%\JournalKO</code>, and goes nowhere else.</p>
+    </section>
+    <section class="card">
+      <h2>What does it do?</h2>
+      <p>On your PC it reads three things: the game's log, the player names in the game's last replay file, and the Riot Client's sign-in for your own account.</p>
+      <p>Over the internet it does three things:</p>
+      <ul>
+        <li>After each online game, it asks Riot's match-history service for that game's summary, with your own sign-in. If the summary isn't ready yet or the request fails, it tries again, at most 5 times in all. It never imports your older matches.</li>
+        <li>It checks for updates when it starts and once a day. You can turn that off in the tray menu (Check for updates daily).</li>
+        <li>When you send a bug report, it sends what you wrote, a diagnostic report and the app's log. No player names, no journal.</li>
+      </ul>
+    </section>
+  </div>
+  <div class="cards">
+    <section class="card aside">
+      <h2>Why does Windows warn me?</h2>
+      <p>The installer isn't signed, so Windows may say "Windows protected your PC". To install anyway:</p>
+      <ol class="steps"><li>click <strong>More info</strong></li><li>then <strong>Run anyway</strong></li></ol>
+    </section>
+    <section class="card aside">
+      <h2>Is it open source?</h2>
+<!--if:testing-->
+      <p>It will be. The code goes public on GitHub with 1.0, under GPL-3.0.</p>
+<!--end:testing-->
+<!--if:release-->
+      <p>Yes. The code is on GitHub at <a href="https://github.com/Deklok/journalko">github.com/Deklok/journalko</a>, under GPL-3.0. That license doesn't cover Riot's art, names or trademarks; NOTICE has the details.</p>
+<!--end:release-->
+      <p>I made JournalKO with AI assistance. I designed, directed, tested and reviewed every part of the system. The code is public for people who want to know what the code does.</p>
+    </section>
+  </div>
+  <section class="riot">
+    <h2>Riot notices</h2>
+    <p>JournalKO isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+    <p>JournalKO was created under Riot Games' 'Legal Jibber Jabber' policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+  </section>
+</main>
+
+<main lang="es">
+  <div class="top">
+  <div class="hero">
+    <h1>Registra tu historial de partidas de 2XKO</h1>
+    <p class="sub">Una pequeña app de bandeja para Windows. ¡Ligera, confiable y gratis!</p>
+<!--if:testing-->
+    <p class="btn off">En pruebas. La descarga abre con la 1.0.</p>
+<!--end:testing-->
+<!--if:release-->
+    <a class="btn" href="/JournalKO-setup.exe" download>Descargar para Windows</a>
+    <p class="meta">Versión {{version}} · <a href="/SHA256SUMS.txt">Sumas SHA-256</a></p>
+<!--end:release-->
+    <p class="note">Probado en los servidores de América. ¿Juegas en otra región? Abre un issue y cuéntanos si funciona.</p>
+  </div>
+<!--if:shots-->
+  <div class="tour" data-tour>
+    <div class="bar">
+      <div class="tabs" role="tablist" aria-label="Pantallas">
+        <button type="button" role="tab">Inicio</button><button type="button" role="tab">En vivo</button><button type="button" role="tab">Historial</button><button type="button" role="tab">Personajes</button><button type="button" role="tab">Lab</button><button type="button" role="tab">Rivales</button>
+      </div>
+      <button type="button" class="arrow prev" aria-label="Pantalla anterior">‹</button>
+      <button type="button" class="arrow next" aria-label="Pantalla siguiente">›</button>
+    </div>
+    <div class="track" tabindex="0">
+        <figure class="slide"><figcaption><b>Inicio</b>Hoy y esta semana por set, tu equipo main y tus sets recientes.</figcaption><a href="shots/es/home.png"><img src="shots/es/home.png" alt="La pantalla de Inicio" width="1322" height="852"></a></figure>
+        <figure class="slide"><figcaption><b>En vivo</b>El set que estás jugando ahora: el marcador, y cada partida en cuanto termina.</figcaption><a href="shots/es/live.png"><img src="shots/es/live.png" alt="El Inicio con un set en curso" width="1322" height="852" loading="lazy"></a></figure>
+        <figure class="slide"><figcaption><b>Historial</b>Cada set que has jugado, partida por partida.</figcaption><a href="shots/es/history.png"><img src="shots/es/history.png" alt="El Historial con un set abierto" width="1322" height="852" loading="lazy"></a></figure>
+        <figure class="slide"><figcaption><b>Personajes</b>Tu roster: partidas, sets, % de victorias y tiempo con cada personaje.</figcaption><a href="shots/es/characters.png"><img src="shots/es/characters.png" alt="La pantalla de Personajes" width="1322" height="852" loading="lazy"></a></figure>
+        <figure class="slide"><figcaption><b>Lab</b>Cuánto tiempo has pasado en el lab.</figcaption><a href="shots/es/training.png"><img src="shots/es/training.png" alt="La pantalla del Lab" width="1322" height="852" loading="lazy"></a></figure>
+        <figure class="slide"><figcaption><b>Rivales</b>Tu propio récord contra la gente con la que has jugado. Primero los que llevan 5 partidas o más.</figcaption><a href="shots/es/rivals.png"><img src="shots/es/rivals.png" alt="La pantalla de Rivales" width="1322" height="852" loading="lazy"></a></figure>
+    </div>
+  </div>
+<!--end:shots-->
+  </div>
+  <div class="cards">
+    <section class="card">
+      <h2>¿Qué es JournalKO?</h2>
+      <p>JournalKO espera en la bandeja mientras juegas. Cuando termina un set en línea, lo anota en tu diario: cada partida, los dos equipos, el marcador. Abre la ventana cuando quieras repasar.</p>
+      <p>No tiene overlay y nunca muestra el rango de otro jugador.</p>
+      <p>Tu diario se queda en tu PC, en <code>%LOCALAPPDATA%\JournalKO</code>, y no se envía a ningún lado.</p>
+    </section>
+    <section class="card">
+      <h2>¿Qué hace?</h2>
+      <p>En tu PC lee tres cosas: el log del juego, los nombres de jugadores del último replay del juego y la sesión del Riot Client de tu propia cuenta.</p>
+      <p>En línea hace tres cosas:</p>
+      <ul>
+        <li>Después de cada partida en línea, le pide al servicio de historial de partidas de Riot el resumen de esa partida, con tu propia sesión. Si el resumen todavía no está listo o la petición falla, lo vuelve a intentar, 5 veces como máximo en total. Nunca importa tus partidas anteriores.</li>
+        <li>Busca actualizaciones al abrir y una vez al día. Puedes apagarlo en el menú de la bandeja (Buscar actualizaciones a diario).</li>
+        <li>Cuando envías un reporte de error, manda lo que escribiste, un reporte de diagnóstico y el log de la app. Sin nombres de jugadores y sin tu diario.</li>
+      </ul>
+    </section>
+  </div>
+  <div class="cards">
+    <section class="card aside">
+      <h2>¿Por qué Windows me avisa?</h2>
+      <p>El instalador no está firmado, así que Windows puede decir "Windows protegió su PC". Para instalarlo igual:</p>
+      <ol class="steps"><li>elige <strong>Más información</strong></li><li>y luego <strong>Ejecutar de todas formas</strong></li></ol>
+    </section>
+    <section class="card aside">
+      <h2>¿Es de código abierto?</h2>
+<!--if:testing-->
+      <p>Lo será. El código se publica en GitHub con la 1.0, con licencia GPL-3.0.</p>
+<!--end:testing-->
+<!--if:release-->
+      <p>Sí. El código está en GitHub, en <a href="https://github.com/Deklok/journalko">github.com/Deklok/journalko</a>, con licencia GPL-3.0. Esa licencia no cubre el arte, los nombres ni las marcas de Riot; NOTICE lo explica.</p>
+<!--end:release-->
+      <p>Hice JournalKO con ayuda de IA. Diseñé, dirigí, probé y revisé cada parte del sistema. El código es público para quien quiera saber qué hace.</p>
+    </section>
+  </div>
+  <section class="riot">
+    <h2>Avisos de Riot</h2>
+    <p>JournalKO no está respaldado por Riot Games y no refleja las opiniones de Riot Games ni de nadie involucrado oficialmente en producir o gestionar las propiedades de Riot Games. Riot Games y todas sus propiedades asociadas son marcas comerciales o marcas registradas de Riot Games, Inc.</p>
+    <p>JournalKO se creó bajo la política "Legal Jibber Jabber" de Riot Games usando recursos propiedad de Riot Games. Riot Games no respalda ni patrocina este proyecto.</p>
+  </section>
+</main>
+
+<footer>JournalKO · GPL-3.0</footer>
+</div>
+<script>
+  document.querySelectorAll('.switch [data-set]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var lang = b.getAttribute('data-set');
+      document.documentElement.setAttribute('data-lang', lang);
+      document.documentElement.lang = lang;
+      try { localStorage.setItem('journalko-lang', lang); } catch (e) {}
+    });
+  });
+  // The carousel: the track scrolls by whole slides (swipe works without this); tabs and arrows move it, and
+  // the tab of the slide in view is the selected one.
+  document.querySelectorAll('[data-tour]').forEach(function (tour) {
+    var track = tour.querySelector('.track');
+    var tabs = tour.querySelectorAll('[role="tab"]');
+    var count = track.children.length;
+    function current() { return track.clientWidth ? Math.round(track.scrollLeft / track.clientWidth) : 0; }
+    function go(i) { track.scrollTo({ left: ((i + count) % count) * track.clientWidth }); }
+    function mark() {
+      var at = current();
+      tabs.forEach(function (t, i) { t.setAttribute('aria-selected', i === at ? 'true' : 'false'); });
+    }
+    tabs.forEach(function (t, i) { t.addEventListener('click', function () { go(i); }); });
+    tour.querySelector('.prev').addEventListener('click', function () { go(current() - 1); });
+    tour.querySelector('.next').addEventListener('click', function () { go(current() + 1); });
+    track.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft') { go(current() - 1); e.preventDefault(); }
+      if (e.key === 'ArrowRight') { go(current() + 1); e.preventDefault(); }
+    });
+    track.addEventListener('scroll', mark, { passive: true });
+    mark();
+  });
+</script>
+</body>
+</html>

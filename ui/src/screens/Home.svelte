@@ -12,8 +12,6 @@
   import TeamRows from '../components/TeamRows.svelte';
   import VersusHeader from '../components/VersusHeader.svelte';
 
-  // Home: the live set on top while one runs; the main team beside today and this week;
-  // then the teams and the recent sets. `onhistory` goes to History with a set or a filter.
   let {
     onhistory,
     onrival,

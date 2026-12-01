@@ -1,0 +1,32 @@
+name: Bug report / Reportar un error
+description: Something in JournalKO went wrong. / Algo falló en JournalKO.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened / Qué pasó
+      description: What you did and what the app did. / Qué hiciste y qué hizo la app.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected / Qué esperabas
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: JournalKO version / Versión de JournalKO
+      description: About JournalKO in the tray shows it. / Acerca de JournalKO en la bandeja la muestra.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: app.log
+      description: Drag app.log here from %LOCALAPPDATA%\JournalKO\diagnostics\. It holds no player names and no player ids. / Arrastra aquí app.log de %LOCALAPPDATA%\JournalKO\diagnostics\. No lleva nombres ni ids de jugadores.
+    validations:
+      required: true

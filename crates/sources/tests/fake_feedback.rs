@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use journal_sources::feedback::{send, SendError};
 
-/// One received request: content type and body.
 type Seen = Arc<Mutex<Vec<(Option<String>, String)>>>;
 
 /// A server answering every POST with `status` after `delay`.

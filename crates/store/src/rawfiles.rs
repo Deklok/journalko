@@ -25,7 +25,6 @@ pub fn write_if_absent(path: &Path, bytes: &[u8]) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Removes leftover `*.tmp` files directly inside `dir`; returns how many.
 pub fn clean_tmp(dir: &Path) -> io::Result<u32> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,

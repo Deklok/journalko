@@ -16,7 +16,6 @@ export const es: Words = {
   somethingWrong: (reason) => `Algo no anda bien: ${reason}.`,
   hideThis: 'Ocultar',
 
-  // Update strip
   updateReady: (version) => `JournalKO ${version} ya está disponible.`,
   installRestart: 'Instalar y reiniciar',
   updating: 'Actualizando...',
@@ -188,10 +187,25 @@ export const es: Words = {
   gotIt: 'Entendido',
   firstParagraphs: [
     'JournalKO es un proyecto de fans. Riot Games no lo respalda, y no refleja las opiniones de Riot Games ni de nadie involucrado oficialmente en producir o gestionar sus propiedades. Lo usas bajo tu propio riesgo.',
-    'Lo que lee en esta PC: el log del juego, los nombres de jugadores del último replay del juego y la sesión del Riot Client de tu propia cuenta. Con esa sesión le pide al servicio de Riot el resumen de cada partida en línea que terminas, una vez por partida. No lee nada más.',
+    'Lo que lee en esta PC: el log del juego, los nombres de jugadores del último replay del juego y la sesión del Riot Client de tu propia cuenta. Con esa sesión le pide al servicio de Riot el resumen de cada partida en línea que terminas. Si el resumen todavía no está listo o la petición falla, vuelve a pedirlo, 5 veces como máximo por partida. No lee nada más.',
     'Tu diario se queda en esta PC. JournalKO no lo envía a ningún lado. Pregunta a internet si hay una versión más nueva de sí mismo, y cuando presionas Enviar en Reportar un error, envía lo que escribiste y sus archivos de diagnóstico al desarrollador. Nada más sale.',
   ],
   firstLegal: en.firstParagraphs[0],
+
+  about: 'Acerca de',
+  aboutTitle: 'Acerca de JournalKO',
+  aboutVersion: (version) => `Versión ${version}`,
+  checkForUpdates: 'Buscar actualizaciones',
+  checkingForUpdates: 'Buscando actualizaciones...',
+  aboutNewest: 'Tienes la versión más nueva.',
+  aboutFailed: 'No se pudo buscar. Inténtalo más tarde.',
+  aboutNotices: [
+    { text: 'JournalKO no está respaldado por Riot Games y no refleja las opiniones de Riot Games ni de nadie involucrado oficialmente en producir o gestionar las propiedades de Riot Games. Riot Games y todas sus propiedades asociadas son marcas comerciales o marcas registradas de Riot Games, Inc.', original: en.aboutNotices[0].text },
+    { text: 'JournalKO se creó bajo la política "Legal Jibber Jabber" de Riot Games usando recursos propiedad de Riot Games. Riot Games no respalda ni patrocina este proyecto.', original: en.aboutNotices[1].text },
+  ],
+  license: 'Licencia: GPL-3.0',
+  sourceCode: 'Código fuente:',
+  downloadPage: 'Página de descarga:',
 
   feedbackTitle: 'Reportar un error',
   feedbackLead: 'Cuéntame qué falló. Tu reporte llega al desarrollador con estos archivos, para que pueda ver lo que vio la app:',

@@ -2,7 +2,6 @@
   import { tooltip } from '../lib/tooltip.svelte';
   import { ringArc, ringLabel, RING_STROKE } from '../lib/ring';
 
-  // A win-rate ring beside a record; its percentage shows on hover (and is read out to screen readers).
   let {
     win,
     pct,

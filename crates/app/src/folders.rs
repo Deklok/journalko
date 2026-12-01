@@ -14,9 +14,8 @@ use journal_store::paths::DataDir;
 
 use crate::runtime::Places;
 
-/// The data folder's name under `%LOCALAPPDATA%`.
 pub const DATA_FOLDER: &str = "JournalKO";
-/// Its name before the rename.
+/// The data folder's name under the app's old name.
 pub const OLD_DATA_FOLDER: &str = "2xko-journal";
 
 /// What `move_old_data` found and did.
@@ -79,7 +78,6 @@ fn vars_from_env() -> [Option<OsString>; 3] {
     VARS.map(std::env::var_os)
 }
 
-/// Whether any variable of the old name is set.
 fn old_vars_set() -> bool {
     OLD_VARS.iter().any(|name| std::env::var_os(name).is_some())
 }

@@ -13,7 +13,6 @@ use super::{Face, HistoryRow, Outcome};
 use super::read::Reader;
 use crate::Result;
 
-/// How many sets and teams Home shows before "All N".
 pub const TODAY_CHIPS: usize = 12;
 pub const WEEK_BLOCKS: usize = 8;
 pub const HOME_TEAMS: usize = 5;
@@ -66,7 +65,6 @@ pub struct SetChip {
 pub struct Today {
     /// The newest sets of today, oldest of them first.
     pub chips: Vec<SetChip>,
-    /// Today's sets not shown as a chip.
     pub more: u32,
     pub totals: DayTotals,
 }
@@ -84,7 +82,6 @@ pub struct WonLost {
 pub struct DayTotals {
     /// Closed sets won and lost; `None` with no sets at all.
     pub sets: Option<WonLost>,
-    /// Sets still being played.
     pub live: u32,
     /// Match time, `1h 52m`; `None` with no sets.
     pub matches: Option<String>,
@@ -98,16 +95,13 @@ pub struct WeekDay {
     /// One per set, oldest first; the newest ones when there are more than fit.
     pub outcomes: Vec<Outcome>,
     pub more: u32,
-    /// That day's sets record; `None` with no sets.
     pub record: Option<WonLost>,
-    /// That day's active lab time; `None` with none.
     pub lab: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Week {
-    /// Seven days, Monday first.
     pub days: Vec<WeekDay>,
     pub totals: DayTotals,
 }
@@ -115,7 +109,6 @@ pub struct Week {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HomeView {
-    /// The series id of the set being played, if any.
     pub live: Option<String>,
     pub main: Option<MainCard>,
     pub today: Today,
@@ -160,7 +153,6 @@ fn empty_day() -> WeekDay {
     WeekDay { outcomes: Vec::new(), more: 0, record: None, lab: None }
 }
 
-/// One set as `sets` stores it: enough to count it by result.
 struct SetLine {
     series_id: String,
     started_at: i64,
@@ -181,7 +173,6 @@ impl SetLine {
     }
 }
 
-/// Closed sets won and lost, open ones, match time.
 fn day_totals(sets: &[SetLine], match_s: u64) -> DayTotals {
     let live = sets.iter().filter(|s| !s.closed).count();
     DayTotals {
@@ -192,7 +183,6 @@ fn day_totals(sets: &[SetLine], match_s: u64) -> DayTotals {
     }
 }
 
-/// Active lab time as text, `None` with none.
 fn lab_part(ms: i64) -> Option<String> {
     (ms > 0).then(|| lab_text(ms))
 }
@@ -203,7 +193,6 @@ fn day_record(sets: &[SetLine]) -> WonLost {
     WonLost { won: thousands(won), lost: thousands(lost) }
 }
 
-/// The kept numbers of one team.
 struct TeamTotals {
     team: String,
     sets_won: u64,
@@ -331,7 +320,6 @@ impl Reader {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
-    /// Seconds of match time of the games that started in `[from, to)`.
     fn match_seconds(&self, from: i64, to: i64) -> Result<u64> {
         let s: i64 = self.conn.query_row(
             "SELECT coalesce(sum(length_s), 0) FROM games WHERE started_at >= ?1 AND started_at < ?2",
@@ -464,7 +452,6 @@ mod tests {
         log_set(j, series, &[&format!("{series}-g")], at, true);
         j.set_score(&SeriesId(series.into()), wins, losses, Some("casual")).unwrap();
     }
-    /// One set of `games` games for a team, all won.
     fn team_set(j: &mut Journal, series: &str, at: i64, team: [&str; 2], games: usize) {
         let ids: Vec<String> = (0..games).map(|i| format!("{series}-{i}")).collect();
         let refs: Vec<&str> = ids.iter().map(String::as_str).collect();

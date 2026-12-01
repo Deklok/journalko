@@ -23,7 +23,6 @@ use crate::{applog, feedback, first_start, lang, tray, trouble, update};
 use crate::watcher::store_error_text;
 use crate::window::OpenTimer;
 
-/// Rows in one page of the history.
 const PAGE_LIMIT: u32 = 100;
 
 /// The journal opened for reading, or `None` while it is missing or being rebuilt. The caller drops
@@ -60,7 +59,6 @@ impl<'a> Scope<'a> {
         Scope { data, account: account.as_deref() }
     }
 
-    /// The journal opened for reading, on this scope's account.
     fn views(self) -> Result<Option<Reader>, String> {
         let Some(reader) = views(self.data)? else { return Ok(None) };
         // A reader opens on the account that played last.
@@ -106,7 +104,6 @@ pub struct ShellView {
     pub since_ms: Option<i64>,
     pub sets: u32,
     pub roster: Vec<Face>,
-    /// The tray status, worded.
     pub status: String,
     /// What the status is, for the parts of the bar that change with it.
     pub status_kind: StatusKind,
@@ -377,6 +374,22 @@ pub fn install_update(app: AppHandle) {
     update::install_from_window(&app);
 }
 
+/// The answer arrives as `update-changed`.
+#[tauri::command(async)]
+pub fn check_for_updates(app: AppHandle) -> Result<(), String> {
+    let event = update::window_check(app.try_state::<update::Updates>().is_some())?;
+    update::send(&app, event);
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn about_info(app: AppHandle) -> update::AboutInfo {
+    match app.try_state::<update::Updates>() {
+        Some(updates) => updates.about(),
+        None => update::about_view(env!("CARGO_PKG_VERSION"), None),
+    }
+}
+
 /// The update strip's ×: hidden for a day, then shown again while the update still waits.
 #[tauri::command(async)]
 pub fn dismiss_update(app: AppHandle) {
@@ -395,6 +408,11 @@ pub fn dismiss_trouble(id: String) {
 #[tauri::command(async)]
 pub fn take_feedback_request() -> bool {
     feedback::take_request()
+}
+
+#[tauri::command(async)]
+pub fn take_about_request() -> bool {
+    tray::take_about_request()
 }
 
 /// Sends one bug report and answers why, as a kind, when it did not go out.
@@ -933,7 +951,6 @@ mod tests {
         assert_eq!(state.setting(&format!("{MAIN_TEAM}:{never}")).unwrap(), None);
     }
 
-    /// The setting an account reads: its own, else the one from before accounts existed.
     #[test]
     fn an_accounts_own_choice_outranks_the_old_setting() {
         let tmp = tempfile::tempdir().unwrap();

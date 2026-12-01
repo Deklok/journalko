@@ -1,4 +1,3 @@
-// Fuse names the app sends, mapped to their art in /fuses/ and the colour of that art.
 import { t } from './i18n/lang.svelte';
 
 const FUSES: Record<string, { slug: string; colour: string }> = {

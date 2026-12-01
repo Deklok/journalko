@@ -11,7 +11,7 @@ use crate::applog;
 
 /// The name of the `Run` value, and what Task Manager's Startup tab shows.
 pub const APP_NAME: &str = "JournalKO";
-/// The `Run` value's name before the rename. A placed copy removes it (see `apply_logged`).
+/// The `Run` value's name under the app's old name. A placed copy removes it (see `apply_logged`).
 pub const OLD_APP_NAME: &str = "Journal for 2XKO";
 /// The argument Windows starts the app with at sign-in: stay in the tray.
 pub const TRAY_ARG: &str = "--tray";
@@ -42,7 +42,6 @@ pub trait Startup {
     fn unregister_old(&self) -> io::Result<()>;
 }
 
-/// What is known at start.
 pub struct Facts {
     /// The exe runs from its permanent place (see `is_placed`).
     pub placed: bool,
@@ -219,7 +218,6 @@ pub fn dismiss_notice(
     view(startup, state, exe, env_overridden, warn)
 }
 
-/// The switch as the registry holds it now. Changes nothing.
 pub fn view(
     startup: &dyn Startup,
     state: &StateDb,
@@ -315,7 +313,6 @@ fn remove_value(path: &str, name: &str) -> io::Result<()> {
     }
 }
 
-/// The `Run` value `name`, `None` when there is none.
 fn run_value(name: &str) -> io::Result<Option<String>> {
     match windows_registry::CURRENT_USER.open(RUN).and_then(|key| key.get_string(name)) {
         Ok(value) => Ok(Some(value)),
@@ -324,7 +321,6 @@ fn run_value(name: &str) -> io::Result<Option<String>> {
     }
 }
 
-/// Whether Task Manager disabled the `Run` value `name`.
 fn disabled_value(name: &str) -> io::Result<bool> {
     match windows_registry::CURRENT_USER.open(APPROVED).and_then(|key| key.get_value(name)) {
         Ok(data) => Ok(!approved_enabled(Some(&data))),
@@ -618,7 +614,6 @@ mod tests {
         assert_eq!(rig.start(EXE, false), shown(true, true));
         assert_eq!(*rig.startup.calls.borrow(), [Call::ReadOld, Call::Read, Call::ReadDisabled, Call::Register(EXE.into())]);
         assert_eq!(rig.state().setting(OFFERED).unwrap().as_deref(), Some("1"));
-        // The next start finds it on and changes nothing.
         assert_eq!(rig.start(EXE, false), shown(true, true));
         assert_eq!(rig.registers(), 1);
         assert!(rig.warnings.is_empty());
@@ -665,7 +660,6 @@ mod tests {
         assert_eq!(rig.start(EXE, false), shown(false, false));
         assert_eq!(rig.warnings.len(), 1, "{:?}", rig.warnings);
         assert_eq!(rig.state().setting(OFFERED).unwrap(), None);
-        // Readable again at the next start: the offer is made then.
         rig.startup.fail.set(false);
         assert_eq!(rig.start(EXE, false), shown(true, true));
         // Reads work but writes fail: still one warning, still not offered.
@@ -864,11 +858,9 @@ mod tests {
         assert_eq!(rig.start(EXE, false), shown(false, false));
         assert_eq!(*rig.startup.old.borrow(), None, "the old value is gone");
         assert_eq!(rig.warnings.len(), 1, "{:?}", rig.warnings);
-        // The next start still owes the carry-over and writes it.
         rig.startup.fail_register.set(false);
         assert_eq!(rig.start(EXE, false), shown(true, true));
         assert_eq!(*rig.startup.value.borrow(), Some(command_line(EXE)));
-        // Paid once: turned off from the tray, it stays off.
         rig.set(false);
         let before = rig.registers();
         assert_eq!(rig.start(EXE, false), shown(false, false));

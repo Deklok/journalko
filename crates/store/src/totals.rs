@@ -92,7 +92,6 @@ pub struct LabTeamTotal {
     pub team: String,
     pub active_ms: i64,
     pub sessions: i64,
-    /// The newest session's start.
     pub last_at: i64,
 }
 
@@ -103,7 +102,6 @@ pub struct LabTeamFuse {
     pub sessions: i64,
 }
 
-/// Every kept table, one sorted list of rows each.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptTotals {
     pub teams: Vec<TeamTotal>,
@@ -126,7 +124,6 @@ struct Contrib {
     games: Vec<String>,
     /// The set's majority team, `None` when every game was a duo game.
     team: Option<String>,
-    /// The player's characters that appeared in the set, sorted.
     chars: Vec<String>,
     wins: u32,
     losses: u32,
@@ -135,12 +132,10 @@ struct Contrib {
     totals: KeptTotals,
 }
 
-/// The per-game rows of one game.
 struct GameRows {
     champs: Vec<ChampRow>,
     versus: Vec<(String, String)>,
     special: Vec<(String, String, i64)>,
-    /// One per opponent player (lower-case id) in the game.
     opps: Vec<OppRow>,
 }
 
@@ -250,7 +245,6 @@ fn contribution(records: &[GameRecord], starts: &[i64], closed: bool) -> (Contri
     let mut specials: BTreeMap<(String, String), CharSpecial> = BTreeMap::new();
     let mut partners: BTreeMap<(String, String), PartnerTotal> = BTreeMap::new();
     let mut versus: BTreeMap<(String, String), VersusTotal> = BTreeMap::new();
-    // Teams in order of first appearance, with their game counts, for the majority rule.
     let mut team_games: Vec<(String, u32)> = Vec::new();
     let mut all_rows = Vec::new();
     for (record, &at) in records.iter().zip(starts) {
@@ -557,7 +551,6 @@ fn reread_maxima(conn: &Connection, account: &str, gone: &[&Contrib]) -> Result<
     Ok(())
 }
 
-/// Removes the per-game rows of `games`.
 fn delete_game_rows(conn: &Connection, games: &[String]) -> Result<()> {
     for table in ["game_champs", "game_versus", "game_special", "game_opps"] {
         let mut stmt = conn.prepare_cached(&format!("DELETE FROM {table} WHERE game_id = ?1"))?;
@@ -708,7 +701,6 @@ pub(crate) fn drop_set(conn: &Connection, series: &SeriesId) -> Result<()> {
     Ok(())
 }
 
-/// Moves a set, with its games and its share of the kept totals, to the account `to`.
 pub(crate) fn move_set(conn: &Connection, series: &SeriesId, to: &str) -> Result<()> {
     let from: Option<String> =
         conn.query_row("SELECT account FROM sets WHERE series_id = ?1", [&series.0], |r| r.get(0)).optional()?;
@@ -737,7 +729,6 @@ pub(crate) fn move_set(conn: &Connection, series: &SeriesId, to: &str) -> Result
     Ok(())
 }
 
-/// The kept lab totals of `account`, written again from its lab games.
 pub(crate) fn rebuild_lab_totals(conn: &Connection, account: &str) -> Result<()> {
     conn.execute("DELETE FROM lab_team_totals WHERE account = ?1", [account])?;
     conn.execute("DELETE FROM lab_team_fuses WHERE account = ?1", [account])?;
@@ -756,14 +747,12 @@ pub(crate) fn rebuild_lab_totals(conn: &Connection, account: &str) -> Result<()>
     Ok(())
 }
 
-/// The rows of `sql` for one account (`?1`).
 fn rows<T>(conn: &Connection, account: &str, sql: &str, f: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>) -> Result<Vec<T>> {
     let mut stmt = conn.prepare(sql)?;
     let out = stmt.query_map([account], |r| f(r))?.collect::<rusqlite::Result<Vec<T>>>()?;
     Ok(out)
 }
 
-/// The accounts that have a row in any of `tables`.
 fn accounts_in(conn: &Connection, tables: &[&str]) -> Result<Vec<String>> {
     let sql = tables.iter().map(|t| format!("SELECT account FROM {t}")).collect::<Vec<_>>().join(" UNION ");
     let mut stmt = conn.prepare(&format!("{sql} ORDER BY 1"))?;
@@ -771,7 +760,6 @@ fn accounts_in(conn: &Connection, tables: &[&str]) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// `one` for every account in `tables`, leaving out accounts it finds nothing for.
 fn per_account(
     conn: &Connection,
     tables: &[&str],
@@ -799,7 +787,6 @@ const KEPT_TABLES: [&str; 8] = [
 ];
 const ROW_TABLES: [&str; 5] = ["game_champs", "game_versus", "game_special", "set_summary", "lab_games"];
 
-/// The kept tables as they are, by account.
 pub fn read_kept(conn: &Connection) -> Result<BTreeMap<String, KeptTotals>> {
     per_account(conn, &KEPT_TABLES, read_kept_of)
 }
@@ -815,7 +802,6 @@ pub fn single(all: &BTreeMap<String, KeptTotals>) -> KeptTotals {
     all.values().next().cloned().unwrap_or_default()
 }
 
-/// The kept tables of one account.
 fn read_kept_of(conn: &Connection, account: &str) -> Result<KeptTotals> {
     Ok(KeptTotals {
         teams: rows(
@@ -1003,7 +989,6 @@ mod tests {
     const LT: [&str; 2] = ["lux", "thresh"];
     const BJ: [&str; 2] = ["jinx", "blitzcrank"];
     const OPP: [&str; 2] = ["akali", "yasuo"];
-
 
     /// (game, puuid, their_team, their_fuse, my_team, my_fuse, won) of the `game_opps` rows, in key order.
     type OppTuple = (String, String, Option<String>, Option<String>, Option<String>, Option<String>, i64);

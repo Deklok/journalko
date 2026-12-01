@@ -187,7 +187,7 @@ fn story_snapshots() {
 /// picks on that game's `GameStarted` story name the self team's champions and fuse on one side
 /// (point and assist slots). The log does not say which side is the local player (it is the left
 /// side in some games and the right side in others), so the summary decides: one side must match
-/// exactly, as sets of ids, the other side must have no picks at all, and this must hold for all 60.
+/// exactly, as sets of ids, the other side must have no picks at all, and this must hold for every captured summary.
 #[test]
 fn log_picks_match_the_summaries() {
     use std::collections::BTreeSet;

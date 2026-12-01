@@ -25,13 +25,10 @@ CREATE TABLE fetch_jobs(
 CREATE TABLE identity(puuid TEXT PRIMARY KEY, first_seen INTEGER NOT NULL);
 ";
 
-/// Added after version 1 shipped. Created at every open, so a `state.db` from before gains it
-/// without a version change (an older build simply ignores the table).
+/// Created at every open, so a `state.db` from an earlier version gains it without a version change (an older build ignores the table).
 const SETTINGS: &str = "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);";
 
-/// Added after version 1 shipped, at open when it is missing, again without a version change: an
-/// older build names its six columns in every statement and never sees this one, so it can still
-/// open the file after a roll-back. The region key of the run the game was played in, or NULL.
+/// Added at open when missing, without a version change: an older build names its six columns in every statement and never sees this one, so it can still open the file after a roll-back. The region key of the run the game was played in, or NULL.
 const REGION_COLUMN_EXISTS: &str = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('fetch_jobs') WHERE name = 'region')";
 const ADD_REGION_COLUMN: &str = "ALTER TABLE fetch_jobs ADD COLUMN region TEXT";
 
@@ -126,7 +123,6 @@ fn job_from_row(row: &Row<'_>) -> Result<Job> {
     Ok(Job { game: GameId(game), ended_at: LogTime(ended_at), state, region })
 }
 
-/// How long any `state.db` lock is waited for.
 const LOCK_WAIT: Duration = Duration::from_millis(2000);
 
 /// Two threads may open a new file at once (the watcher and the start-with-Windows check). Turning
@@ -194,8 +190,7 @@ impl StateDb {
         Ok(StateDb { conn })
     }
 
-    /// Adds a job, with the region of the run its game was played in. Returns false, touching
-    /// nothing, when a job for this game already exists. No later save changes the region.
+    /// Adds a job with the region of the run its game was played in. Returns false, touching nothing, when a job for this game already exists. A later save never changes the region.
     pub fn add_job(
         &mut self,
         game: &GameId,
@@ -234,8 +229,7 @@ impl StateDb {
         Ok(())
     }
 
-    /// Removes the jobs of `games` that are not `Done` (a set that turned out to be cabinet training).
-    /// Returns how many went.
+    /// Removes the jobs of `games` that are not `Done` (a set that turned out to be cabinet training); returns how many.
     pub fn drop_open_jobs(&mut self, games: &[GameId]) -> Result<u32> {
         let mut stmt = self.conn.prepare_cached("DELETE FROM fetch_jobs WHERE game_id = ?1 AND state <> 'done'")?;
         let mut n = 0;
@@ -282,7 +276,6 @@ impl StateDb {
         Ok(value)
     }
 
-    /// Saves a setting, replacing the value it had.
     pub fn set_setting(&mut self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO settings(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -547,7 +540,7 @@ mod tests {
         assert_eq!(db.job(&g("a")).unwrap().unwrap().region, None);
     }
 
-    /// The two statements `0.9.0` runs against `fetch_jobs`, word for word.
+    /// The two statements an older build runs against `fetch_jobs`, word for word.
     const OLD_INSERT: &str = "INSERT OR IGNORE INTO fetch_jobs(game_id, ended_at, state, requests, due, detail) \
                               VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
     const OLD_SELECT: &str = "SELECT game_id, ended_at, state, requests, due, detail FROM fetch_jobs WHERE game_id = ?1";
@@ -571,7 +564,6 @@ mod tests {
         assert_eq!(db.job(&g("b")).unwrap().unwrap().region, Some(apac));
         let version: i64 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
         assert_eq!(version, 1);
-        // Opening it again adds nothing and loses nothing.
         drop(db);
         let db = StateDb::open(&path).unwrap();
         assert_eq!(db.all_jobs().unwrap().len(), 2);

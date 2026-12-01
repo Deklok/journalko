@@ -52,6 +52,16 @@ pub enum Event {
     InstallFailed,
 }
 
+/// A found version is not a result: it is the `Available` state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LastResult {
+    #[default]
+    None,
+    Newest,
+    Failed,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
     StartCheck,
@@ -82,6 +92,53 @@ pub fn step(state: State, event: Event) -> (State, Vec<Effect>) {
         (State::Installing { .. }, Event::InstallFailed) => (State::Checking, vec![Effect::StartCheck]),
         (state, _) => (state, vec![]),
     }
+}
+
+/// A check that starts clears the result; only an answer to a check that is out sets it.
+pub fn advance(state: State, last: LastResult, event: Event) -> (State, LastResult, Vec<Effect>) {
+    let checking = matches!(state, State::Checking | State::Available { refreshing: true, .. });
+    let last = match &event {
+        Event::NothingFound if checking => LastResult::Newest,
+        Event::CheckFailed if checking => LastResult::Failed,
+        Event::Found { .. } if checking => LastResult::None,
+        _ => last,
+    };
+    let (next, effects) = step(state, event);
+    let last = if effects.contains(&Effect::StartCheck) { LastResult::None } else { last };
+    (next, last, effects)
+}
+
+pub fn window_check(can_update: bool) -> Result<Event, String> {
+    if can_update {
+        Ok(Event::CheckAsked)
+    } else {
+        Err("this copy does not update itself".to_string())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AboutInfo {
+    pub version: String,
+    pub can_update: bool,
+    /// Includes a refresh while an offer waits.
+    pub checking: bool,
+    pub last_result: LastResult,
+    pub found: Option<String>,
+}
+
+/// `updates`: `None` for a copy that does not update itself.
+pub fn about_view(version: &str, updates: Option<(&State, LastResult)>) -> AboutInfo {
+    let Some((state, last_result)) = updates else {
+        return AboutInfo { version: version.into(), can_update: false, checking: false, last_result: LastResult::None, found: None };
+    };
+    let (checking, found) = match state {
+        State::Idle => (false, None),
+        State::Checking => (true, None),
+        State::Available { version, refreshing, .. } => (*refreshing, Some(version.clone())),
+        State::Installing { version, .. } => (false, Some(version.clone())),
+    };
+    AboutInfo { version: version.into(), can_update: true, checking, last_result, found }
 }
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -164,12 +221,10 @@ pub fn checks_on(stored: &Result<Option<String>, String>) -> bool {
     }
 }
 
-/// What the switch stores for `on`.
 fn switch_value(on: bool) -> &'static str {
     if on { "0" } else { "1" }
 }
 
-/// The event a start sends: a check, unless the switch is off.
 pub fn at_start(checks_on: bool) -> Option<Event> {
     checks_on.then_some(Event::CheckAsked)
 }
@@ -200,7 +255,6 @@ pub fn take_reopen(data: &DataDir) -> bool {
     }
 }
 
-/// The tray item's text and whether it can be clicked.
 pub fn item(state: &State, lang: Lang) -> (String, bool) {
     let text = match state {
         State::Idle => word(Word::CheckForUpdates, lang).to_string(),
@@ -219,7 +273,7 @@ pub struct Updates {
 #[derive(Default)]
 struct Inner {
     state: State,
-    /// The update the last check found, kept for the install.
+    last_result: LastResult,
     found: Option<Update>,
     /// The before-exit hook removed the tray icon; cleared once the icon is back.
     tray_removed: bool,
@@ -229,7 +283,6 @@ struct Inner {
     checks_on: bool,
     /// The running install was asked from the window, so the window comes back after it.
     from_window: bool,
-    /// When the window's × hid the offer.
     dismissed_at: Option<SystemTime>,
 }
 
@@ -244,6 +297,11 @@ impl Updates {
 
     pub fn state(&self) -> State {
         self.lock().state.clone()
+    }
+
+    pub fn about(&self) -> AboutInfo {
+        let inner = self.lock();
+        about_view(env!("CARGO_PKG_VERSION"), Some((&inner.state, inner.last_result)))
     }
 
     pub fn offer(&self, game_active: bool, lang: Lang) -> Option<UpdateOffer> {
@@ -282,12 +340,13 @@ fn apply(app: &AppHandle, event: Event, from_window: bool) {
         if answered(&event) {
             inner.last_answered = Some(SystemTime::now());
         }
-        let (next, effects) = step(inner.state.clone(), event);
+        let (next, last_result, effects) = advance(inner.state.clone(), inner.last_result, event);
         if effects.contains(&Effect::StartInstall) {
             inner.from_window = from_window;
         }
-        let changed = next != inner.state;
+        let changed = next != inner.state || last_result != inner.last_result;
         inner.state = next;
+        inner.last_result = last_result;
         (inner.state.clone(), changed, effects)
     };
     tray::set_update(app, shown);
@@ -530,6 +589,42 @@ mod tests {
     }
 
     #[test]
+    fn about_check_a_check_remembers_its_answer_until_the_next_starts() {
+        let (s, last, _) = advance(State::Checking, LastResult::None, Event::NothingFound);
+        assert_eq!((s.clone(), last), (State::Idle, LastResult::Newest), "NothingFound must leave Newest");
+        assert_eq!(advance(s, last, Event::CheckAsked), (State::Checking, LastResult::None, vec![Effect::StartCheck]));
+        assert_eq!(advance(State::Checking, LastResult::None, Event::CheckFailed).1, LastResult::Failed, "CheckFailed must leave Failed");
+        assert_eq!(advance(State::Checking, LastResult::Failed, found("0.9.9")).1, LastResult::None);
+        // A refresh that fails keeps the offer and says it failed; one that finds nothing says newest.
+        assert_eq!(advance(offer("0.9.9", true), LastResult::None, Event::CheckFailed), (offer("0.9.9", false), LastResult::Failed, vec![]));
+        assert_eq!(advance(offer("0.9.9", true), LastResult::None, Event::NothingFound).1, LastResult::Newest);
+        // A failed install checks again: the old answer goes.
+        assert_eq!(advance(installing(), LastResult::Newest, Event::InstallFailed).1, LastResult::None);
+        // An answer that does not fit the state changes nothing.
+        assert_eq!(advance(State::Idle, LastResult::Failed, Event::NothingFound).1, LastResult::Failed);
+        assert_eq!(advance(State::Idle, LastResult::Newest, found("0.9.9")).1, LastResult::Newest, "a Found with no check out must not clear the result");
+    }
+
+    #[test]
+    fn about_check_the_window_asks_only_on_a_copy_that_can_update() {
+        assert_eq!(window_check(true), Ok(Event::CheckAsked));
+        assert!(window_check(false).is_err(), "a copy that can't update must refuse the window's check");
+    }
+
+    #[test]
+    fn about_check_the_panel_shows_version_checking_and_the_answer() {
+        let none = about_view("1.0.0", None);
+        assert_eq!(none, AboutInfo { version: "1.0.0".into(), can_update: false, checking: false, last_result: LastResult::None, found: None });
+        assert!(about_view("1.0.0", Some((&State::Checking, LastResult::None))).checking);
+        assert!(about_view("1.0.0", Some((&offer("1.0.1", true), LastResult::None))).checking, "a refresh is a check");
+        let found = about_view("1.0.0", Some((&offer("1.0.1", false), LastResult::None)));
+        assert_eq!((found.checking, found.found.as_deref()), (false, Some("1.0.1")));
+        let newest = about_view("1.0.0", Some((&State::Idle, LastResult::Newest)));
+        let json = serde_json::to_value(newest).unwrap();
+        assert_eq!(json, serde_json::json!({"version": "1.0.0", "canUpdate": true, "checking": false, "lastResult": "newest", "found": null}));
+    }
+
+    #[test]
     fn upd_install_one_install_starts_however_often_it_is_asked() {
         assert_eq!(step(avail(), Event::InstallAsked), (installing(), vec![Effect::StartInstall]));
         assert_eq!(step(installing(), Event::InstallAsked), (installing(), vec![]));
@@ -668,15 +763,17 @@ mod tests {
         }
     }
 
+    /// REL-config: the shipped config asks only https://journalko.pages.dev/latest.json.
     #[test]
-    fn the_shipped_feed_is_the_public_release_address_and_nothing_else() {
+    fn rel_config_the_shipped_config_asks_only_the_site() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let conf: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join("tauri.conf.json")).unwrap()).unwrap();
         let up = &conf["plugins"]["updater"];
         assert_eq!(
             up["endpoints"],
-            serde_json::json!(["https://github.com/Deklok/journalko/releases/latest/download/latest.json"])
+            serde_json::json!(["https://journalko.pages.dev/latest.json"]),
+            "one update address, the site's"
         );
         assert!(up.get("dangerousInsecureTransportProtocol").is_none());
         assert_eq!(up["windows"]["installMode"], "passive");

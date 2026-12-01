@@ -30,7 +30,6 @@ pub const CLIENT_UNREADABLE: &str = "unreadable";
 /// Where one lookup goes.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Route<'a> {
-    /// The base address of the lookup server.
     Server(&'a str),
     /// No server for this game: nothing is sent.
     Unsupported,
@@ -43,10 +42,10 @@ pub enum Route<'a> {
 /// when it gave none.
 ///
 /// A game whose region has a row in the table goes to that region's server; the Riot Client's
-/// answer decides nothing. Every other game (no region, or a key the table does not hold) does
-/// what `0.9.0` did: `NA` means the Americas server, any other answer means nothing is sent. So a
-/// key the app does not know never sends anything `0.9.0` would not send, and a key the game
-/// renames does not cost an Americas player their results.
+/// answer decides nothing. Every other game (no region, or a key the table does not hold) follows
+/// the client's answer: `NA` means the Americas server, anything else sends nothing. So an unknown
+/// key never sends more than the client's answer allows, and a key the game renames does not cost
+/// an Americas player their results.
 pub fn route<'a>(servers: &'a [(String, String)], run: Option<&RegionKey>, client: Option<&str>) -> Route<'a> {
     let server = |key: &str| servers.iter().find(|(k, _)| k == key).map(|(_, base)| base.as_str());
     match (run.and_then(|key| server(key.as_str())), client) {
@@ -113,14 +112,12 @@ impl std::fmt::Debug for FetchResult {
 }
 
 impl FetchResult {
-    /// A result that carries only its outcome.
     pub fn of(outcome: Outcome) -> FetchResult {
         FetchResult { outcome, body: None, self_puuid: None, lookup_host: None, client_region: None, download_host: None }
     }
 }
 
 pub trait Riot: Send + Sync {
-    /// The lockfile exists.
     fn client_present(&self) -> bool;
     /// One whole attempt, blocking, never panics. `region` is the region stored with the game's
     /// fetch job: the region of the run it was played in, `None` when that run had none.
@@ -416,13 +413,13 @@ mod tests {
         assert_eq!(route(&s, Some(&k("eu")), Some("NA")), Route::Server("https://euc1-red.pp.sgp.pvp.net"));
         assert_eq!(route(&s, Some(&k("am")), None), Route::Server("https://usw2-red.pp.sgp.pvp.net"));
         assert_eq!(route(&s, Some(&k("apac")), Some("EU")), Route::Server("https://apse1-red.pp.sgp.pvp.net"));
-        // A key the table does not hold counts as no region: the Riot Client decides, as in 0.9.0.
+        // A key the table does not hold counts as no region: the Riot Client decides.
         assert_eq!(route(&s, Some(&k("kr")), Some("NA")), Route::Server("https://usw2-red.pp.sgp.pvp.net"));
         assert_eq!(route(&s, Some(&k("kr")), Some("KR")), Route::Unsupported);
         assert_eq!(route(&s, Some(&k("kr")), None), Route::NoClient);
         assert_eq!(route(&s, None, Some("NA")), Route::Server("https://usw2-red.pp.sgp.pvp.net"));
         assert_eq!(route(&s, None, Some("EU")), Route::Unsupported);
-        assert_eq!(route(&s, None, Some("na")), Route::Unsupported); // exactly the 0.9.0 comparison
+        assert_eq!(route(&s, None, Some("na")), Route::Unsupported); // exact, case-sensitive comparison
         assert_eq!(route(&s, None, None), Route::NoClient);
     }
 

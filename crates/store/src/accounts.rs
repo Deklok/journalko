@@ -1,8 +1,6 @@
 //! Settling accounts: which account every run, set, game and lab game belongs to.
 //!
-//! Nothing here is typed in by anybody. The answer is worked out from the runs themselves
-//! (`journal_core::accounts`) and applied to the rows. Live tracking and a rebuild both come through
-//! here, and the answer depends only on what the journal holds, never on the order it arrived in.
+//! Derived only from the runs (`journal_core::accounts`), never typed in. Live tracking and a rebuild both come through here; the result depends only on what the journal holds, not on arrival order.
 
 use std::collections::BTreeSet;
 
@@ -13,7 +11,6 @@ use rusqlite::params;
 use crate::journal::{AnomalyClass, Journal};
 use crate::Result;
 
-/// One run as the journal holds it.
 struct RunRow {
     run: String,
     opened_at: i64,
@@ -22,12 +19,9 @@ struct RunRow {
 }
 
 impl Journal {
-    /// Works out every run's account from what the journal holds now, and moves what changed:
-    /// the run's sets with their games and their share of the kept totals, and its lab games.
-    /// Returns true when anything moved. Call it inside the caller's batch.
+    /// Moves what changed: a run's sets with their games and kept totals, and its lab games. Returns true when anything moved. Call it inside the caller's batch.
     ///
-    /// A run's summary clue is not stored. It is the player its earliest recorded game was read as
-    /// (by start, then game id), so it does not depend on the order summaries arrived in.
+    /// A run's summary clue is not stored: it is the player its earliest recorded game was read as (by start, then game id), so arrival order does not matter.
     pub fn settle_accounts(&mut self) -> Result<bool> {
         let runs = self.run_rows()?;
         let clues: Vec<RunClues> = runs.iter().map(|r| r.clues.clone()).collect();
@@ -79,7 +73,6 @@ impl Journal {
         Ok(moved)
     }
 
-    /// Every run, oldest first, with its clues.
     fn run_rows(&self) -> Result<Vec<RunRow>> {
         let mut stmt = self.connection().prepare_cached(
             "SELECT r.run, r.opened_at, r.account, r.line_id, \
@@ -117,7 +110,6 @@ mod tests {
     fn run(j: &mut Journal, name: &str, at: i64) {
         j.put_run(name, LogTime(at), false).unwrap();
     }
-    /// A closed one-game set that the run `run` showed.
     fn set_in(j: &mut Journal, run: &str, series: &str, game: &str, start: i64) {
         let started = Story {
             at: LogTime(start),
@@ -135,7 +127,6 @@ mod tests {
         };
         j.apply(run, start + 1, 0, &closed, AnomalyClass::Tracking).unwrap();
     }
-    /// The set's game is recorded as read by `self_id`, and its totals are written.
     fn record_as(j: &mut Journal, series: &str, game: &str, self_id: &str, start: i64) {
         let r = rec(game, series, LT, OPP, true, 100);
         j.mark_recorded(&r.game, &r, self_id).unwrap();
@@ -172,7 +163,6 @@ mod tests {
         assert_eq!(kept, recompute_from_rows(j.connection()).unwrap(), "the kept totals equal the rows");
         kept.keys().cloned().collect()
     }
-    /// Every account that any row of a split table carries.
     fn accounts_on_rows(j: &Journal) -> Vec<String> {
         strings(
             j,

@@ -3,8 +3,6 @@
   import { untrack } from 'svelte';
   import type { Face, HistoryFilter } from '../lib/types';
 
-  // Two lines, nothing wraps. Line 1: the opponent search and which faces the rows show.
-  // Line 2: result, mode, character. Typing waits 250 ms; the other controls apply at once.
   let {
     filter,
     onfilter,
@@ -34,8 +32,6 @@
 
   const set = (patch: HistoryFilter) => onfilter({ ...filter, ...patch });
 
-  // The opponent chip: one rival by player id, in place of the search box. ✕ drops it and
-  // the search starts empty.
   function clearOpponent() {
     clearTimeout(timer);
     text = '';
@@ -114,7 +110,6 @@
     gap: 8px;
     margin-bottom: 12px;
   }
-  /* A filter that does not fit moves to the next line rather than squeezing its words. */
   .line {
     display: flex;
     flex-wrap: wrap;

@@ -6,12 +6,14 @@
     dismissTrouble,
     dismissUpdate,
     installUpdate,
+    onAboutRequested,
     onFeedbackRequested,
     onJournalChanged,
     onStatusChanged,
     onUpdateChanged,
     setDetail,
     shellView,
+    takeAboutRequest,
     takeFeedbackRequest,
     useAccount,
   } from './lib/api';
@@ -30,21 +32,21 @@
   import SetDetail from './screens/SetDetail.svelte';
   import FirstStartNotice from './components/FirstStartNotice.svelte';
   import FeedbackDialog from './components/FeedbackDialog.svelte';
+  import AboutDialog from './components/AboutDialog.svelte';
   import TopBar from './components/TopBar.svelte';
   import TroubleStrip from './components/TroubleStrip.svelte';
   import UpdateStrip from './components/UpdateStrip.svelte';
   import Tooltip from './components/Tooltip.svelte';
   import { contextMenuAllowed } from './lib/tip';
 
-  // At this width and wider the list and the picked set sit side by side; below it the list
-  // opens a set full width, with Back, as before.
+  // Wide: list and picked set side by side. Narrower: a set opens full width, with Back.
   const WIDE = 1100;
 
   let screen: Screen = $state(initial);
   let width = $state(window.innerWidth);
   let wide = $derived(width >= WIDE);
   let shell: ShellView | null = $state(null);
-  // The account on screen. It is pinned by the first shell answer and moves only on a pick.
+  // Pinned by the first shell answer; moves only on a pick.
   let account: AccountState = $state(initialAccount);
   let newest: string | null = $state(null);
   let listScroll = 0;
@@ -55,7 +57,6 @@
   // Report a bug is open. When the first-start notice is also due, the notice shows first.
   let feedbackOpen = $state(false);
 
-  // The tray asked for the dialog (once per click; the answer is false otherwise).
   async function trayFeedback() {
     try {
       if (await takeFeedbackRequest()) feedbackOpen = true;
@@ -64,7 +65,17 @@
     }
   }
 
-  // The strip's ×: hidden at once; the app keeps it hidden for the rest of its run.
+  // The first-start notice and Report a bug show before it.
+  let aboutOpen = $state(false);
+
+  async function trayAbout() {
+    try {
+      if (await takeAboutRequest()) aboutOpen = true;
+    } catch {
+      // The tray item can be clicked again.
+    }
+  }
+
   async function hideTrouble(id: string) {
     // An answer already on its way still holds the reason: it is dropped, and one asked after the
     // dismiss replaces it.
@@ -78,7 +89,6 @@
     loadShell();
   }
 
-  // The update strip's ×: hidden at once; the app keeps it hidden for a day.
   async function hideUpdate() {
     shells.start();
     if (shell) shell = { ...shell, update: null };
@@ -141,7 +151,7 @@
 
   function onkeydown(ev: KeyboardEvent) {
     // A dialog is open: the keys are its own, not the list's behind it.
-    if (feedbackOpen || shell?.firstStartNotice || typing(ev.target) || screen.tab !== 'history') return;
+    if (feedbackOpen || aboutOpen || shell?.firstStartNotice || typing(ev.target) || screen.tab !== 'history') return;
     if (ev.key === 'Escape' || ev.key === 'Backspace') {
       // Wide: the set stays beside the list; there is nothing to go back to.
       if (!wide) send({ t: 'back' });
@@ -168,7 +178,6 @@
     }
   }
 
-  // A pick in the top bar: every call from here on is for that account.
   function pickAccount(id: string) {
     const next = accountStep(account, { t: 'pick', id });
     if (next === account) return;
@@ -195,6 +204,7 @@
     const offStatus = onStatusChanged(loadShell);
     const offUpdate = onUpdateChanged(loadShell);
     const offFeedback = onFeedbackRequested(trayFeedback);
+    const offAbout = onAboutRequested(trayAbout);
     if (!('__TAURI_INTERNALS__' in window)) loadShell();
     // Dev builds only: the hash can name a set to open at load. The scope waits for the tile count.
     if (import.meta.env.DEV) {
@@ -224,6 +234,7 @@
       offStatus();
       offUpdate();
       offFeedback();
+      offAbout();
     };
   });
 
@@ -236,7 +247,6 @@
     }
   }
 
-  // The first screen to finish its first paint reports it, once.
   let painted = false;
   function ready() {
     if (painted) return;
@@ -248,7 +258,7 @@
 <svelte:window bind:innerWidth={width} {onkeydown} {oncontextmenu} />
 
 <div class="app" class:wide>
-  <TopBar {shell} tab={screen.tab} ontab={(tab) => send({ t: 'tab', tab })} onaccount={pickAccount} onfeedback={() => (feedbackOpen = true)} />
+  <TopBar {shell} tab={screen.tab} ontab={(tab) => send({ t: 'tab', tab })} onaccount={pickAccount} onfeedback={() => (feedbackOpen = true)} onabout={() => (aboutOpen = true)} />
   {#if shell?.trouble}
     {@const trouble = shell.trouble}
     <TroubleStrip reason={trouble.text} onreport={() => (feedbackOpen = true)} ondismiss={() => hideTrouble(trouble.id)} />
@@ -320,7 +330,8 @@
   {/key}
 </div>
 {#if shell?.firstStartNotice}<FirstStartNotice ondismiss={gotIt} />
-{:else if feedbackOpen && shell}<FeedbackDialog prefill={shell.trouble ? t().appSaid(shell.trouble.text) : ''} onclose={() => (feedbackOpen = false)} />{/if}
+{:else if feedbackOpen && shell}<FeedbackDialog prefill={shell.trouble ? t().appSaid(shell.trouble.text) : ''} onclose={() => (feedbackOpen = false)} />
+{:else if aboutOpen}<AboutDialog onclose={() => (aboutOpen = false)} />{/if}
 <Tooltip />
 
 <style>

@@ -1,11 +1,11 @@
 <script lang="ts">
+  import DialogCard from './DialogCard.svelte';
   import { t } from '../lib/i18n/lang.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { sendFeedback } from '../lib/api';
   import { MESSAGE_MAX, canSend, escapeCloses, submit } from '../lib/feedback';
   // `prefill`: the trouble the app ran into, written in for the player; it can be sent as it is.
   let { onclose, prefill = '' }: { onclose: () => void; prefill?: string } = $props();
-  // How long "Sent. Thanks!" stays before the dialog closes.
   const SENT_SHOWN_MS = 1200;
   // The text the dialog opened with; Escape compares against it even if the trouble changes since.
   // svelte-ignore state_referenced_locally
@@ -39,51 +39,26 @@
   }
 </script>
 
-<div class="scrim">
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="card" role="dialog" aria-modal="true" aria-labelledby="feedback-title" tabindex="-1" {onkeydown}>
-    <h2 id="feedback-title">{t().feedbackTitle}</h2>
-    {#if sent}
-      <p class="sent" role="status">{t().sent}</p>
-    {:else}
-      <textarea bind:this={box} bind:value={message} maxlength={MESSAGE_MAX} rows="6" disabled={sending} aria-label={t().yourMessage}></textarea>
-      <p>{t().feedbackLead}</p>
-      <ul>
-        {#each t().feedbackAttached as item}<li>{item}</li>{/each}
-      </ul>
-      <p class="never">{t().feedbackNever}</p>
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <div class="buttons">
-        <button class="quiet" onclick={onclose} disabled={sending}>{t().cancel}</button>
-        <button onclick={send} disabled={!canSend(message, sending)}>{sending ? t().sending : t().send}</button>
-      </div>
-    {/if}
-  </div>
-</div>
+<DialogCard labelledby="feedback-title" {onkeydown}>
+  <h2 id="feedback-title">{t().feedbackTitle}</h2>
+  {#if sent}
+    <p class="sent" role="status">{t().sent}</p>
+  {:else}
+    <textarea bind:this={box} bind:value={message} maxlength={MESSAGE_MAX} rows="6" disabled={sending} aria-label={t().yourMessage}></textarea>
+    <p>{t().feedbackLead}</p>
+    <ul>
+      {#each t().feedbackAttached as item}<li>{item}</li>{/each}
+    </ul>
+    <p class="never">{t().feedbackNever}</p>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <div class="buttons">
+      <button class="quiet" onclick={onclose} disabled={sending}>{t().cancel}</button>
+      <button onclick={send} disabled={!canSend(message, sending)}>{sending ? t().sending : t().send}</button>
+    </div>
+  {/if}
+</DialogCard>
 
 <style>
-  .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 100;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background: rgba(8, 9, 11, 0.88);
-    overflow-y: auto;
-  }
-  .card {
-    box-sizing: border-box;
-    width: 100%;
-    max-width: 480px;
-    margin: auto;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-left: 4px solid var(--me);
-    padding: 16px 20px 18px;
-    outline: none;
-  }
   h2 {
     margin: 0 0 10px;
     font: italic 700 18px var(--disp);

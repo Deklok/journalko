@@ -6,7 +6,6 @@
   import Ring from './Ring.svelte';
   import WinLoss from './WinLoss.svelte';
 
-  // The main team: large portraits with everything about the team beside them.
   // `large`: with no set running; small under a live set.
   let { card, large }: { card: MainCard; large: boolean } = $props();
   let row = $derived(card.row);

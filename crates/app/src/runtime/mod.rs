@@ -1,14 +1,7 @@
-//! The runtime: the one place where effects happen.
-//!
-//! A wake comes in. New log lines are stored and synced, then fed to the core state machines, then
-//! the resulting stories are applied. Fetch jobs are scheduled and their results handled. There are
-//! no Tauri types and no threads here: a caller owns the threads and passes wakes in.
-//!
-//! Correctness rests on one order (store the line and sync it, then feed it) and one recovery
-//! path: when anything on disk or in a database fails, `handle` returns `Err`, the caller drops this
-//! `Runtime`, and a new `Runtime::start` on the same folders is always correct. Start-up replays the
-//! open run file through a fresh `Pipeline` and builds the `Tailer` from the run file's stored
-//! position. There is no undo code, and a `Runtime` whose `handle` returned `Err` is never used again.
+//! The runtime: the one place where effects happen. No Tauri types, no threads; a caller passes wakes in.
+//! Order that must hold: store and sync a log line, then feed it. When anything on disk or in a
+//! database fails, `handle` returns `Err`; the caller drops this `Runtime` and never uses it again,
+//! and `Runtime::start` on the same folders recovers (it replays the open run file). No undo code.
 
 mod fetching;
 mod names;
@@ -51,6 +44,18 @@ impl Clock for SystemClock {
     fn now(&self) -> LogTime {
         let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
         LogTime(i64::try_from(ms).unwrap_or(i64::MAX))
+    }
+}
+
+/// The system clock moved by `offset_ms` (0 on a real run; see `window::watcher_clock`).
+#[derive(Debug, Clone, Copy)]
+pub struct ShiftedClock {
+    pub offset_ms: i64,
+}
+
+impl Clock for ShiftedClock {
+    fn now(&self) -> LogTime {
+        LogTime(SystemClock.now().0 + self.offset_ms)
     }
 }
 
@@ -175,13 +180,11 @@ pub struct Turn {
     pub start_fetch: Option<FetchOrder>,
     pub next_wake: LogTime,
     pub status: Status,
-    /// What happened in this turn, in order.
     pub events: Vec<Event>,
     /// This turn wrote to `journal.db`: a screen showing it is out of date.
     pub changed: bool,
 }
 
-/// Where everything lives.
 #[derive(Debug, Clone)]
 pub struct Places {
     pub data: DataDir,
@@ -203,7 +206,6 @@ pub const NAMES_MAX_AGE_MS: i64 = 600_000;
 /// The replay file is read this long after the game ended, so the game has written it.
 pub const NAMES_DELAY_MS: i64 = 5_000;
 
-/// The run being stored right now and the machines fed from it.
 struct OpenRun {
     pipeline: Pipeline,
     opened_at: LogTime,
@@ -379,7 +381,6 @@ impl Runtime {
         })
     }
 
-    /// Called wherever the runtime writes to `journal.db`.
     fn mark_changed(&mut self) {
         self.changed = true;
     }

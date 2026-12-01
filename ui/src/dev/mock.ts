@@ -5,6 +5,7 @@ import recorded from './views.json';
 import recordedEs from './views.es.json';
 import { language } from '../lib/i18n/lang.svelte';
 import type {
+  AboutInfo,
   AccountRow,
   CharacterDetail,
   CharactersView,
@@ -43,7 +44,6 @@ type Views = {
 
 const PAGE = 100;
 const own = samples as unknown as Views;
-// The recorded fixtures in the preview's language (`#lang=es`, or the switch).
 const fx = () => (language.current === 'es' ? recordedEs : recorded) as unknown as Views;
 
 // A series in both files shows once, as the sample.
@@ -54,7 +54,6 @@ function detailOf(seriesId: string): SetDetail | null {
   return own.sets[seriesId] ?? fx().sets[seriesId] ?? null;
 }
 
-// Every champion of the set, either side, any game: what the store's tags hold.
 function champions(row: HistoryRow): Set<string> {
   const slugs = new Set([...row.myFaces, ...row.theirFaces].map((f) => f.slug));
   for (const t of detailOf(row.seriesId)?.tiles ?? []) for (const f of [...t.myFaces, ...t.theirFaces]) slugs.add(f.slug);
@@ -155,6 +154,22 @@ export function installUpdate(): void {
 
 export function dismissUpdate(): void {
   updateGone = true;
+}
+
+// `#about=newest|failed|found|checking|none` picks what About's check answers; `none` is a copy
+// that can't update.
+let aboutChecked = false;
+export function aboutInfo(): AboutInfo {
+  const pick = typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('about');
+  const base: AboutInfo = { version: '0.9.10', canUpdate: pick !== 'none', checking: false, lastResult: 'none', found: null };
+  if (!aboutChecked) return base;
+  if (pick === 'checking') return { ...base, checking: true };
+  if (pick === 'found') return { ...base, found: '1.0.0' };
+  return { ...base, lastResult: pick === 'failed' ? 'failed' : 'newest' };
+}
+
+export function checkForUpdates(): void {
+  aboutChecked = true;
 }
 
 export function dismissFirstStartNotice(): void {

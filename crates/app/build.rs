@@ -27,6 +27,9 @@ fn main() {
                 "set_language",
                 "install_update",
                 "dismiss_update",
+                "check_for_updates",
+                "about_info",
+                "take_about_request",
             ])),
     )
     .unwrap();

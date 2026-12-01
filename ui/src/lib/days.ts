@@ -19,7 +19,6 @@ function dayKey(ms: number): string {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
 
-// `rows` newest first, as the pages give them.
 export function groupByDay(rows: HistoryRow[], noMorePages: boolean, now: Date): DayGroup[] {
   const groups: DayGroup[] = [];
   for (const row of rows) {

@@ -86,7 +86,6 @@ impl LineBuffer {
         lines
     }
 
-    /// Oversized lines discarded so far.
     pub fn dropped(&self) -> u64 {
         self.dropped
     }

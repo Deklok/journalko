@@ -1,4 +1,3 @@
-// The Rivals answers in the dev mock: the cases the screen has to show.
 import { describe, expect, it } from 'vitest';
 import { rivalDetail, rivalsView } from './mock';
 

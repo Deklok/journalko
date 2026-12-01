@@ -1,4 +1,4 @@
-//! File helpers that behave the same way the probe's did (Windows only).
+//! Windows file helpers: shared-access open and a rename-stable file identity.
 
 use std::fs::{File, OpenOptions};
 use std::io;

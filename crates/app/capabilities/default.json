@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Capability for the main window",
   "windows": ["main"],
-  "permissions": ["core:default", "allow-history-page", "allow-set-detail", "allow-ui-ready", "allow-startup-view", "allow-set-startup", "allow-dismiss-startup-notice", "allow-dismiss-first-start-notice", "allow-shell-view", "allow-home-view", "allow-team-list", "allow-set-main-team", "allow-characters-view", "allow-character-detail", "allow-training-view", "allow-lab-sessions-page", "allow-rivals-view", "allow-rival-detail", "allow-send-feedback", "allow-take-feedback-request", "allow-dismiss-trouble", "allow-set-language", "allow-install-update", "allow-dismiss-update"]
+  "permissions": ["core:default", "allow-history-page", "allow-set-detail", "allow-ui-ready", "allow-startup-view", "allow-set-startup", "allow-dismiss-startup-notice", "allow-dismiss-first-start-notice", "allow-shell-view", "allow-home-view", "allow-team-list", "allow-set-main-team", "allow-characters-view", "allow-character-detail", "allow-training-view", "allow-lab-sessions-page", "allow-rivals-view", "allow-rival-detail", "allow-send-feedback", "allow-take-feedback-request", "allow-dismiss-trouble", "allow-set-language", "allow-install-update", "allow-dismiss-update", "allow-check-for-updates", "allow-about-info", "allow-take-about-request"]
 }

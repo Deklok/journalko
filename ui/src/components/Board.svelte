@@ -5,9 +5,8 @@
 
   let { board }: { board: Board } = $props();
 
-  // Cards are at least 88 px and grow to their longest champion stat name (Spanish names run longer)
-  // while the panel has room; past that a name breaks onto a second line. None is cut. The middle three
-  // columns are the totals and the labels.
+  // Cards are at least 88 px and grow to their longest champion stat name (Spanish runs longer) while
+  // the panel has room; past that a name wraps. None is cut.
   let cols = $derived(
     [
       board.left.length ? `repeat(${board.left.length}, minmax(88px, max-content))` : '',

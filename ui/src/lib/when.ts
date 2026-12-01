@@ -2,7 +2,6 @@
 // Month and day names come from the language's own lists, not Intl (whose abbreviations vary by version).
 import { t as words } from './i18n/lang.svelte';
 
-// "Nov 20" or "Nov 20 2025": the year only when it is not `thisYear`.
 function shortDate(p: Parts, thisYear: number): string {
   const w = words();
   const month = w.months[p.month - 1];
@@ -45,18 +44,15 @@ export function dayLabel(ms: number, nowMs: number, timeZone?: string): string {
   return shortDate(parts(ms, timeZone), parts(nowMs, timeZone).year);
 }
 
-// Whether two instants fall on the same local calendar day.
 export function sameDay(ms: number, nowMs: number, timeZone?: string): boolean {
   return dayNumber(parts(ms, timeZone)) === dayNumber(parts(nowMs, timeZone));
 }
 
-// The local month of an instant: `key` tells months apart across years, `label` reads "SEP".
 export function monthOf(ms: number, timeZone?: string): { key: number; label: string } {
   const t = parts(ms, timeZone);
   return { key: t.year * 12 + t.month - 1, label: words().months[t.month - 1].toUpperCase() };
 }
 
-// "Nov 20, 2026": when tracking began, in the top bar.
 export function sinceLabel(ms: number, timeZone?: string): string {
   const t = parts(ms, timeZone);
   return words().fullDate(t.day, words().months[t.month - 1], t.year);
@@ -64,7 +60,6 @@ export function sinceLabel(ms: number, timeZone?: string): string {
 
 const DAY_MS = 86_400_000;
 
-// How far the zone's clock is ahead of UTC at `ms`.
 function offsetAt(ms: number, timeZone?: string): number {
   const fmt = new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -82,7 +77,6 @@ function offsetAt(ms: number, timeZone?: string): number {
   return asUtc - Math.floor(ms / 1000) * 1000;
 }
 
-// The UTC instant of 00:00 local on a calendar day (`dayNumber`: days since 1970-01-01).
 function midnight(day: number, timeZone?: string): number {
   const wall = day * DAY_MS;
   let at = wall - offsetAt(wall, timeZone);
@@ -115,8 +109,6 @@ export function monthDays(year: number, month: number, timeZone?: string): numbe
   return Array.from({ length: days + 1 }, (_, i) => midnight(first + i, timeZone));
 }
 
-// "Today", "Yesterday", a weekday name within six days ("Wed"), then "Nov 30" (with the year when it
-// is another year): when a team was last labbed.
 export function lastLabel(ms: number, nowMs: number, timeZone?: string): string {
   const t = parts(ms, timeZone);
   const now = parts(nowMs, timeZone);
@@ -128,18 +120,15 @@ export function lastLabel(ms: number, nowMs: number, timeZone?: string): string 
   return shortDate(t, now.year);
 }
 
-// Training's window: this week from Monday 00:00, and the shown month's day boundaries.
 export function trainingWindow(now: Date, year: number, month: number, timeZone?: string): { week: [number, number]; month: number[] } {
   const { week } = localDays(now, timeZone);
   return { week: [week[0], week[7]], month: monthDays(year, month, timeZone) };
 }
 
-// Milliseconds until the next local 00:00 (a whole day when it is exactly midnight): when Home moves to the new day.
 export function msToNextDay(nowMs: number, timeZone?: string): number {
   return localDays(new Date(nowMs), timeZone).today[1] - nowMs;
 }
 
-// The local weekday, 0 for Monday to 6 for Sunday: today's column on Home.
 export function dayIndex(nowMs: number, timeZone?: string): number {
   // 1970-01-01 was a Thursday: (day + 3) mod 7 counts from Monday.
   return (((dayNumber(parts(nowMs, timeZone)) + 3) % 7) + 7) % 7;

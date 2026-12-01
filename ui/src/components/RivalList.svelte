@@ -5,8 +5,6 @@
   import Face from './Face.svelte';
   import Ring from './Ring.svelte';
 
-  // The rivals list, always all time: opponents with 5+ games, a name search over every
-  // opponent, the sort, then "Show the N under 5 games". 60 rows, then "All N" shows the rest.
   let {
     rivals,
     under,
@@ -21,9 +19,7 @@
     rivals: RivalEntry[];
     under: number;
     sort: RivalSort;
-    // The rival on the page; no row is lit when they are not in the list.
     picked: string | null;
-    // The under-5 opponents are in the list.
     all: boolean;
     onsort: (s: RivalSort) => void;
     onsearch: (text: string) => void;
@@ -143,7 +139,6 @@
     outline: none;
     border-color: #5a6273;
   }
-  /* Too narrow for the label and the buttons on one line: the label goes above. */
   .sorts {
     display: flex;
     flex-wrap: wrap;
@@ -266,7 +261,6 @@
   .all:focus-visible {
     outline: 1px solid var(--txt);
   }
-  /* Narrow window: the list sits above the page, two rows across, four rows tall in its own scroll. */
   @media (max-width: 1099px) {
     .search {
       max-width: 300px;

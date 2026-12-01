@@ -37,7 +37,6 @@ pub fn exit_did_not_happen() {
     EXIT_LOGGED.store(false, Ordering::SeqCst);
 }
 
-/// True for the first caller of a flag, false for every later one.
 fn first_time(flag: &AtomicBool) -> bool {
     !flag.swap(true, Ordering::SeqCst)
 }
@@ -121,7 +120,6 @@ mod tests {
         }
         assert!(tmp.path().join("app.log.1").exists());
         assert!(fs::metadata(tmp.path().join("app.log")).unwrap().len() < 100 * 1024);
-        // A second rollover replaces the old backup.
         for _ in 0..1100 {
             append(tmp.path(), &line).unwrap();
         }

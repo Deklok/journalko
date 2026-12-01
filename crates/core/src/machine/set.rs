@@ -220,8 +220,6 @@ mod tests {
     use crate::ids::Guid;
     use crate::log::{Ruleset, Slot};
 
-    // ---- helpers ----
-
     fn sid(s: &str) -> SeriesId {
         SeriesId(s.to_string())
     }
@@ -263,8 +261,6 @@ mod tests {
     fn one_running() -> SetState {
         open(vec![set_game("g1", 1, None, false)], false)
     }
-
-    // ---- one test per row of the rules table ----
 
     fn became_practice(series: &str) -> SeriesEffect {
         SeriesEffect::BecamePractice { series: sid(series) }
@@ -605,8 +601,6 @@ mod tests {
             }
         }
     }
-
-    // ---- generated table ----
 
     fn state_samples() -> Vec<(String, SetState)> {
         let mut v = Vec::new();

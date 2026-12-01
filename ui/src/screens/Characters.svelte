@@ -7,8 +7,7 @@
   import CharacterPanel from '../components/CharacterPanel.svelte';
   import Roster from '../components/Roster.svelte';
 
-  // Characters: the roster on the left, always all time; the picked character on the
-  // right, over the range. On first open the top character of the sort is picked.
+  // Roster: always all time. Panel: over the range. On first open the top character of the sort is picked.
   let {
     onhistory,
     onrival,
@@ -125,7 +124,6 @@
     text-align: center;
     margin: 48px 0;
   }
-  /* A narrow window: the roster above the character's panel, so neither is squeezed. */
   @media (max-width: 900px) {
     .chars {
       grid-template-columns: minmax(0, 1fr);

@@ -4,7 +4,6 @@ import type { RivalStep } from './types';
 
 const tz = 'America/Mexico_City';
 
-// Steps one day apart from Sep 1 2026 (local noon), with the given results.
 function steps(results: string, from = new Date(2026, 8, 1, 12).getTime()): RivalStep[] {
   return [...results].map((r, i) => ({
     seriesId: `s${i}`,

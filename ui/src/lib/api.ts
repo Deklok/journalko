@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { Lang } from './i18n/lang.svelte';
 import { localDays, trainingWindow } from './when';
 import type {
+  AboutInfo,
   CharacterDetail,
   CharactersView,
   CharSort,
@@ -48,42 +49,49 @@ export async function shellView(): Promise<ShellView> {
   return noApp();
 }
 
-// The first-start notice's `Got it`. A failure is thrown; the window closes the notice anyway.
 export async function dismissFirstStartNotice(): Promise<void> {
   if (inApp()) return invoke<void>('dismiss_first_start_notice');
   if (import.meta.env.DEV) return (await import('../dev/mock')).dismissFirstStartNotice();
   return noApp();
 }
 
-// Sends a bug report. A failure is thrown as the app's FeedbackError.
 export async function sendFeedback(message: string): Promise<void> {
   if (inApp()) return invoke<void>('send_feedback', { message });
   if (import.meta.env.DEV) return (await import('../dev/mock')).sendFeedback(message);
   return noApp();
 }
 
-// The strip's ×: the app keeps that reason (by its id) hidden for the rest of its run.
 export async function dismissTrouble(id: string): Promise<void> {
   if (inApp()) return invoke<void>('dismiss_trouble', { id });
   if (import.meta.env.DEV) return (await import('../dev/mock')).dismissTrouble(id);
   return noApp();
 }
 
-// The update strip's `Install and restart`: the app installs through the same path as the tray.
 export async function installUpdate(): Promise<void> {
   if (inApp()) return invoke<void>('install_update');
   if (import.meta.env.DEV) return (await import('../dev/mock')).installUpdate();
   return noApp();
 }
 
-// The update strip's ×: the app keeps the offer hidden for a day.
 export async function dismissUpdate(): Promise<void> {
   if (inApp()) return invoke<void>('dismiss_update');
   if (import.meta.env.DEV) return (await import('../dev/mock')).dismissUpdate();
   return noApp();
 }
 
-// The update offer changed (found, moved to a newer version, installing, gone).
+// The answer arrives as `update-changed`.
+export async function checkForUpdates(): Promise<void> {
+  if (inApp()) return invoke<void>('check_for_updates');
+  if (import.meta.env.DEV) return (await import('../dev/mock')).checkForUpdates();
+  return noApp();
+}
+
+export async function aboutInfo(): Promise<AboutInfo> {
+  if (inApp()) return invoke<AboutInfo>('about_info');
+  if (import.meta.env.DEV) return (await import('../dev/mock')).aboutInfo();
+  return noApp();
+}
+
 export function onUpdateChanged(cb: () => void): () => void {
   return onEvent('update-changed', cb);
 }
@@ -99,13 +107,21 @@ export async function takeFeedbackRequest(): Promise<boolean> {
   return false;
 }
 
+export function onAboutRequested(cb: () => void): () => void {
+  return onEvent('about-requested', cb);
+}
+
+export async function takeAboutRequest(): Promise<boolean> {
+  if (inApp()) return invoke<boolean>('take_about_request');
+  return false;
+}
+
 export async function setDetail(seriesId: string): Promise<SetDetail | null> {
   if (inApp()) return invoke<SetDetail | null>('set_detail', { seriesId });
   if (import.meta.env.DEV) return (await import('../dev/mock')).setDetail(seriesId);
   return noApp();
 }
 
-// Home as of now, with today and this week in the PC's own time zone.
 export async function homeView(now: Date = new Date()): Promise<HomeView> {
   const window = localDays(now);
   if (inApp()) return invoke<HomeView>('home_view', { account, window });
@@ -149,7 +165,6 @@ export async function rivalDetail(id: string, range: Range): Promise<RivalDetail
   return noApp();
 }
 
-// Training in a range, with this week and the shown month (`month` 0-based) in the PC's time zone.
 export async function trainingView(range: Range, year: number, month: number, now: Date = new Date()): Promise<TrainingView> {
   const window = trainingWindow(now, year, month);
   if (inApp()) return invoke<TrainingView>('training_view', { account, range, window });
@@ -157,7 +172,6 @@ export async function trainingView(range: Range, year: number, month: number, no
   return noApp();
 }
 
-// "All N sessions", 50 at a time, newest first.
 export async function labSessionsPage(before?: number): Promise<LabSessionsPage> {
   if (inApp()) return invoke<LabSessionsPage>('lab_sessions_page', { account, before: before ?? null });
   if (import.meta.env.DEV) return (await import('../dev/mock')).labSessionsPage(before);
@@ -186,7 +200,6 @@ export async function dismissStartupNotice(): Promise<StartupView> {
 // `journal-changed`, so the screens read their words again.
 const previewChanged = new Set<() => void>();
 
-// The language switch: the app switches this run (tray included) and stores it for the next start.
 export async function setLanguage(lang: Lang): Promise<void> {
   if (inApp()) return invoke<void>('set_language', { lang });
   if (import.meta.env.DEV) {
@@ -205,13 +218,10 @@ export function onJournalChanged(cb: () => void): () => void {
   return onEvent('journal-changed', cb);
 }
 
-// The tray status text changed (Watching, Game running, Fetching results, Problem: ...).
 export function onStatusChanged(cb: () => void): () => void {
   return onEvent('status-changed', cb);
 }
 
-// The start-with-Windows switch changed: the start-up check finished, or the tray or the window
-// moved the switch.
 export function onStartupChanged(cb: () => void): () => void {
   return onEvent('startup-changed', cb);
 }

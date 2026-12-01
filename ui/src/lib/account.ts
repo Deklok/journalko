@@ -14,9 +14,7 @@ export type AccountState = { current: string | null; switches: number };
 export const initialAccount: AccountState = { current: null, switches: 0 };
 
 export type AccountEvent =
-  // A shell answer: the account it is for, and the ids of every account in the journal.
   | { t: 'shell'; account: string; ids: string[] }
-  // The player picked an account in the top bar.
   | { t: 'pick'; id: string };
 
 export function step(s: AccountState, e: AccountEvent): AccountState {
@@ -31,12 +29,10 @@ export function step(s: AccountState, e: AccountEvent): AccountState {
   return { current: e.account, switches: s.switches + 1 };
 }
 
-// One account: the top bar is what it always was.
 export function showPicker(accounts: AccountRow[]): boolean {
   return accounts.length >= 2;
 }
 
-// "Today", else "Nov 24" (with the year when it is another year): when an account last played.
 export function lastPlayed(ms: number, nowMs: number, timeZone?: string): string {
   return sameDay(ms, nowMs, timeZone) ? t().today : dayLabel(ms, nowMs, timeZone);
 }

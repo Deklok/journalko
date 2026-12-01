@@ -3,11 +3,12 @@
 #[path = "common/big.rs"]
 mod big;
 
-use big::{opponents_of, write_big, BigSpec, BIG_SECOND, BIG_SELF, FULL, FULL_SPLIT};
+use big::{opponents_of, write_big, write_live_set, BigSpec, BIG_END_MS, BIG_SECOND, BIG_SELF, DAY_MS, FULL, FULL_SPLIT, Showcase};
 use journal_core::ids::LogTime;
 use journal_store::paths::DataDir;
 use journal_store::rebuild::rebuild;
 use journal_store::state::StateDb;
+use journal_store::runlog::{RunHeader, RunLog, RunSink};
 use journal_store::totals::{read_kept, recompute_from_rows};
 use rusqlite::Connection;
 
@@ -16,7 +17,7 @@ fn a_small_big_journal_adds_up() {
     let tmp = tempfile::tempdir().unwrap();
     let data = DataDir::at(tmp.path());
     let counts =
-        write_big(&data, &BigSpec { sets: 60, games: 200, teams: 8, lab_sessions: 30, seed: 1, second_account_from_day: None });
+        write_big(&data, &BigSpec { sets: 60, games: 200, teams: 8, lab_sessions: 30, seed: 1, ..FULL });
     assert_eq!((counts.sets, counts.games), (60, 200));
     assert!(counts.pending > 0, "the last day leaves some games pending");
     let mut state = StateDb::open(&data.state_db()).unwrap();
@@ -73,7 +74,7 @@ fn the_opponents_have_a_long_tail() {
 fn a_split_journal_keeps_its_totals_per_account() {
     let tmp = tempfile::tempdir().unwrap();
     let data = DataDir::at(tmp.path());
-    let spec = BigSpec { sets: 60, games: 200, teams: 8, lab_sessions: 30, seed: 1, second_account_from_day: Some(10) };
+    let spec = BigSpec { sets: 60, games: 200, teams: 8, lab_sessions: 30, seed: 1, second_account_from_day: Some(10), ..FULL };
     let counts = write_big(&data, &spec);
     let mut state = StateDb::open(&data.state_db()).unwrap();
     state.add_identity(BIG_SELF, LogTime(0)).unwrap();
@@ -112,4 +113,103 @@ fn a_split_journal_keeps_its_totals_per_account() {
 fn the_full_split_is_the_full_journal_split() {
     assert_eq!(BigSpec { second_account_from_day: None, ..FULL_SPLIT }, FULL);
     assert!(FULL_SPLIT.second_account_from_day.is_some());
+}
+
+/// SHOW-names: a showcase journal has no Rival#### name and shows the given player name; its days end where it says.
+#[test]
+fn show_names_a_showcase_journal_has_no_rival_name_and_shows_the_given_player() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = DataDir::at(tmp.path());
+    let until = BIG_END_MS + 40 * DAY_MS;
+    let spec = BigSpec { sets: 400, games: 900, teams: 8, lab_sessions: 30, seed: 1, showcase: Some(Showcase { until_ms: until, player: "Player One" }), ..FULL };
+    let counts = write_big(&data, &spec);
+    assert!(counts.last_set_at < until && counts.last_set_at >= until - DAY_MS, "last set at {}", counts.last_set_at);
+    assert_eq!(counts.pending, 0, "a showcase has every summary");
+    let mut state = StateDb::open(&data.state_db()).unwrap();
+    state.add_identity(BIG_SELF, LogTime(0)).unwrap();
+    drop(rebuild(&data, &state).unwrap());
+
+    let conn = Connection::open(data.journal_db()).unwrap();
+    let names: Vec<(String, String)> = {
+        let mut stmt = conn.prepare("SELECT DISTINCT puuid, name FROM names WHERE puuid <> ?1").unwrap();
+        let rows = stmt.query_map([BIG_SELF], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    };
+    let opponents: std::collections::BTreeSet<_> = names.iter().map(|(id, _)| id).collect();
+    let shown: std::collections::BTreeSet<_> = names.iter().map(|(_, name)| name).collect();
+    assert!(opponents.len() > 60, "{} opponents, enough to reuse the tag list", opponents.len());
+    assert_eq!(shown.len(), opponents.len(), "every opponent has a name of its own");
+    let rivals: Vec<_> = shown.iter().filter(|n| n.starts_with("Rival")).collect();
+    assert!(rivals.is_empty(), "Rival names in a showcase: {rivals:?}");
+    let reader = journal_store::views::Reader::open(&data.journal_db()).unwrap().unwrap();
+    let labels: Vec<String> = reader.accounts().unwrap().into_iter().map(|a| a.label).collect();
+    assert_eq!(labels, ["Player One"]);
+}
+
+/// SHOW-long: a showcase's newest set, the one History opens on, is a long one: 3-2 over five games.
+#[test]
+fn show_long_a_showcase_opens_history_on_a_five_game_set() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = DataDir::at(tmp.path());
+    let spec = BigSpec { sets: 60, games: 120, teams: 4, lab_sessions: 5, seed: 3, showcase: Some(Showcase { until_ms: BIG_END_MS, player: "Player One" }), ..FULL };
+    write_big(&data, &spec);
+    let mut state = StateDb::open(&data.state_db()).unwrap();
+    state.add_identity(BIG_SELF, LogTime(0)).unwrap();
+    drop(rebuild(&data, &state).unwrap());
+    let conn = Connection::open(data.journal_db()).unwrap();
+    let newest: (String, i64, i64) =
+        conn.query_row("SELECT series_id, wins, losses FROM sets ORDER BY started_at DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+    assert_eq!((newest.1, newest.2), (3, 2), "the newest set's score");
+    let mut stmt = conn.prepare("SELECT won FROM games WHERE series_id = ?1 ORDER BY idx").unwrap();
+    let won: Vec<bool> = stmt.query_map([&newest.0], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+    assert_eq!(won, [true, false, false, true, true], "the newest set, game by game");
+}
+
+/// SHOW-live: the live set's game log, fed as the app stores it, reads as an open set at 1-1 with its third game playing.
+#[test]
+fn show_live_the_live_set_reads_as_an_open_set_at_one_all() {
+    let tmp = tempfile::tempdir().unwrap();
+    let side = tmp.path().join("live");
+    let spec = BigSpec { showcase: Some(Showcase { until_ms: BIG_END_MS, player: "Player One" }), ..FULL };
+    write_live_set(&side, &spec, BIG_END_MS + 3_600_000);
+    let bytes = std::fs::read(side.join("Lion.log")).unwrap();
+    assert!(bytes.starts_with(b"\xEF\xBB\xBF"), "the game's log starts with a BOM");
+    let text = String::from_utf8(bytes[3..].to_vec()).unwrap();
+    assert!(text.ends_with("\r\n") && !text.replace("\r\n", "").contains('\n'), "CRLF line ends");
+
+    let data = DataDir::at(tmp.path().join("data"));
+    data.create().unwrap();
+    for (from, to) in [(DataDir::at(&side).summaries_dir(), data.summaries_dir()), (DataDir::at(&side).names_dir(), data.names_dir())] {
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+        }
+    }
+    let mut log = RunLog::open(&data.logs()).unwrap();
+    log.start(RunHeader { file_id: 1, start: 0, opened_at: LogTime(BIG_END_MS) }).unwrap();
+    let mut end = 0u64;
+    for line in text.split("\r\n").filter(|l| !l.is_empty()) {
+        end += line.len() as u64 + 2;
+        log.append(end, line).unwrap();
+    }
+    log.sync().unwrap();
+    drop(log);
+    let mut state = StateDb::open(&data.state_db()).unwrap();
+    state.add_identity(BIG_SELF, LogTime(0)).unwrap();
+    drop(rebuild(&data, &state).unwrap());
+
+    let conn = Connection::open(data.journal_db()).unwrap();
+    let open: Vec<(String, i64, i64)> = {
+        let mut stmt = conn.prepare("SELECT series_id, wins, losses FROM sets WHERE closed_at IS NULL").unwrap();
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    };
+    assert_eq!(open.iter().map(|s| (s.1, s.2)).collect::<Vec<_>>(), [(1, 1)], "one open set at 1-1");
+    let games: Vec<(Option<i64>, String)> = {
+        let mut stmt = conn.prepare("SELECT ended_at, summary FROM games WHERE series_id = ?1 ORDER BY idx").unwrap();
+        let rows = stmt.query_map([&open[0].0], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    };
+    assert_eq!(games.len(), 3, "three games: {games:?}");
+    assert!(games[2].0.is_none(), "the third game is still playing: {games:?}");
 }

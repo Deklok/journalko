@@ -4,7 +4,6 @@
 type Span = '7d' | '30d' | 'all';
 
 export const en = {
-  // Top bar, tabs, the switch
   tabs: { home: 'Home', history: 'History', characters: 'Characters', training: 'Training', rivals: 'Rivals' },
   tabsLabel: 'Tabs',
   trackingSince: (date: string) => `Tracking since ${date}`,
@@ -12,17 +11,14 @@ export const en = {
   reportBug: 'Report a bug',
   language: 'Language',
 
-  // Trouble strip
   somethingWrong: (reason: string) => `Something looks wrong: ${reason}.`,
   hideThis: 'Hide this',
 
-  // Update strip
   updateReady: (version: string) => `JournalKO ${version} is ready.`,
   installRestart: 'Install and restart',
   updating: 'Updating...',
   later: 'Later',
 
-  // Dates
   today: 'Today',
   yesterday: 'Yesterday',
   months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
@@ -32,10 +28,8 @@ export const en = {
   // "Nov 20" and "Nov 20 2025".
   dayMonth: (day: number, month: string) => `${month} ${day}`,
   dayMonthYear: (day: number, month: string, year: number) => `${month} ${day} ${year}`,
-  // "Nov 20, 2025", in the top bar.
   fullDate: (day: number, month: string, year: number) => `${month} ${day}, ${year}`,
 
-  // Home
   liveSet: '● Live set',
   started: (time: string) => `Started ${time}`,
   gameInProgress: (n: number) => ` · game ${n} in progress`,
@@ -66,7 +60,6 @@ export const en = {
   allSets: (n: string) => `All ${n} sets ▸`,
   lastSet: 'Last set',
 
-  // History
   opponentChip: (name: string) => `Opponent: ${name}`,
   showEveryOpponent: 'Show every opponent',
   searchOpponent: 'Search an opponent…',
@@ -98,7 +91,6 @@ export const en = {
   outcome: { win: 'WIN', loss: 'LOSS', even: 'EVEN', open: 'LIVE', none: '' },
   vs: 'VS',
 
-  // Set detail
   back: '◂ Back',
   setUnreadable: 'The set could not be read.',
   wholeSet: 'WHOLE SET',
@@ -111,7 +103,6 @@ export const en = {
   champSpecific: 'Champ specific',
   even: 'EVEN',
 
-  // Characters
   yourRoster: 'Your roster',
   sort: 'Sort',
   sortRoster: 'Sort the roster',
@@ -143,7 +134,6 @@ export const en = {
   noSetsDecided: 'No sets decided yet',
   noGamesDecided: 'No games decided yet',
 
-  // Lab
   labEmpty: 'Lab time shows here after your first training session.',
   labNoneInRange: 'No lab time in this range.',
   activeLabWeek: 'Active lab time · this week',
@@ -171,7 +161,6 @@ export const en = {
   // A team's sessions and when it was last labbed: "3 sessions · last Wed".
   sessionsLast: (n: string, last: string) => `${n} ${n === '1' ? 'session' : 'sessions'} · last ${last}`,
 
-  // Rivals
   rivals: 'Rivals',
   fivePlus: '5+ games',
   searchName: 'Search a name…',
@@ -196,7 +185,6 @@ export const en = {
   rivalUnreadable: 'This rival could not be read.',
   noSetsAgainstPlayer: 'No sets against this player in the journal.',
 
-  // Notices
   startupText: 'Journal starts with Windows, so no session is missed.',
   turnOff: 'Turn off',
   close: 'Close',
@@ -204,13 +192,28 @@ export const en = {
   gotIt: 'Got it',
   firstParagraphs: [
     "JournalKO is a fan project. It isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. You use it at your own risk.",
-    "What it reads on this PC: the game's log, the player names in the game's last replay file, and the Riot Client's sign-in for your own account. With that sign-in it asks Riot's service for the summary of each online game you finish, once per game. It reads nothing else.",
+    "What it reads on this PC: the game's log, the player names in the game's last replay file, and the Riot Client's sign-in for your own account. With that sign-in it asks Riot's service for the summary of each online game you finish. If the summary isn't ready yet or the request fails, it asks again, at most 5 times for that game. It reads nothing else.",
     "Your journal stays on this PC. JournalKO sends it nowhere. It asks the internet whether a newer version of itself exists, and when you press Send in Report a bug, it sends what you wrote and its diagnostic files to the developer. Nothing else leaves.",
   ],
   // Shown under the first paragraph when the notice is not in English: Riot's own wording, kept as it is.
   firstLegal: null as string | null,
 
-  // Report a bug
+  about: 'About',
+  aboutTitle: 'About JournalKO',
+  aboutVersion: (version: string) => `Version ${version}`,
+  checkForUpdates: 'Check for updates',
+  checkingForUpdates: 'Checking for updates...',
+  aboutNewest: 'You have the newest version.',
+  aboutFailed: "Couldn't check. Try again later.",
+  // Riot's two notices, word for word: the developer-policy one, then the fan-project one.
+  aboutNotices: [
+    { text: "JournalKO isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.", original: null as string | null },
+    { text: "JournalKO was created under Riot Games' 'Legal Jibber Jabber' policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.", original: null as string | null },
+  ],
+  license: 'License: GPL-3.0',
+  sourceCode: 'Source code:',
+  downloadPage: 'Download page:',
+
   feedbackTitle: 'Report a bug',
   feedbackLead: 'Tell me what went wrong. Your report goes to the developer with these files, so I can see what the app saw:',
   feedbackAttached: [

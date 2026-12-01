@@ -10,7 +10,6 @@
   let pos = $derived(tip.anchor && w > 0 ? placeTip(tip.anchor, { w, h }, { w: vw, h: vh }) : null);
 </script>
 
-<!-- Anything that moves the page under the pointer puts the box away. -->
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onscrollcapture={() => hideTip()} onblur={() => hideTip()} />
 
 {#if tip.text}

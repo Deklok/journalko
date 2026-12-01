@@ -3,8 +3,6 @@
   import { tooltip } from '../lib/tooltip.svelte';
   import type { CalendarDay } from '../lib/types';
 
-  // A month of lab time, Monday first: brighter means more active minutes, in five steps;
-  // today is outlined; a day's active time shows on hover. Next is disabled on the current month.
   let {
     days,
     year,

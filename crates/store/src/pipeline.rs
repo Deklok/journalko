@@ -25,10 +25,8 @@ pub struct Pipeline {
     run: String,
     start: u64,
     series_seen: bool,
-    /// What the run's own lines have said about the run as a whole (its region, its player).
     facts: RunFacts,
     opened_at: LogTime,
-    /// The run's row is in the journal.
     run_put: bool,
 }
 
@@ -55,7 +53,6 @@ impl Pipeline {
         }
     }
 
-    /// What is known about the run as a whole so far.
     pub fn facts(&self) -> &RunFacts {
         &self.facts
     }
@@ -335,7 +332,6 @@ mod tests {
     const G2: &str = "da702a8d-d171-49e2-83a0-b3fb57eea3ad";
     const SERIES: &str = "e248ef72-f362-4f66-8621-2769e35a3178";
 
-    /// A small online set (two games, both won), as the game logs it.
     const SET_LINES: [&str; 15] = [
         "[2026.11.08-15.23.16:871][606]LogLionSeriesManager: starting new online series e248ef72-f362-4f66-8621-2769e35a3178 from 203.0.113.1:7777 [pod scope: lionriot.aws-dfw2-prod.prod]",
         "[2026.11.08-15.23.20:496][944]LogLionSeriesManager: Update state [State:ELionSeriesState::Pregame]",
@@ -370,7 +366,6 @@ mod tests {
         assert!(stories.is_empty());
         assert_eq!(pipeline.facts().region().map(|k| k.as_str()), Some("eu"));
         assert_eq!(journal.tracking_anomalies(RUN).unwrap(), 0);
-        // The run's lifecycle lines are tracked as before.
         let mut all = Vec::new();
         for (i, text) in SET_LINES.iter().enumerate() {
             all.extend(pipeline.line(&mut journal, 200 + i as u64 * 100, text).unwrap());
@@ -401,7 +396,6 @@ mod tests {
         pipeline.line(&mut journal, 100, EU_LINE).unwrap();
         assert_eq!(run_row(&journal, RUN), Some((1, 0, Some("eu".into()), None, String::new())));
         pipeline.line(&mut journal, 200, PHOTO_LINE).unwrap();
-        // The line names the run's player, so the run is that account from here on.
         assert_eq!(run_row(&journal, RUN), Some((1, 0, Some("eu".into()), Some(SELF_ID.into()), SELF_ID.to_string())));
 
         // A run the app joined late takes a region and no player line. With no clue of its own it
@@ -468,8 +462,6 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
-
-    /// A two-game set whose second summary names `second_opponent` as the other player.
     fn two_game_set(second_opponent: &str) -> (TempDir, DataDir, Journal) {
         let (tmp, data, mut journal) = fresh();
         feed(&mut journal, &SET_LINES, 0);
@@ -596,7 +588,6 @@ mod tests {
             .query_row("SELECT wins, losses FROM sets", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap();
         assert_eq!(score, (1, 0));
-        // Applying the same bad bytes again adds nothing.
         apply_summary(&mut journal, &data, &game(G1), &identities, &roster).unwrap();
         assert_eq!(query::<i64>(&data, "SELECT count(*) FROM anomalies"), 1);
     }
@@ -700,7 +691,6 @@ mod tests {
         assert_eq!(found, expected.into_iter().collect::<Vec<_>>());
         assert_eq!(found.iter().filter(|t| t.1 == "opp").count(), 1, "one opponent");
         assert!(found.iter().filter(|t| t.1 == "champ").count() >= 2);
-        // Applying the same summary again adds nothing.
         apply_summary(&mut journal, &data, &game(G1), &ids(&[SELF_ID]), &roster).unwrap();
         assert_eq!(tags(&data), found);
     }

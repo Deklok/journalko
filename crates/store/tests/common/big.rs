@@ -1,6 +1,7 @@
 //! A generated large data folder: raw run files, summaries and names files for many made-up sets,
 //! to check that every screen holds up at the size of a long-time player's journal. Deterministic for a
-//! seed. Only made-up player ids (`big-opp-0001`) and names (`Rival0001`) are written.
+//! seed. Only made-up player ids (`big-opp-0001`) and names (`Rival0001`, or with a showcase made-up gamer
+//! tags and the player name it is given) are written.
 //!
 //! Included by path from `tests/big.rs` and from the `big_data_dir` and `time_views` examples.
 #![allow(dead_code)]
@@ -28,27 +29,43 @@ pub struct BigSpec {
     /// `Some(n)`: from the n-th day that has sets (counting from 0) everything is played by
     /// `BIG_SECOND`; before it, and with `None`, by `BIG_SELF`.
     pub second_account_from_day: Option<u32>,
+    /// `Some`: the journal for the download page's screenshots. `None` keeps the pinned output the budget
+    /// tests measure.
+    pub showcase: Option<Showcase>,
 }
 
-pub const FULL: BigSpec =
-    BigSpec { sets: 1_500, games: 5_000, teams: 40, lab_sessions: 500, seed: 7, second_account_from_day: None };
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Showcase {
+    /// A UTC midnight: the 90 days of sets end there.
+    pub until_ms: i64,
+    /// The player's shown name. A real one comes from the command line: no tracked file names a real player.
+    pub player: &'static str,
+}
+
+pub const FULL: BigSpec = BigSpec {
+    sets: 1_500,
+    games: 5_000,
+    teams: 40,
+    lab_sessions: 500,
+    seed: 7,
+    second_account_from_day: None,
+    showcase: None,
+};
 /// `FULL` with its last third of days played by a second account (about 1,000 and 500 sets).
 pub const FULL_SPLIT: BigSpec = BigSpec { second_account_from_day: Some(60), ..FULL };
 
-/// What `write_big` wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BigCounts {
     pub sets: u32,
     pub games: u32,
     /// Games of the last day left without a summary, so the screens show "pending".
     pub pending: u32,
-    /// When the newest set started (UTC ms).
     pub last_set_at: i64,
 }
 
 /// 2026-11-21T00:00:00Z: the generated sets fill the 90 days before it.
 pub const BIG_END_MS: i64 = 1_795_219_200_000;
-const DAY_MS: i64 = 86_400_000;
+pub const DAY_MS: i64 = 86_400_000;
 const DAYS: i64 = 90;
 
 /// xorshift64*: small, deterministic, no dependency.
@@ -64,7 +81,6 @@ impl Rng {
         self.0 ^= self.0 >> 27;
         self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
-    /// 0..n
     fn below(&mut self, n: u64) -> u64 {
         self.next() % n.max(1)
     }
@@ -186,8 +202,7 @@ pub fn opponents_of(spec: &BigSpec) -> Vec<u32> {
 fn plan(spec: &BigSpec, roster: &Roster) -> Vec<Set> {
     let mut rng = Rng::new(spec.seed);
     let teams = team_pairs(roster, spec.teams, &mut rng);
-    // Opponents come from their own generator, so the main sequence is the same as before: a few
-    // dozen regulars (1..=44), most opponents met once (1000 and up), a handful met many times.
+    // Opponents come from their own generator, so the main sequence does not depend on them: a few dozen regulars (1..=44), most opponents met once (1000 and up), a handful met many times.
     let mut opp = Rng::new(spec.seed ^ 0x5249_5641_4c53);
     let mut fresh = 0u32;
     // Games per set: one each, then the rest spread at random with a cap of 9.
@@ -200,8 +215,14 @@ fn plan(spec: &BigSpec, roster: &Roster) -> Vec<Set> {
             left -= 1;
         }
     }
+    // A showcase's newest set is a long one, so History opens on a set worth a look.
+    if spec.showcase.is_some() {
+        if let Some(newest) = sizes.last_mut() {
+            *newest = SHOWCASE_NEWEST.len() as u32;
+        }
+    }
     // Sets per day: spread evenly over the 90 days, newest last.
-    let first_day = BIG_END_MS - DAYS * DAY_MS;
+    let first_day = spec.showcase.map_or(BIG_END_MS, |s| s.until_ms) - DAYS * DAY_MS;
     let mut sets = Vec::with_capacity(sizes.len());
     let mut clock = 0i64;
     let mut day = -1i64;
@@ -266,14 +287,56 @@ fn plan(spec: &BigSpec, roster: &Roster) -> Vec<Set> {
             games,
         });
     }
+    if let (Some(_), Some(newest)) = (spec.showcase, sets.last_mut()) {
+        for (game, won) in newest.games.iter_mut().zip(SHOWCASE_NEWEST) {
+            game.won = won;
+        }
+    }
     sets
+}
+
+/// The showcase's newest set, game by game: a 3-2 won from behind.
+const SHOWCASE_NEWEST: [bool; 5] = [true, false, false, true, true];
+
+/// Made-up gamer tags, none a known player's. Opponents 1..=59 (the regulars among them) get one each.
+const SHOWCASE_TAGS: [&str; 60] = [
+    "ZeroScope", "Kairo", "mochibun", "TideTurner", "nopecat", "Bramblewick", "xVoltx", "Pancake", "Sir Blocksalot",
+    "quietstorm", "Ruka", "DashCancelDan", "velvetfox", "Nimbus", "softlaunch", "ByteSized", "Grimble", "tofu_enjoyer",
+    "Marrow", "Juno", "PlusFrames", "lilsprout", "Cobalt", "TechChase", "Zephyrine", "WakeupReversal", "HollowPip",
+    "saltlamp", "Orbit", "Mirelle", "GrabBag", "crumbs", "Okto", "FrameTrap", "Bonfire", "yuzu", "RedLantern", "skippy",
+    "Tessellate", "coldbrew", "Moth", "Sable", "Thunderbun", "Inkwell", "papaya", "RollbackRita", "Gravel",
+    "dreamstatic", "Kestrel", "Quill", "meatball", "Nova Pilot", "Rustle", "Pebbles", "counterhit", "Lumen", "Tako",
+    "Wisp", "Fernweh", "halfpipe",
+];
+
+/// Endings for the opponents past the first 60, so one-time opponents read like varied tags.
+const SHOWCASE_ENDINGS: [&str; 40] = [
+    "_", "x", "GG", "TV", "77", "99", "jr", "Main", "2", "_xo", "OTG", "7", "Prime", "Lab", "_mx", "Neo", "42", "88",
+    "Zero", "_ttv", "One", "13", "21", "XD", "Max", "Kid", "Pro", "ish", "s", "o", "_v2", "404", "Kun", "Sol", "3", "Alt",
+    "Jr", "5", "_gg", "Ace",
+];
+
+/// Unique per opponent: tag and round fix the name, the ending index `(round - 1 + 7 * tag) % 40` differs for
+/// each round of a tag up to 40, and a later round adds `_<round>`, which no ending is.
+fn opponent_name(spec: &BigSpec, opponent: u32) -> String {
+    if spec.showcase.is_none() {
+        return format!("Rival{opponent:04}");
+    }
+    let index = opponent as usize % SHOWCASE_TAGS.len();
+    let tag = SHOWCASE_TAGS[index];
+    match opponent as usize / SHOWCASE_TAGS.len() {
+        0 => tag.to_string(),
+        round if round <= SHOWCASE_ENDINGS.len() => {
+            format!("{tag}{}", SHOWCASE_ENDINGS[(round - 1 + 7 * index) % SHOWCASE_ENDINGS.len()])
+        }
+        round => format!("{tag}_{round}"),
+    }
 }
 
 fn pick(slot: &str, guid: &str) -> String {
     format!("LogLionSeriesManager: Processing PlayerSelectedChampion [slot: ELionPregameSlot::{slot}, champion: {}]", guid.to_uppercase())
 }
 
-/// The kept log lines of one set, in the shapes the fixtures use.
 fn set_lines(set: &Set, roster: &Roster) -> Vec<(i64, String)> {
     let mut out = Vec::new();
     let mut at = set.start;
@@ -335,9 +398,7 @@ fn lab_lines(start: i64, pair: (usize, usize), fuse: usize, roster: &Roster, rng
     out
 }
 
-/// The training sessions of each day that has sets: one `(pair, fuse)` per session, about a fifth of
-/// them on pairs the player never plays in a match. Drawn from their own generator, so the sets stay the
-/// same as before training was generated.
+/// The training sessions of each day that has sets: one `(pair, fuse)` per session, about a fifth of them on pairs the player never plays in a match. Drawn from their own generator, so the sets do not change with it.
 fn lab_plan(spec: &BigSpec, roster: &Roster, days: usize) -> Vec<Vec<((usize, usize), usize)>> {
     let teams = team_pairs(roster, spec.teams, &mut Rng::new(spec.seed));
     let mut rng = Rng::new(spec.seed ^ 0x01AB_71E0);
@@ -367,7 +428,6 @@ fn dashed(guid32: &str) -> String {
     format!("{}-{}-{}-{}-{}", &guid32[0..8], &guid32[8..12], &guid32[12..16], &guid32[16..20], &guid32[20..32])
 }
 
-/// One summary from the template, with the game's ids, time, teams, outcome and stats changed.
 fn summary(template: &Value, self_id: &str, set: &Set, game: &Game, roster: &Roster, rng: &mut Rng) -> Vec<u8> {
     let mut v = template.clone();
     let opp = format!("big-opp-{:04}", set.opponent);
@@ -423,7 +483,50 @@ fn summary(template: &Value, self_id: &str, set: &Set, game: &Game, roster: &Ros
     serde_json::to_vec(&v).unwrap()
 }
 
-/// Writes raw run files (one per day), summaries and names files for `spec` into `data`.
+/// The live set's opponent: one of the regulars, so Rivals has a history with them.
+const LIVE_OPPONENT: u32 = 1;
+
+/// A showcase's live set, for Home's picture of a set still being played: one online set against a regular, the
+/// player on Lux + Thresh, games 1 and 2 finished (1-1) and game 3 started two and a half minutes before `now_ms`.
+/// Written into the folder `side`: the game's log as `Lion.log` (UTF-8 with a BOM, CRLF, as the game writes it, region
+/// line first), and laid out as a DataDir, the summaries and names files of games 1 and 2.
+pub fn write_live_set(side: &Path, spec: &BigSpec, now_ms: i64) {
+    let player = spec.showcase.expect("a live set belongs to a showcase").player;
+    let data = DataDir::at(side);
+    data.create().unwrap();
+    let roster = roster();
+    let slug = |s: &str| roster.champs.iter().position(|c| c.1 == s).unwrap();
+    let mut rng = Rng::new(spec.seed ^ 0x11FE_5E70);
+    let start = now_ms - 12 * 60_000;
+    let mut clock = start + 30_000;
+    let mut games = Vec::new();
+    for (length_s, won) in [(190, true), (230, false), (0, false)] {
+        games.push(Game { id: rng.uuid(), start: clock, length_s, won, mine: (slug("lux"), slug("thresh")), my_fuse: 0 });
+        clock += length_s * 1000 + 60_000;
+    }
+    let set = Set { series: rng.uuid(), start, opponent: LIVE_OPPONENT, theirs: (slug("ahri"), slug("darius")), their_fuse: 1, lobby: "casual", games };
+
+    let playing = format!("game started [game-id: {}]", set.games[2].id);
+    let mut lines = set_lines(&set, &roster);
+    let cut = lines.iter().position(|(_, l)| l.ends_with(&playing)).unwrap();
+    lines.truncate(cut + 1);
+    let opened = start - 30_000;
+    let mut text = format!("\u{feff}{}LogLionOnlinePlatformSubsystem: Warning: Looking For Affinity \"am\" in client config\r\n", stamp(opened));
+    for (_, line) in &lines {
+        text.push_str(line);
+        text.push_str("\r\n");
+    }
+    std::fs::write(side.join("Lion.log"), text).unwrap();
+
+    let template: Value = serde_json::from_str(&std::fs::read_to_string(manifest_path(TEMPLATE)).unwrap()).unwrap();
+    for game in &set.games[..2] {
+        let id = GameId(game.id.clone());
+        std::fs::write(data.summary(&id), summary(&template, BIG_SELF, &set, game, &roster, &mut rng)).unwrap();
+        let names = serde_json::json!({ format!("big-opp-{LIVE_OPPONENT:04}"): opponent_name(spec, LIVE_OPPONENT), BIG_SELF: player });
+        std::fs::write(data.names(&id), serde_json::to_vec(&names).unwrap()).unwrap();
+    }
+}
+
 pub fn write_big(data: &DataDir, spec: &BigSpec) -> BigCounts {
     data.create().unwrap();
     let roster = roster();
@@ -474,7 +577,7 @@ pub fn write_big(data: &DataDir, spec: &BigSpec) -> BigCounts {
     let player_of = |set: &Set| match spec.second_account_from_day {
         // The second account has no name yet: the picker labels it by its region.
         Some(from) if day_index(set) as u32 >= from => (BIG_SECOND, None),
-        _ => (BIG_SELF, Some("Owner")),
+        _ => (BIG_SELF, Some(spec.showcase.map_or("Owner", |s| s.player))),
     };
     for set in &sets {
         counts.sets += 1;
@@ -484,12 +587,13 @@ pub fn write_big(data: &DataDir, spec: &BigSpec) -> BigCounts {
             counts.games += 1;
             let id = GameId(game.id.clone());
             // On the last day the last game of every other set has no summary yet.
-            if on_last_day && n + 1 == set.games.len() && counts.sets.is_multiple_of(2) {
+            // A showcase has every summary: History opens on the newest set, and it must show stats.
+            if spec.showcase.is_none() && on_last_day && n + 1 == set.games.len() && counts.sets.is_multiple_of(2) {
                 counts.pending += 1;
                 continue;
             }
             std::fs::write(data.summary(&id), summary(&template, self_id, set, game, &roster, &mut rng)).unwrap();
-            let mut names = serde_json::json!({ format!("big-opp-{:04}", set.opponent): format!("Rival{:04}", set.opponent) });
+            let mut names = serde_json::json!({ format!("big-opp-{:04}", set.opponent): opponent_name(spec, set.opponent) });
             if let Some(name) = self_name {
                 names[self_id] = serde_json::Value::from(name);
             }

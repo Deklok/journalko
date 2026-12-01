@@ -16,12 +16,14 @@
     ontab,
     onaccount,
     onfeedback,
+    onabout,
   }: {
     shell: ShellView | null;
     tab: Tab;
     ontab: (tab: Tab) => void;
     onaccount: (id: string) => void;
     onfeedback: () => void;
+    onabout: () => void;
   } = $props();
 
   let status = $derived(shell?.status ?? '');
@@ -44,7 +46,6 @@
   {/if}
   <div class="who">
     {#if shell && showPicker(shell.accounts)}
-      <!-- Two or more accounts: the name is a button that opens the list. With one, nothing below changes. -->
       <AccountPicker {shell} onpick={onaccount} />
     {:else if shell?.player || shell?.sinceMs}
       <div class="id">
@@ -53,7 +54,8 @@
       </div>
     {/if}
     <div class="status" class:busy class:problem use:tooltip={status}><i></i><span>{status}</span></div>
-    {#if shell?.canFeedback}<button class="feedback" onclick={onfeedback}><span>{t().reportBug}</span></button>{/if}
+    {#if shell?.canFeedback}<button class="pill" onclick={onfeedback}><span>{t().reportBug}</span></button>{/if}
+    <button class="pill" onclick={onabout}><span>{t().about}</span></button>
     <LangSwitch />
   </div>
 </header>
@@ -183,7 +185,7 @@
   .status.problem i {
     background: var(--them);
   }
-  .feedback {
+  .pill {
     all: unset;
     cursor: pointer;
     padding: 5px 12px;
@@ -196,16 +198,16 @@
     text-transform: uppercase;
     white-space: nowrap;
   }
-  .feedback span {
+  .pill span {
     display: block;
     transform: skewX(10deg);
   }
-  .feedback:hover {
+  .pill:hover {
     background: var(--lime);
     border-color: var(--lime);
     color: var(--ink);
   }
-  .feedback:focus-visible {
+  .pill:focus-visible {
     outline: 1px solid var(--txt);
     outline-offset: 2px;
   }

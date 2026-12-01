@@ -7,8 +7,7 @@
   import RivalList from '../components/RivalList.svelte';
   import RivalPanel from '../components/RivalPanel.svelte';
 
-  // Rivals: the list on the left, always all time; the picked rival's page on the right,
-  // over the range. `rival` is the screen's picked rival; with none, the top row of the list is picked.
+  // `rival` is the picked rival; with none, the top row of the list is picked.
   let {
     rival,
     onrival,
@@ -29,7 +28,6 @@
   let search = $state('');
   let view = $state<RivalsView | null>(null);
   let detail = $state<RivalDetail | null>(null);
-  // The picked rival is not in the journal (any more).
   let missing = $state(false);
   let failed = $state(false);
   let detailFailed = $state(false);
@@ -78,7 +76,6 @@
     }
   }
 
-  // Another rival (a row here, or a name elsewhere once names are links) or another range.
   $effect(() => {
     const key = `${rival}|${range}`;
     const id = rival;
@@ -188,7 +185,6 @@
     text-align: center;
     margin: 48px 0;
   }
-  /* Narrow window: the list above the page, everything in the window's own scroll. */
   @media (max-width: 1099px) {
     .rivals {
       grid-template-columns: minmax(0, 1fr);

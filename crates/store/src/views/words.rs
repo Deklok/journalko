@@ -1,6 +1,5 @@
 //! The words the Rust side builds, in both languages the app speaks.
 
-/// A language the app is worded in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Lang {
     #[default]
@@ -21,7 +20,6 @@ impl Lang {
         }
     }
 
-    /// The stored and logged form.
     pub fn key(self) -> &'static str {
         match self {
             Lang::En => "en",
@@ -30,8 +28,7 @@ impl Lang {
     }
 }
 
-/// A fixed word or phrase the Rust side shows. Phrases with a value end where the value goes
-/// (`InstallUpdate` + ` 0.9.6`), so the caller adds it.
+/// A fixed word or phrase the Rust side shows. Phrases with a value end where the value goes (`InstallUpdate` + ` 1.2.3`), so the caller adds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Word {
     Watching,
@@ -45,8 +42,8 @@ pub enum Word {
     ReportBugItem,
     RebuildJournal,
     StartWithWindows,
-    /// The tray switch for the automatic update checks.
     CheckDaily,
+    AboutItem,
     Quit,
     CheckForUpdates,
     CheckingForUpdates,
@@ -86,6 +83,8 @@ pub fn word(word: Word, lang: Lang) -> &'static str {
         (StartWithWindows, Lang::Es) => "Iniciar con Windows",
         (CheckDaily, Lang::En) => "Check for updates daily",
         (CheckDaily, Lang::Es) => "Buscar actualizaciones a diario",
+        (AboutItem, Lang::En) => "About JournalKO",
+        (AboutItem, Lang::Es) => "Acerca de JournalKO",
         (Quit, Lang::En) => "Quit",
         (Quit, Lang::Es) => "Salir",
         (CheckForUpdates, Lang::En) => "Check for updates",
@@ -186,7 +185,6 @@ pub fn games(n: u64, count: &str, lang: Lang) -> String {
     format!("{count} {word}")
 }
 
-/// `3 sets`, the same in both languages.
 pub fn sets(n: u64, count: &str) -> String {
     format!("{count} {}", if n == 1 { "set" } else { "sets" })
 }
@@ -217,13 +215,11 @@ pub fn played_in(games: Option<&str>, of: &str, lang: Lang) -> String {
     }
 }
 
-/// How a team's lab time compares with its match time.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LabNote {
     NotPlayedIn7Days,
     NotPlayedIn30Days,
     NeverPlayed,
-    /// Lab time is this many times the match time.
     LabbedMore(f64),
     PlayedMore(f64),
     AboutTheSame,
@@ -246,7 +242,6 @@ pub fn lab_note(note: LabNote, lang: Lang) -> String {
     }
 }
 
-/// History's banner when log lines went unread.
 pub fn tracking_banner(n: i64, lang: Lang) -> String {
     match lang {
         Lang::En => format!("Tracking may be broken after the latest patch. {n} log lines were not understood in the last 7 days."),

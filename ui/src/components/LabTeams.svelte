@@ -7,8 +7,6 @@
   import Face from './Face.svelte';
   import Fuse from './Fuse.svelte';
 
-  // Lab time by team: the two most-labbed teams as cards, the rest as compact rows, four
-  // shown and then "Show all N teams" in place with its own scroll. Stars pick the main team, as on Home.
   let {
     cards,
     rows,

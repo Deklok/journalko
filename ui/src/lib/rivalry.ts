@@ -1,5 +1,3 @@
-// The rivalry line of a rival's page: one step per set in time order, up for a set won, down for a set
-// lost, flat for an even set, starting on the middle line. Pure geometry; RivalryLine draws it.
 import type { RivalStep } from './types';
 import { monthOf } from './when';
 
@@ -22,7 +20,6 @@ export function rivalryPoints(steps: RivalStep[], width: number, height: number)
   return steps.map((s, i) => ({ x: (i + 1) * step, y: mid - (leads[i] * mid) / range, kind: s.result }));
 }
 
-// The month labels under the line: the first step of each local month, labelled "SEP".
 export function monthMarks(steps: RivalStep[], timeZone?: string): { index: number; label: string }[] {
   const marks: { index: number; label: string }[] = [];
   let last: number | null = null;

@@ -29,7 +29,6 @@ const CUT_MID_TRAINING: usize = 400;
 const CUT_MID_SET: usize = 880;
 const CUT_TRAINING_GAME: &str = "1529e5ed-41a4-f78c-f549-4ab885aa8a9b";
 
-/// Everything a rebuild derives, as text, and the kept totals.
 #[derive(Debug, PartialEq)]
 struct Snapshot {
     kept: std::collections::BTreeMap<String, KeptTotals>,
@@ -48,7 +47,6 @@ fn dump(conn: &Connection, table: &str, order: &str) -> Vec<String> {
     .collect()
 }
 
-/// The journal at `data` as it stands; its kept totals must equal a recount from its rows.
 fn snapshot(data: &DataDir) -> Snapshot {
     let conn = Connection::open(data.journal_db()).unwrap();
     let kept = read_kept(&conn).unwrap();
@@ -86,7 +84,6 @@ fn state_of(data: &DataDir) -> StateDb {
     state
 }
 
-/// A fresh rebuild of the same folder, with the same state.db.
 fn rebuilt(data: &DataDir) -> Snapshot {
     let state = state_of(data);
     drop(rebuild(data, &state).unwrap());
@@ -108,7 +105,6 @@ fn summaries(data: &DataDir) -> Vec<GameId> {
     games
 }
 
-/// How the live journal gets its summaries while the logs are fed.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Summaries {
     /// After every log is fed.
@@ -138,7 +134,7 @@ fn live_checked(
     let roster = Roster::bundled();
     let have = summaries(data);
     let mut journal = Journal::create(&data.journal_db()).unwrap();
-    // The live app names a run after its run file, and rows now carry that name.
+    // The live app names a run after its run file, and rows carry that name.
     let run_names: Vec<String> = journal_store::runlog::run_files(&data.logs())
         .unwrap()
         .iter()
@@ -280,7 +276,6 @@ fn a_missing_summary_is_seen() {
     assert_ne!(short, rebuilt(&data));
 }
 
-/// The account of every run, oldest run first.
 fn run_accounts(data: &DataDir) -> Vec<String> {
     let conn = Connection::open(data.journal_db()).unwrap();
     let mut stmt = conn.prepare("SELECT account FROM runs ORDER BY run").unwrap();

@@ -70,8 +70,6 @@ fn pause_change(rest: &str) -> Option<bool> {
     }
 }
 
-// ---- timestamp -------------------------------------------------------------------------
-
 /// Splits `[YYYY.MM.DD-HH.MM.SS:mmm][frame]rest` into the time and `rest`.
 pub(super) fn split_timestamp(line: &str) -> Option<(LogTime, &str)> {
     let inner = line.strip_prefix('[')?;
@@ -138,8 +136,6 @@ fn message(rest: &str) -> &str {
     }
 }
 
-// ---- small helpers ---------------------------------------------------------------------
-
 /// The text right after `marker` up to (not including) the first char in `stops`.
 fn after<'a>(msg: &'a str, marker: &str, stops: &[char]) -> Option<&'a str> {
     let (_, tail) = msg.split_once(marker)?;
@@ -172,8 +168,6 @@ fn slot(msg: &str) -> Option<Slot> {
         _ => None,
     }
 }
-
-// ---- line shapes -----------------------------------------------------------------------
 
 /// The rulesets of the game's bot matches, lower-cased.
 const BOT_RULESETS: [&str; 1] = ["995111ad-4ce3-75c2-d553-80a15603a6c1"];
@@ -415,7 +409,6 @@ mod tests {
         assert_eq!(Guid::parse("not-a-guid"), None);
     }
 
-    // extra tests (not from the brief)
     fn end_result(name: &str) -> GameResult {
         let k = kind(&format!("{T}LogLionGameMode: Completed ProcessEndOfGame for 3b53f8af-e747-4d31-a3dd-19e0e2b6ac16: Result:ELionMegaPacketOutcomeResult::{name}"));
         let LogEventKind::GameEnded { result, .. } = k else { panic!("not a game end: {k:?}") };

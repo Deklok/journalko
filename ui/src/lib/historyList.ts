@@ -1,5 +1,3 @@
-// The history list's pages under a filter, without the screen: what is loaded, what is still being
-// asked for, and which answers are too late to count. History.svelte draws what it publishes.
 import { latest } from './latest';
 import type { Banner, HistoryFilter, HistoryPage, HistoryRow } from './types';
 
@@ -14,7 +12,6 @@ export type ListState = {
 
 type Fetch = (before: number | undefined, filter: HistoryFilter) => Promise<HistoryPage>;
 
-// A blank search is no filter.
 export function isFiltered(f: HistoryFilter): boolean {
   return Boolean(f.opponent?.trim() || f.opponentId || f.result || f.lobby || f.character);
 }
@@ -88,7 +85,6 @@ export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang 
     }
   }
 
-  // Empties the list and reads from the newest set under the new filter.
   function setFilter(f: HistoryFilter) {
     filter = f;
     set({ rows: [], nextBefore: null, loaded: false, failed: false });
