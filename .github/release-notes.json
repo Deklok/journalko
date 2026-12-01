@@ -1,4 +1,8 @@
 {
+  "1.0.0": {
+    "en": "First public release.",
+    "es": "Primera versión pública."
+  },
   "0.9.10": {
     "en": "New: About in the tray menu shows your version, Riot's notices and the license, with a Check for updates button.",
     "es": "Nuevo: Acerca de, en el menú de la bandeja, muestra tu versión, los avisos de Riot y la licencia, con Buscar actualizaciones."
