@@ -2,36 +2,35 @@ use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::PathBuf,
-    sync::{Mutex, PoisonError},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, PoisonError,
+    },
     time::Instant,
 };
 
 use journal_store::paths::DataDir;
 use journal_store::state::StateDb;
+use journal_core::ids::LogTime;
 use journal_core::roster::Roster;
-use journal_store::views::{
-    CharSort, CharacterDetail, CharactersView, Face, HistoryFilter, HistoryPage, HomeView, HomeWindow, LabSessionsPage, Range, Reader,
-    AccountRow, RivalDetail, RivalSort, RivalsView, RosterEntry, SetDetail, TeamRow, TrainingView, TrainingWindow, LAB_PAGE,
-};
+use journal_core::tourney::NOT_A_PROFILE;
+use journal_store::views::{dispatch, AccountRow, Face, Reader, SeriesName, ViewCtx};
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::handover::{self, Handover};
 use crate::lang::Lang;
 use crate::runtime::{Clock, Status, SystemClock};
 use crate::startup::{self, RunKey, StartupView, UNAVAILABLE};
-use crate::{applog, feedback, first_start, lang, tray, trouble, update};
-use crate::watcher::store_error_text;
+use crate::{applog, feedback, first_start, lang, link, startgg, tray, trouble, update};
+use crate::watcher::{store_error_text, WatcherHandle};
 use crate::window::OpenTimer;
 
 const PAGE_LIMIT: u32 = 100;
 
 /// The journal opened for reading, or `None` while it is missing or being rebuilt. The caller drops
 /// it before answering: an open connection would stop a rebuild from replacing the file on Windows.
-/// Worded in the app's current language.
-pub(crate) fn views(data: &DataDir) -> Result<Option<Reader>, String> {
-    views_in(data, lang::current())
-}
-
 fn views_in(data: &DataDir, lang: Lang) -> Result<Option<Reader>, String> {
     let reader = Reader::open(&data.journal_db()).map_err(|e| store_error_text(&e))?;
     Ok(reader.map(|mut reader| {
@@ -43,24 +42,15 @@ fn views_in(data: &DataDir, lang: Lang) -> Result<Option<Reader>, String> {
 /// Whose data a command reads: the data folder, and the account asked for (`None`: the account
 /// that played last). An account that is asked for but is not in the journal reads as `None`.
 #[derive(Clone, Copy)]
-pub(crate) struct Scope<'a> {
+struct Scope<'a> {
     data: &'a DataDir,
     account: Option<&'a str>,
 }
 
-impl<'a> From<&'a DataDir> for Scope<'a> {
-    fn from(data: &'a DataDir) -> Scope<'a> {
-        Scope { data, account: None }
-    }
-}
-
-impl<'a> Scope<'a> {
-    fn of(data: &'a DataDir, account: &'a Option<String>) -> Scope<'a> {
-        Scope { data, account: account.as_deref() }
-    }
-
+impl Scope<'_> {
+    /// Worded in the app's current language.
     fn views(self) -> Result<Option<Reader>, String> {
-        let Some(reader) = views(self.data)? else { return Ok(None) };
+        let Some(reader) = views_in(self.data, lang::current())? else { return Ok(None) };
         // A reader opens on the account that played last.
         if let Some(asked) = self.account {
             let account = reader.resolve_account(Some(asked)).map_err(|e| store_error_text(&e))?;
@@ -80,19 +70,6 @@ fn note_bad_rows(reader: &Reader) {
     let bad = reader.bad_rows();
     if bad > 0 {
         applog::warn(&format!("journal read skipped {bad} bad stored values"));
-    }
-}
-
-fn history_for<'a>(scope: impl Into<Scope<'a>>, before: Option<i64>, filter: Option<HistoryFilter>) -> Result<HistoryPage, String> {
-    let scope: Scope = scope.into();
-    match scope.views()? {
-        Some(reader) => {
-            let filter = filter.unwrap_or_default();
-            let page = reader.history_page(before, PAGE_LIMIT, SystemClock.now(), &filter).map_err(|e| store_error_text(&e))?;
-            note_bad_rows(&reader);
-            Ok(page)
-        }
-        None => Ok(HistoryPage::rebuilding()),
     }
 }
 
@@ -121,6 +98,12 @@ pub struct ShellView {
     /// A newer version waiting to be installed, for the strip under the trouble strip; none during a
     /// game or for a day after its ×.
     pub update: Option<update::UpdateOffer>,
+    /// The tournament series with sets of this account, the newest first.
+    pub series: Vec<SeriesName>,
+    /// There is somewhere to ask for bracket sets, and no start.gg profile to ask for.
+    pub startgg_to_connect: bool,
+    /// Another number when the bracket sets are others.
+    pub marks: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -166,6 +149,9 @@ fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Optio
             can_feedback: false,
             trouble: None,
             update: None,
+            series: f.series,
+            startgg_to_connect: false,
+            marks: f.marks,
         },
         None => {
             let roster = Roster::bundled().champions().into_iter().map(|(slug, name)| Face { slug, name }).collect();
@@ -182,19 +168,11 @@ fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Optio
                 can_feedback: false,
                 trouble: None,
                 update: None,
+                series: Vec::new(),
+                startgg_to_connect: false,
+                marks: 0,
             }
         }
-    }
-}
-
-fn detail_for(data: &DataDir, series_id: &str) -> Result<Option<SetDetail>, String> {
-    match views(data)? {
-        Some(reader) => {
-            let detail = reader.set_detail(series_id).map_err(|e| store_error_text(&e))?;
-            note_bad_rows(&reader);
-            Ok(detail)
-        }
-        None => Ok(None),
     }
 }
 
@@ -224,29 +202,8 @@ fn stored_main(data: &DataDir, account: &str) -> Option<String> {
     own.or_else(|| state.setting(MAIN_TEAM).ok().flatten())
 }
 
-fn home_for<'a>(scope: impl Into<Scope<'a>>, window: &HomeWindow) -> Result<HomeView, String> {
-    let scope: Scope = scope.into();
-    match scope.views()? {
-        Some(reader) => {
-            let home = reader.home(window, stored_main(scope.data, &account_of(&reader)).as_deref(), SystemClock.now()).map_err(|e| store_error_text(&e))?;
-            note_bad_rows(&reader);
-            Ok(home)
-        }
-        None => Ok(HomeView::empty()),
-    }
-}
-
-fn teams_for<'a>(scope: impl Into<Scope<'a>>) -> Result<Vec<TeamRow>, String> {
-    let scope: Scope = scope.into();
-    match scope.views()? {
-        Some(reader) => reader.team_list(stored_main(scope.data, &account_of(&reader)).as_deref()).map_err(|e| store_error_text(&e)),
-        None => Ok(Vec::new()),
-    }
-}
-
 /// Stores `team` as the main team of the scope's account. Refused, with nothing stored, for a team with no games.
-fn set_main_for<'a>(scope: impl Into<Scope<'a>>, team: &str) -> Result<(), String> {
-    let scope: Scope = scope.into();
+fn set_main_for(scope: Scope, team: &str) -> Result<(), String> {
     let (known, account) = match scope.views()? {
         Some(reader) => {
             let known = reader.resolve_main(Some(team)).map_err(|e| store_error_text(&e))?.as_deref() == Some(team);
@@ -260,94 +217,31 @@ fn set_main_for<'a>(scope: impl Into<Scope<'a>>, team: &str) -> Result<(), Strin
     crate::settings::write(scope.data, &main_key(&account), team)
 }
 
-/// Without a journal every character reads as not played yet.
-fn characters_for<'a>(scope: impl Into<Scope<'a>>, sort: CharSort) -> Result<CharactersView, String> {
-    let scope: Scope = scope.into();
-    match scope.views()? {
-        Some(reader) => reader.characters(sort).map_err(|e| store_error_text(&e)),
-        None => Ok(CharactersView {
-            roster: Roster::bundled()
-                .champions()
-                .into_iter()
-                .map(|(slug, name)| RosterEntry { key: slug.clone(), face: Face { slug, name }, played: false, badge: None })
-                .collect(),
-        }),
-    }
-}
-
-fn character_for<'a>(scope: impl Into<Scope<'a>>, slug: &str, range: Range) -> Result<Option<CharacterDetail>, String> {
-    let scope: Scope = scope.into();
-    match scope.views()? {
-        Some(reader) => {
-            let detail = reader.character_detail(slug, range, SystemClock.now()).map_err(|e| store_error_text(&e))?;
-            note_bad_rows(&reader);
-            Ok(detail)
-        }
-        None => Ok(None),
-    }
-}
-
-/// Without a journal there is no one to list.
-fn rivals_for<'a>(scope: impl Into<Scope<'a>>, sort: RivalSort, all: bool, search: Option<&str>) -> Result<RivalsView, String> {
-    let scope: Scope = scope.into();
-    match scope.views()? {
-        Some(reader) => {
-            let view = reader.rivals(sort, all, search).map_err(|e| store_error_text(&e))?;
-            note_bad_rows(&reader);
-            Ok(view)
-        }
-        None => Ok(RivalsView { rivals: Vec::new(), under: 0 }),
-    }
-}
-
-fn rival_for<'a>(scope: impl Into<Scope<'a>>, id: &str, range: Range) -> Result<Option<RivalDetail>, String> {
-    let scope: Scope = scope.into();
-    match scope.views()? {
-        Some(reader) => {
-            let detail = reader.rival_detail(id, range, SystemClock.now()).map_err(|e| store_error_text(&e))?;
-            note_bad_rows(&reader);
-            Ok(detail)
-        }
-        None => Ok(None),
-    }
-}
-
-fn training_for<'a>(scope: impl Into<Scope<'a>>, range: Range, window: &TrainingWindow) -> Result<TrainingView, String> {
-    let scope: Scope = scope.into();
-    match scope.views()? {
-        Some(reader) => {
-            let view = reader
-                .training(range, window, stored_main(scope.data, &account_of(&reader)).as_deref(), SystemClock.now())
-                .map_err(|e| store_error_text(&e))?;
-            note_bad_rows(&reader);
-            Ok(view)
-        }
-        None => Ok(TrainingView::empty(window)),
-    }
-}
-
-fn lab_sessions_for<'a>(scope: impl Into<Scope<'a>>, before: Option<i64>) -> Result<LabSessionsPage, String> {
-    let scope: Scope = scope.into();
-    match scope.views()? {
-        Some(reader) => reader.lab_sessions(before, LAB_PAGE).map_err(|e| store_error_text(&e)),
-        None => Ok(LabSessionsPage { rows: Vec::new(), next_before: None }),
-    }
-}
-
 fn data_of(app: &AppHandle) -> Result<DataDir, String> {
     app.try_state::<DataDir>().map(|d| d.inner().clone()).ok_or_else(|| "not tracking".to_string())
 }
 
-/// One page of the history, newest first. `async` makes Tauri run it on its worker pool: a plain
-/// command would run on the main thread and a slow query would freeze the tray and the window.
+/// One read view by name, for the account `args` names.
+fn view_in(data: &DataDir, name: &str, args: &Value) -> Result<Value, String> {
+    // A wrong-typed account is refused: read as none, it would answer with another account's data.
+    let account: Option<String> = serde_json::from_value(args.get("account").cloned().unwrap_or_default())
+        .map_err(|e| format!("{name}: bad account: {e}"))?;
+    let scope = Scope { data, account: account.as_deref() };
+    let reader = scope.views()?;
+    let main_team = |account: &str| stored_main(data, account);
+    let ctx = ViewCtx { now: SystemClock.now(), page_size: PAGE_LIMIT, main_team: &main_team, games_from: LogTime(0) };
+    let view = dispatch(&ctx, reader.as_ref(), name, args).map_err(|e| store_error_text(&e));
+    if let Some(reader) = &reader {
+        note_bad_rows(reader);
+    }
+    view
+}
+
+/// `async` makes Tauri run it on its worker pool: a plain command would run on the main thread and a
+/// slow query would freeze the tray and the window.
 #[tauri::command(async)]
-pub fn history_page(
-    app: AppHandle,
-    account: Option<String>,
-    before: Option<i64>,
-    filter: Option<HistoryFilter>,
-) -> Result<HistoryPage, String> {
-    history_for(Scope::of(&data_of(&app)?, &account), before, filter)
+pub fn view(app: AppHandle, name: String, args: Value) -> Result<Value, String> {
+    view_in(&data_of(&app)?, &name, &args)
 }
 
 #[tauri::command(async)]
@@ -360,6 +254,8 @@ pub fn shell_view(app: AppHandle, account: Option<String>) -> Result<ShellView, 
     view.can_feedback = feedback::can_send(placed);
     view.trouble = trouble::current(&status, view.can_feedback, lang);
     view.update = app.try_state::<update::Updates>().and_then(|updates| updates.offer(trouble::game_active(), lang));
+    let to_connect = |data: &DataDir| startgg::info(data, true).nothing_connected();
+    view.startgg_to_connect = link_site(&app).is_some() && data.as_deref().is_some_and(to_connect);
     // Without a tracked data folder the choice could not be stored, so the notice would stay for good.
     if let (Some(data), Some(_)) = (data.as_deref(), placement) {
         view.first_start_notice = first_start::notice(placed, first_start::dismissed_this_run(), || first_start::stored(data));
@@ -439,6 +335,151 @@ pub fn send_feedback(app: AppHandle, message: String) -> Result<(), feedback::Fe
     }
 }
 
+/// Where this copy sends which games make up each set, if it may and has a data folder.
+fn link_site(app: &AppHandle) -> Option<link::Site> {
+    app.try_state::<DataDir>()?;
+    link::target(app.try_state::<Placement>().is_some_and(|p| p.placed())).map(link::Site)
+}
+
+/// For About as it opens: the server is asked too, and `link-changed` or `startgg-changed` follows when it says otherwise.
+#[tauri::command(async)]
+pub fn link_info(app: AppHandle) -> link::LinkInfo {
+    poke_link(&app, link::Wake::Looked);
+    poke_startgg(&app);
+    link_now(&app)
+}
+
+fn link_now(app: &AppHandle) -> link::LinkInfo {
+    let state = data_of(app).and_then(|data| link::open_state(&data)).ok().flatten();
+    app.state::<Handover>().over(link::info(state.as_ref(), link_site(app).is_some()))
+}
+
+/// With no window open nothing listens, and that is fine.
+pub(crate) fn tell(app: &AppHandle, event: &str) {
+    if app.emit(event, ()).is_err() {
+        applog::error(&format!("the event {event} failed"));
+    }
+}
+
+/// What an attempt to link uses when it is not a test.
+struct Desk {
+    app: AppHandle,
+    data: DataDir,
+    site: link::Site,
+}
+
+impl handover::World for Desk {
+    fn now_ms(&self) -> i64 {
+        SystemClock.now().0
+    }
+
+    fn open(&self, address: &str) -> Result<(), String> {
+        handover::open_browser(address)
+    }
+
+    fn link(&self, code: &str, secret: &str) -> Result<(), String> {
+        let mut state = StateDb::open(&self.data.state_db()).map_err(|e| store_error_text(&e))?;
+        link::link(&mut state, &self.site, code, secret, &std::env::var("COMPUTERNAME").unwrap_or_default())
+    }
+
+    fn tell(&self) {
+        tell(&self.app, "link-changed");
+    }
+
+    fn linked(&self) {
+        poke_link(&self.app, link::Wake::Changed);
+    }
+}
+
+/// Opens the browser on the question and waits for its answer; `link-changed` follows each time the attempt moves on.
+#[tauri::command(async)]
+pub fn link_pc(app: AppHandle) -> Result<link::LinkInfo, String> {
+    if let Some(site) = link_site(&app) {
+        let address = link::site_of(&site.0).to_string();
+        let desk = Desk { app: app.clone(), data: data_of(&app)?, site };
+        app.state::<Handover>().start(&address, desk);
+    }
+    Ok(link_now(&app))
+}
+
+#[tauri::command(async)]
+pub fn cancel_link(app: AppHandle) -> link::LinkInfo {
+    app.state::<Handover>().cancel();
+    link_now(&app)
+}
+
+#[tauri::command(async)]
+pub fn unlink_pc(app: AppHandle) -> Result<link::LinkInfo, String> {
+    let site = link_site(&app);
+    if let Some(mut state) = link::open_state(&data_of(&app)?)? {
+        link::unlink(&mut state, site.as_ref())?;
+        applog::info("link: unlinked");
+    }
+    poke_link(&app, link::Wake::Changed);
+    Ok(link_now(&app))
+}
+
+fn poke_link(app: &AppHandle, why: link::Wake) {
+    if let Some(link) = app.try_state::<link::LinkHandle>() {
+        link.poke(why);
+    }
+}
+
+#[tauri::command(async)]
+pub fn startgg_info(app: AppHandle) -> Result<startgg::StartggInfo, String> {
+    Ok(startgg::info(&data_of(&app)?, link_site(&app).is_some()))
+}
+
+/// Connect and Disconnect, as often as they were pressed: an answer that takes long is dropped after another press.
+static STARTGG_PRESSES: AtomicU64 = AtomicU64::new(0);
+
+/// Connects a start.gg profile, in place of the one there is. `"not a profile"` is the one error the window words.
+#[tauri::command(async)]
+pub fn connect_startgg(app: AppHandle, link: String) -> Result<startgg::StartggInfo, String> {
+    let site = link_site(&app).ok_or("nowhere to ask")?;
+    let press = STARTGG_PRESSES.fetch_add(1, Ordering::SeqCst) + 1;
+    let newest = || STARTGG_PRESSES.load(Ordering::SeqCst) == press;
+    startgg_changed(&app, |data| startgg::connect(data, &site, &link, newest))
+}
+
+#[tauri::command(async)]
+pub fn leave_startgg(app: AppHandle) -> Result<startgg::StartggInfo, String> {
+    STARTGG_PRESSES.fetch_add(1, Ordering::SeqCst);
+    startgg_changed(&app, startgg::leave)
+}
+
+/// "Not this one" on a set's bracket set, and its undo.
+#[tauri::command(async)]
+pub fn mark_startgg(app: AppHandle, bracket_set: i64, undo: bool) -> Result<startgg::StartggInfo, String> {
+    startgg_changed(&app, |data| startgg::mark(data, bracket_set, undo))
+}
+
+fn startgg_changed(app: &AppHandle, work: impl FnOnce(&DataDir) -> Result<bool, String>) -> Result<startgg::StartggInfo, String> {
+    let moved = work(&data_of(app)?).inspect_err(|why| {
+        if why != NOT_A_PROFILE {
+            applog::warn(&format!("start.gg: not done: {why}"));
+        }
+    })?;
+    if moved {
+        put_marks(app);
+    }
+    poke_startgg(app);
+    startgg_info(app.clone())
+}
+
+pub(crate) fn poke_startgg(app: &AppHandle) {
+    if let Some(looking) = app.try_state::<startgg::StartggHandle>() {
+        looking.poke(startgg::Wake::Asked);
+    }
+}
+
+/// The bracket sets in `state.db` are others: the watcher puts them in the journal.
+pub(crate) fn put_marks(app: &AppHandle) {
+    if let Some(watcher) = app.try_state::<WatcherHandle>() {
+        watcher.put_marks();
+    }
+}
+
 #[tauri::command(async)]
 pub fn dismiss_first_start_notice(app: AppHandle) -> Result<(), String> {
     first_start::mark_dismissed_this_run();
@@ -462,76 +503,13 @@ pub fn set_language(app: AppHandle, lang: String) -> Result<(), String> {
     if app.run_on_main_thread(move || tray::retext(&handle)).is_err() {
         applog::error("tray retext failed");
     }
-    if app.emit("journal-changed", ()).is_err() {
-        applog::error("change event failed");
-    }
+    tell(&app, "journal-changed");
     Ok(())
 }
 
 #[tauri::command(async)]
-pub fn set_detail(app: AppHandle, series_id: String) -> Result<Option<SetDetail>, String> {
-    detail_for(&data_of(&app)?, &series_id)
-}
-
-#[tauri::command(async)]
-pub fn home_view(app: AppHandle, account: Option<String>, window: HomeWindow) -> Result<HomeView, String> {
-    home_for(Scope::of(&data_of(&app)?, &account), &window)
-}
-
-#[tauri::command(async)]
-pub fn team_list(app: AppHandle, account: Option<String>) -> Result<Vec<TeamRow>, String> {
-    teams_for(Scope::of(&data_of(&app)?, &account))
-}
-
-#[tauri::command(async)]
 pub fn set_main_team(app: AppHandle, account: Option<String>, team: String) -> Result<(), String> {
-    set_main_for(Scope::of(&data_of(&app)?, &account), &team)
-}
-
-#[tauri::command(async)]
-pub fn training_view(
-    app: AppHandle,
-    account: Option<String>,
-    range: Range,
-    window: TrainingWindow,
-) -> Result<TrainingView, String> {
-    training_for(Scope::of(&data_of(&app)?, &account), range, &window)
-}
-
-#[tauri::command(async)]
-pub fn lab_sessions_page(app: AppHandle, account: Option<String>, before: Option<i64>) -> Result<LabSessionsPage, String> {
-    lab_sessions_for(Scope::of(&data_of(&app)?, &account), before)
-}
-
-#[tauri::command(async)]
-pub fn characters_view(app: AppHandle, account: Option<String>, sort: CharSort) -> Result<CharactersView, String> {
-    characters_for(Scope::of(&data_of(&app)?, &account), sort)
-}
-
-#[tauri::command(async)]
-pub fn character_detail(
-    app: AppHandle,
-    account: Option<String>,
-    slug: String,
-    range: Range,
-) -> Result<Option<CharacterDetail>, String> {
-    character_for(Scope::of(&data_of(&app)?, &account), &slug, range)
-}
-
-#[tauri::command(async)]
-pub fn rivals_view(
-    app: AppHandle,
-    account: Option<String>,
-    sort: RivalSort,
-    all: bool,
-    search: Option<String>,
-) -> Result<RivalsView, String> {
-    rivals_for(Scope::of(&data_of(&app)?, &account), sort, all, search.as_deref())
-}
-
-#[tauri::command(async)]
-pub fn rival_detail(app: AppHandle, account: Option<String>, id: String, range: Range) -> Result<Option<RivalDetail>, String> {
-    rival_for(Scope::of(&data_of(&app)?, &account), &id, range)
+    set_main_for(Scope { data: &data_of(&app)?, account: account.as_deref() }, &team)
 }
 
 /// Where the running exe sits and whether the test-folder variables are set. Fixed for the process.
@@ -642,12 +620,12 @@ fn append_log(data: Option<&DataDir>, line: &str) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use crate::runtime::{Problem, ProblemKind};
-    use journal_core::ids::LogTime;
     use journal_store::rebuild::rebuild;
     use journal_store::runlog::{RunHeader, RunLog, RunSink};
     use journal_store::state::StateDb;
 
-    use journal_store::views::{HistoryFilter, ResultFilter};
+    use journal_store::views::{HistoryFilter, HistoryPage, HomeView, TrainingView};
+    use serde_json::json;
 
     use crate::testkit::{fixture_lines, fixture_names, fixture_summaries, last_time, time_of, FIXTURE_SELF};
 
@@ -664,38 +642,47 @@ mod tests {
         assert_eq!(text, "first_paint_ms=2 cold=false\n");
     }
 
+    fn read(data: &DataDir, name: &str, args: Value) -> Value {
+        view_in(data, name, &args).unwrap()
+    }
+
+    fn rows(view: &Value) -> &Vec<Value> {
+        view["rows"].as_array().expect("a view with rows")
+    }
+
+    fn filtered(data: &DataDir, filter: Value) -> Vec<Value> {
+        rows(&read(data, "history_page", json!({ "filter": filter }))).clone()
+    }
+
     #[test]
     fn no_journal_reads_as_rebuilding() {
         let tmp = tempfile::tempdir().unwrap();
         let data = DataDir::at(tmp.path());
-        let page = history_for(&data, None, None).unwrap();
-        assert!(page.rebuilding);
-        assert!(page.rows.is_empty());
-        assert!(detail_for(&data, "ed8451e9-6889-4f14-8469-26190665bbe1").unwrap().is_none());
+        assert_eq!(read(&data, "history_page", json!({})), serde_json::to_value(HistoryPage::rebuilding()).unwrap());
+        assert_eq!(read(&data, "set_detail", json!({ "seriesId": "ed8451e9-6889-4f14-8469-26190665bbe1" })), Value::Null);
     }
 
     #[test]
     fn a_fixture_journal_is_served() {
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
-        let page = history_for(&data, None, None).unwrap();
-        assert!(!page.rebuilding);
-        assert_eq!(page.rows.len(), 33);
-        let detail = detail_for(&data, "ed8451e9-6889-4f14-8469-26190665bbe1").unwrap().expect("the 22-game set");
-        assert_eq!(detail.tiles.len(), 22);
+        let page = read(&data, "history_page", json!({}));
+        assert_eq!(page["rebuilding"], false);
+        assert_eq!(rows(&page).len(), 33);
+        let detail = read(&data, "set_detail", json!({ "seriesId": "ed8451e9-6889-4f14-8469-26190665bbe1" }));
+        assert_eq!(detail["tiles"].as_array().expect("the 22-game set").len(), 22);
     }
 
     #[test]
     fn a_filter_narrows_the_history() {
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
-        let all = history_for(&data, None, None).unwrap().rows;
-        let losses = HistoryFilter { result: Some(ResultFilter::Loss), ..HistoryFilter::default() };
-        let rows = history_for(&data, None, Some(losses)).unwrap().rows;
+        let all = filtered(&data, Value::Null);
+        let rows = filtered(&data, json!({ "result": "loss" }));
         assert!(!rows.is_empty() && rows.len() < all.len());
-        assert!(rows.iter().all(|r| r.outcome == journal_store::views::Outcome::Loss));
+        assert!(rows.iter().all(|r| r["outcome"] == "loss"));
         // No filter and an empty one answer the same as before filters existed.
-        assert_eq!(history_for(&data, None, Some(HistoryFilter::default())).unwrap().rows, all);
+        assert_eq!(filtered(&data, json!({})), all);
     }
 
     #[test]
@@ -723,7 +710,7 @@ mod tests {
 
     #[test]
     fn i18n_views_es_commands_read_in_the_language_given() {
-        // I18N-views-es: every command's reader comes from `views_in`.
+        // I18N-views-es: every view's reader comes from `views_in`.
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
         let page = |lang| {
@@ -745,14 +732,22 @@ mod tests {
         let json = serde_json::to_value(&view).unwrap();
         let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "player", "roster", "sets", "sinceMs", "status", "statusKind", "trouble", "update"]);
+        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "marks", "player", "roster", "series", "sets", "sinceMs", "startggToConnect", "status", "statusKind", "trouble", "update"]);
     }
 
     /// The fixtures' last day (Sunday 2026-11-08, UTC) and its week.
-    fn fixtures_window() -> HomeWindow {
+    fn fixtures_window() -> Value {
         const DAY: i64 = 86_400_000;
         const SUNDAY: i64 = 1_794_096_000_000;
-        HomeWindow { today: (SUNDAY, SUNDAY + DAY), week: (0..8).map(|i| SUNDAY - 6 * DAY + i * DAY).collect() }
+        json!({ "today": [SUNDAY, SUNDAY + DAY], "week": (0..8).map(|i| SUNDAY - 6 * DAY + i * DAY).collect::<Vec<_>>() })
+    }
+
+    fn home_of(data: &DataDir, account: Option<&str>) -> Value {
+        read(data, "home_view", json!({ "account": account, "window": fixtures_window() }))
+    }
+
+    fn training_of(data: &DataDir) -> Value {
+        read(data, "training_view", json!({ "range": "all", "window": fixtures_training_window() }))
     }
 
     #[test]
@@ -760,26 +755,26 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
         assert_eq!(stored_main(&data, FIXTURE_SELF), None);
-        set_main_for(&data, "lux+thresh").unwrap();
+        set_main_for(Scope { data: &data, account: None }, "lux+thresh").unwrap();
         assert_eq!(stored_main(&data, FIXTURE_SELF).as_deref(), Some("lux+thresh"));
-        let home = home_for(&data, &fixtures_window()).unwrap();
-        assert!(home.main.as_ref().is_some_and(|m| m.row.team == "lux+thresh" && m.row.main));
+        let home = home_of(&data, None);
+        assert_eq!((&home["main"]["row"]["team"], &home["main"]["row"]["main"]), (&json!("lux+thresh"), &json!(true)));
         let state = StateDb::open(&data.state_db()).unwrap();
         drop(rebuild(&data, &state).unwrap());
         drop(state);
         assert_eq!(stored_main(&data, FIXTURE_SELF).as_deref(), Some("lux+thresh"));
-        assert!(teams_for(&data).unwrap()[0].main);
+        assert_eq!(read(&data, "team_list", json!({}))[0]["main"], true);
     }
 
     #[test]
     fn a_team_with_no_games_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
-        assert_eq!(set_main_for(&data, "ahri+akali"), Err("That team has no games yet.".to_string()));
+        assert_eq!(set_main_for(Scope { data: &data, account: None }, "ahri+akali"), Err("That team has no games yet.".to_string()));
         assert_eq!(stored_main(&data, FIXTURE_SELF), None);
         let empty = tempfile::tempdir().unwrap();
         let none = DataDir::at(empty.path());
-        assert!(set_main_for(&none, "lux+thresh").is_err());
+        assert!(set_main_for(Scope { data: &none, account: None }, "lux+thresh").is_err());
         assert!(!none.state_db().exists(), "nothing stored, no folder made");
     }
 
@@ -787,30 +782,29 @@ mod tests {
     fn no_journal_gives_the_empty_shapes() {
         let tmp = tempfile::tempdir().unwrap();
         let data = DataDir::at(tmp.path());
-        assert_eq!(home_for(&data, &fixtures_window()).unwrap(), HomeView::empty());
-        assert!(teams_for(&data).unwrap().is_empty());
-        let roster = characters_for(&data, CharSort::Games).unwrap().roster;
+        assert_eq!(home_of(&data, None), serde_json::to_value(HomeView::empty()).unwrap());
+        assert_eq!(read(&data, "team_list", json!({})), json!([]));
+        let characters = read(&data, "characters_view", json!({ "sort": "games" }));
+        let roster = characters["roster"].as_array().unwrap();
         assert_eq!(roster.len(), 18);
-        assert!(roster.iter().all(|e| !e.played && e.badge.is_none()));
-        assert_eq!(character_for(&data, "lux", Range::All).unwrap(), None);
+        assert!(roster.iter().all(|e| e["played"] == false && e["badge"].is_null()));
+        assert_eq!(read(&data, "character_detail", json!({ "slug": "lux", "range": "all" })), Value::Null);
     }
 
     #[test]
     fn the_fixture_journal_serves_home_and_characters() {
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
-        let home = home_for(&data, &fixtures_window()).unwrap();
-        assert_eq!(home.sets_total, 33);
-        assert_eq!(teams_for(&data).unwrap().len(), 1);
-        let lux = character_for(&data, "lux", Range::All).unwrap().unwrap();
-        assert_eq!(lux.games, "33-27");
-        assert_eq!(characters_for(&data, CharSort::Games).unwrap().roster[0].face.slug, "lux");
+        assert_eq!(home_of(&data, None)["setsTotal"], 33);
+        assert_eq!(read(&data, "team_list", json!({})).as_array().unwrap().len(), 1);
+        assert_eq!(read(&data, "character_detail", json!({ "slug": "lux", "range": "all" }))["games"], "33-27");
+        assert_eq!(read(&data, "characters_view", json!({ "sort": "games" }))["roster"][0]["face"]["slug"], "lux");
     }
 
     /// The fixtures' week (Monday 2026-11-02 UTC) and November 2026, in UTC day boundaries.
-    fn fixtures_training_window() -> TrainingWindow {
-        let nov1 = 1_793_491_200_000;
-        TrainingWindow { week: (nov1 + DAY, nov1 + 8 * DAY), month: (0..=30).map(|i| nov1 + i * DAY).collect() }
+    fn fixtures_training_window() -> Value {
+        let nov1: i64 = 1_793_491_200_000;
+        json!({ "week": [nov1 + DAY, nov1 + 8 * DAY], "month": (0..=30).map(|i| nov1 + i * DAY).collect::<Vec<_>>() })
     }
     const DAY: i64 = 86_400_000;
 
@@ -818,61 +812,59 @@ mod tests {
     fn a_lab_only_team_can_be_main() {
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
-        set_main_for(&data, "?+sett").unwrap();
-        let home = home_for(&data, &fixtures_window()).unwrap();
-        let main = home.main.expect("the card of a lab-only team");
-        assert_eq!(main.row.team, "?+sett");
-        assert_eq!((main.row.games.as_str(), main.row.sets.as_str(), main.row.games_record.as_str()), ("0", "0-0", "0-0"));
-        assert_eq!(main.row.lab.as_deref(), Some("7m"));
-        let training = training_for(&data, Range::All, &fixtures_training_window()).unwrap();
-        let sett = training.rows.iter().find(|r| r.team == "?+sett").unwrap();
-        assert!(sett.main);
+        set_main_for(Scope { data: &data, account: None }, "?+sett").unwrap();
+        let home = home_of(&data, None);
+        let main = &home["main"]["row"];
+        assert_eq!(main["team"], "?+sett", "the card of a lab-only team");
+        assert_eq!((&main["games"], &main["sets"], &main["gamesRecord"]), (&json!("0"), &json!("0-0"), &json!("0-0")));
+        assert_eq!(main["lab"], "7m");
+        let training = training_of(&data);
+        let sett = rows(&training).iter().find(|r| r["team"] == "?+sett").unwrap();
+        assert_eq!(sett["main"], true);
     }
 
     #[test]
     fn the_fixture_journal_serves_training() {
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
-        let v = training_for(&data, Range::All, &fixtures_training_window()).unwrap();
-        let cards: Vec<(&str, &str)> = v.cards.iter().map(|c| (c.team.as_str(), c.lab.as_str())).collect();
-        assert_eq!(cards, [("lux+thresh", "2h 31m"), ("blitzcrank+jinx", "41m")]);
-        assert_eq!(v.sessions_total, 11, "15 training games in 11 series");
-        assert_eq!(v.all_time, "3h 34m");
-        let page = lab_sessions_for(&data, None).unwrap();
-        assert_eq!(page.rows.len(), 11);
-        assert_eq!(page.next_before, None);
+        let v = training_of(&data);
+        let cards: Vec<[&Value; 2]> = v["cards"].as_array().unwrap().iter().map(|c| [&c["team"], &c["lab"]]).collect();
+        assert_eq!(json!(cards), json!([["lux+thresh", "2h 31m"], ["blitzcrank+jinx", "41m"]]));
+        assert_eq!(v["sessionsTotal"], 11, "15 training games in 11 series");
+        assert_eq!(v["allTime"], "3h 34m");
+        let page = read(&data, "lab_sessions_page", json!({}));
+        assert_eq!(rows(&page).len(), 11);
+        assert_eq!(page["nextBefore"], Value::Null);
     }
 
     #[test]
     fn no_journal_gives_the_empty_training() {
         let tmp = tempfile::tempdir().unwrap();
         let data = DataDir::at(tmp.path());
-        let window = fixtures_training_window();
-        assert_eq!(training_for(&data, Range::All, &window).unwrap(), TrainingView::empty(&window));
-        assert_eq!(lab_sessions_for(&data, None).unwrap(), LabSessionsPage { rows: vec![], next_before: None });
+        let window = serde_json::from_value(fixtures_training_window()).unwrap();
+        assert_eq!(training_of(&data), serde_json::to_value(TrainingView::empty(&window)).unwrap());
+        assert_eq!(read(&data, "lab_sessions_page", json!({})), json!({ "rows": [], "nextBefore": null }));
     }
 
     #[test]
     fn a_character_filter_can_ask_for_the_owner_s_side() {
         let tmp = tempfile::tempdir().unwrap();
         let data = fixture_journal(tmp.path());
-        let mine = HistoryFilter { character: Some("lux".into()), mine: true, ..HistoryFilter::default() };
-        let rows = history_for(&data, None, Some(mine)).unwrap().rows;
+        let rows = filtered(&data, json!({ "character": "lux", "mine": true }));
         // The six sets with a recorded game, all played as Lux + Thresh.
         assert_eq!(rows.len(), 6);
-        assert!(rows.iter().all(|r| r.my_faces.iter().any(|f| f.slug == "lux")));
-        let theirs = HistoryFilter { character: Some("ekko".into()), ..HistoryFilter::default() };
-        assert!(!history_for(&data, None, Some(theirs)).unwrap().rows.is_empty(), "either side");
-        let mine_ekko = HistoryFilter { character: Some("ekko".into()), mine: true, ..HistoryFilter::default() };
-        assert!(history_for(&data, None, Some(mine_ekko)).unwrap().rows.is_empty(), "he never played Ekko");
+        assert!(rows.iter().all(|r| r["myFaces"].as_array().unwrap().iter().any(|f| f["slug"] == "lux")));
+        assert!(!filtered(&data, json!({ "character": "ekko" })).is_empty(), "either side");
+        assert!(filtered(&data, json!({ "character": "ekko", "mine": true })).is_empty(), "he never played Ekko");
     }
 
     fn scope<'a>(data: &'a DataDir, account: &'a str) -> Scope<'a> {
         Scope { data, account: Some(account) }
     }
 
-    fn series_of(page: &HistoryPage) -> Vec<String> {
-        page.rows.iter().map(|r| r.series_id.clone()).collect()
+    fn series_of(data: &DataDir, account: Option<&str>) -> Vec<String> {
+        let page = read(data, "history_page", json!({ "account": account }));
+        rows(&page).iter().map(|r| r["seriesId"].as_str().unwrap().to_string()).collect()
     }
 
     #[test]
@@ -907,25 +899,27 @@ mod tests {
     fn each_command_reads_the_account_it_is_asked_for() {
         let tmp = tempfile::tempdir().unwrap();
         let data = two_account_journal(tmp.path());
-        let first = series_of(&history_for(scope(&data, FIXTURE_SELF), None, None).unwrap());
-        let second = series_of(&history_for(scope(&data, SECOND), None, None).unwrap());
+        let first = series_of(&data, Some(FIXTURE_SELF));
+        let second = series_of(&data, Some(SECOND));
         assert!(!first.is_empty() && !second.is_empty());
         assert!(first.iter().all(|s| !second.contains(s)), "no set is in both histories");
         // No account asked for: the one that played last.
-        assert_eq!(series_of(&history_for(&data, None, None).unwrap()), second);
-        let played = |account| characters_for(scope(&data, account), CharSort::Games).unwrap().roster.iter().filter(|c| c.played).count();
+        assert_eq!(series_of(&data, None), second);
+        let wrong = view_in(&data, "history_page", &json!({ "account": 7 }));
+        assert!(wrong.is_err_and(|e| e.starts_with("history_page: bad account: ")), "a wrong-typed account is refused");
+        let played = |account: &str| {
+            let view = read(&data, "characters_view", json!({ "account": account, "sort": "games" }));
+            view["roster"].as_array().unwrap().iter().filter(|c| c["played"] == true).count()
+        };
         assert!(played(FIXTURE_SELF) > 0 && played(SECOND) > 0);
-        assert_ne!(
-            home_for(scope(&data, FIXTURE_SELF), &fixtures_window()).unwrap(),
-            home_for(scope(&data, SECOND), &fixtures_window()).unwrap()
-        );
+        assert_ne!(home_of(&data, Some(FIXTURE_SELF)), home_of(&data, Some(SECOND)));
     }
 
     #[test]
     fn the_main_team_is_kept_per_account_and_the_old_choice_still_counts() {
         let tmp = tempfile::tempdir().unwrap();
         let data = two_account_journal(tmp.path());
-        let main_of = |account| home_for(scope(&data, account), &fixtures_window()).unwrap().main.map(|m| m.row.team);
+        let main_of = |account| home_of(&data, Some(account))["main"]["row"]["team"].as_str().map(str::to_string);
         // With nothing stored both accounts lead with the team they played most.
         assert_eq!(main_of(FIXTURE_SELF).as_deref(), Some("lux+thresh"));
         assert_eq!(main_of(SECOND).as_deref(), Some("lux+thresh"));
@@ -956,7 +950,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let data = DataDir::at(tmp.path());
         data.create().unwrap();
-        let mut state = StateDb::open(&data.state_db()).unwrap();
+        let state = StateDb::open(&data.state_db()).unwrap();
         state.set_setting(MAIN_TEAM, "old+choice").unwrap();
         state.set_setting(&format!("{MAIN_TEAM}:{SECOND}"), "own+choice").unwrap();
         drop(state);

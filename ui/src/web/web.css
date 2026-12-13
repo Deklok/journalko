@@ -1,0 +1,39 @@
+/* The app's display font comes with Windows; this one stands in for it everywhere else. */
+@font-face {
+  font-family: 'Barlow Condensed';
+  src: url('./fonts/BarlowCondensed-Bold.ttf') format('truetype');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  src: url('./fonts/BarlowCondensed-BoldItalic.ttf') format('truetype');
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* A tap target never sits under the menu. */
+html.phone body {
+  padding-bottom: 66px;
+}
+
+/* The controls above a list, wide enough for a thumb. */
+html.phone .sorts .lbl {
+  display: none;
+}
+html.phone .sorts .seg {
+  flex: 1 1 auto;
+  margin: 0 3px;
+}
+html.phone .sorts .seg button {
+  flex: 1 1 auto;
+  padding: 8px 4px;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  text-align: center;
+}
+html.phone .search {
+  height: 38px;
+  font-size: 16px;
+}

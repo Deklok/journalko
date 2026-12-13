@@ -1,0 +1,134 @@
+//! What the code needs from where it runs.
+
+use journal_store::db::{Row, Value};
+use journal_store::views::public::{Choices, PublicNames};
+use journal_store::Result;
+use serde::{Deserialize, Serialize};
+
+use crate::pace::{GateAnswer, GateAsk};
+
+/// One of the login's public keys, as it publishes them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SigningKey {
+    pub kid: String,
+    pub n: String,
+    pub e: String,
+}
+
+/// One call to a player's journal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlayerCall {
+    /// The player's coded id.
+    pub player: String,
+    pub act: Act,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Act {
+    Me,
+    View { name: String, args: serde_json::Value, lang: Option<String> },
+    MainTeam { team: String },
+    /// What this player, who shares a profile, shows to another. `forgotten`: the hash of everyone forgotten.
+    Public { what: Shows, choices: Choices, who: PublicNames, forgotten: Vec<String>, lang: Option<String> },
+    Import,
+    Pause,
+    Continue,
+    /// Look for new games.
+    Poll,
+    /// A PC said how games this player may hold group into sets. `last`: the last game of the newest set it named,
+    /// and when it ended.
+    Reported { last: Option<(String, i64)> },
+    /// A PC proven to be this player's sends training games, and the ids of those it takes back. Answers whether there
+    /// is a journal that keeps them.
+    Lab { games: Vec<serde_json::Value>, gone: Vec<String> },
+    Startgg(Startgg),
+    /// A linked app says what was done there about start.gg. Answers what holds now: nothing when there is no journal, and
+    /// `"waiting"` while whose profile it is, is still asked for.
+    Share(Share),
+    Disconnect,
+    /// The player of this coded id asked to be forgotten; their matches now name them `alias`.
+    Scrub { player: String, alias: String },
+}
+
+/// What a player asks of their start.gg profile and the sets marked from it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Startgg {
+    Connect { user: String, player: i64 },
+    /// start.gg gave no answer yet: whose profile it is, is asked again in `wait_ms`. `trouble`: the player is told.
+    ConnectLater { user: String, wait_ms: i64, trouble: bool },
+    Leave,
+    /// This bracket set is not theirs, now or later.
+    Remove { bracket_set: i64 },
+    Undo { bracket_set: i64 },
+}
+
+/// What a linked app says of start.gg. `first`: it has not shared its connection with this account yet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Share {
+    pub first: bool,
+    pub app: AppProfile,
+    pub removed: Vec<i64>,
+    pub undone: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AppProfile {
+    /// Nobody connected or disconnected one there.
+    Same,
+    None,
+    Is { user: String, player: i64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Shows {
+    /// The main team's faces.
+    Faces,
+    Page { before: Option<i64> },
+    Set { id: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RiotAnswer {
+    pub status: u16,
+    pub retry_after_s: Option<i64>,
+    pub body: String,
+}
+
+#[allow(async_fn_in_trait)]
+pub trait Host {
+    fn now_ms(&self) -> i64;
+    /// `line` never holds a player's id, name or email.
+    fn log(&self, line: &str);
+    async fn signing_keys(&self) -> Result<Vec<SigningKey>>;
+    /// Whether `signature` is `key`'s RS256 signature of `signed`.
+    async fn rs256(&self, key: &SigningKey, signed: &[u8], signature: &[u8]) -> Result<bool>;
+    /// One statement on the index database.
+    async fn index(&self, sql: &str, params: Vec<Value>) -> Result<Vec<Row>>;
+    /// Asks a player's journal.
+    async fn player(&self, call: PlayerCall) -> Result<serde_json::Value>;
+    /// Asks whether calls may go out to Riot, or to start.gg.
+    async fn gate(&self, ask: GateAsk) -> Result<GateAnswer>;
+    /// One call to the Riot API; only after the gate let it out.
+    async fn riot(&self, path: &str) -> Result<RiotAnswer>;
+    /// Whether there is a key to ask start.gg with.
+    fn has_startgg(&self) -> bool;
+    /// One question to start.gg, only after the gate let it out: the answer's status and body.
+    async fn startgg(&self, query: &str, variables: serde_json::Value) -> Result<(u16, String)>;
+    async fn kept_match(&self, id: &str) -> Result<Option<String>>;
+    async fn keep_match(&self, id: &str, json: &str) -> Result<()>;
+    async fn drop_matches(&self, ids: &[String]) -> Result<()>;
+    /// `n` bytes nobody can guess.
+    fn random(&self, n: usize) -> Vec<u8>;
+    /// `None` when `address` asked for `what` fewer than `most` times in the last minute. Else how long until it may again.
+    async fn few(&self, what: &str, address: &str, most: usize) -> Result<Option<i64>>;
+    /// The SHA-256 of `text`, in hex.
+    async fn digest(&self, text: &str) -> Result<String>;
+    /// Deletes everything this player's journal stores.
+    async fn wipe(&self) -> Result<()>;
+    /// Wakes this player's journal at `at_ms`, or earlier when something else does.
+    async fn wake(&self, at_ms: i64) -> Result<()>;
+}

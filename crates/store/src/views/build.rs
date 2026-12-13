@@ -3,9 +3,11 @@ use super::board::{board, game_label, Scope};
 use super::words::{view_word, Lang, ViewWord};
 use super::{Board, Face, GameFacts, HistoryRow, LobbyKind, Names, Outcome, SetDetail, SetFacts, Tile, TileState};
 use crate::journal::SummaryState;
+use journal_core::api::DELETED;
+use journal_core::log::Slot;
 use journal_core::machine::series::Picks;
 use journal_core::roster::{Named, Roster};
-use journal_core::summary::{GameRecord, Lobby, TeamRecord};
+use journal_core::summary::{champ_key, GameRecord, Lobby, TeamRecord, JUGGERNAUT};
 
 pub(super) fn face(n: &Named, lang: Lang) -> Face {
     match n {
@@ -21,20 +23,23 @@ pub(super) fn fuse_text(n: &Named, lang: Lang) -> String {
     }
 }
 
-pub(super) fn lobby_kind(r: &GameRecord) -> Option<LobbyKind> {
+/// `marked`: the set was a bracket set too.
+pub(super) fn lobby_kind(r: &GameRecord, marked: bool) -> Option<LobbyKind> {
     match r.lobby {
+        _ if marked => Some(LobbyKind::Tournament),
         Lobby::Casual => Some(LobbyKind::Casual),
         Lobby::Private => Some(LobbyKind::Private),
         Lobby::Other(_) => None,
     }
 }
 
-pub(super) fn lobby_text(r: &GameRecord, lang: Lang) -> Option<String> {
-    lobby_kind(r).map(|kind| {
+pub(super) fn lobby_text(kind: Option<LobbyKind>, lang: Lang) -> Option<String> {
+    kind.map(|kind| {
         view_word(
             match kind {
                 LobbyKind::Casual => ViewWord::Casual,
                 LobbyKind::Private => ViewWord::Private,
+                LobbyKind::Tournament => ViewWord::Tournament,
             },
             lang,
         )
@@ -43,26 +48,33 @@ pub(super) fn lobby_text(r: &GameRecord, lang: Lang) -> Option<String> {
 }
 
 pub(super) fn name_of(names: &Names, puuid: &str, lang: Lang) -> String {
-    names
-        .get(puuid)
-        .or_else(|| names.get(&puuid.to_lowercase()))
-        .cloned()
-        .unwrap_or_else(|| view_word(ViewWord::Unknown, lang).into())
+    if let Some(name) = names.get(puuid).or_else(|| names.get(&puuid.to_lowercase())) {
+        return name.clone();
+    }
+    let nameless = if puuid.starts_with(DELETED) { ViewWord::DeletedPlayer } else { ViewWord::Unknown };
+    view_word(nameless, lang).into()
 }
 
 pub(super) fn team_faces(team: &TeamRecord, player: Option<usize>, lang: Lang) -> Vec<Face> {
-    team.champs
-        .iter()
+    team.played()
         .filter(|c| player.is_none_or(|p| c.player == p))
         .map(|c| face(&c.champ, lang))
         .collect()
 }
 
+/// The faces while there is no result: the same ones it will show (`TeamRecord::played`), except that the log does not
+/// tell a duo from one player, so a Juggernaut duo shows its point until then.
 fn pick_faces(picks: &Picks, roster: &Roster, lang: Lang) -> Vec<Face> {
-    picks.champions.values().map(|id| face(&roster.champion(id), lang)).collect()
+    let juggernaut = |point| picks.modifiers.get(&point).is_some_and(|fuse| champ_key(&roster.fuse(fuse)) == JUGGERNAUT);
+    let played = |slot: &Slot| match slot {
+        Slot::LeftAssist => !juggernaut(Slot::LeftPoint),
+        Slot::RightAssist => !juggernaut(Slot::RightPoint),
+        Slot::LeftPoint | Slot::RightPoint => true,
+    };
+    picks.champions.iter().filter(|(slot, _)| played(slot)).map(|(_, id)| face(&roster.champion(id), lang)).collect()
 }
 
-fn scored(set: &SetFacts) -> Vec<(&GameFacts, &GameRecord)> {
+pub(super) fn scored(set: &SetFacts) -> Vec<(&GameFacts, &GameRecord)> {
     set.games
         .iter()
         .filter(|g| g.state == SummaryState::Recorded)
@@ -102,11 +114,12 @@ pub fn history_row(set: &SetFacts, names: &Names, roster: &Roster, lang: Lang) -
         duo_partner: None,
         swap: set.games.iter().any(|g| g.swap),
         line: set.games.iter().map(line_letter).collect(),
+        tourneys: set.tourneys.clone(),
     };
     match scope.last() {
         Some((_, r)) => {
-            row.lobby = lobby_text(r, lang);
-            row.lobby_kind = lobby_kind(r);
+            row.lobby_kind = lobby_kind(r, !set.tourneys.is_empty());
+            row.lobby = lobby_text(row.lobby_kind, lang);
             row.their_faces = team_faces(&r.them, None, lang);
             row.their_names = r.them.players.iter().map(|p| name_of(names, &p.puuid, lang)).collect();
             row.their_ids = r.them.players.iter().map(|p| p.puuid.to_lowercase()).collect();
@@ -186,20 +199,20 @@ fn note_for(state: TileState, lang: Lang) -> Option<String> {
 
 pub fn set_detail(set: &SetFacts, names: &Names, roster: &Roster, lang: Lang) -> SetDetail {
     let tiles: Vec<Tile> = set.games.iter().map(|g| tile(g, roster, lang)).collect();
-    let scope = scored(set);
+    let (scope, marked) = (scored(set), !set.tourneys.is_empty());
     let mut boards: Vec<Option<Board>> = Vec::with_capacity(set.games.len() + 1);
     let mut notes: Vec<Option<String>> = Vec::with_capacity(set.games.len() + 1);
     if scope.is_empty() {
         boards.push(None);
         notes.push(Some(view_word(ViewWord::NoStatsYet, lang).into()));
     } else {
-        boards.push(Some(board(&scope, true, set.games.len(), names, lang)));
+        boards.push(Some(board(&scope, true, set.games.len(), marked, names, lang)));
         notes.push(None);
     }
     for (g, t) in set.games.iter().zip(&tiles) {
         match (&g.record, t.state) {
             (Some(r), TileState::Recorded) => {
-                boards.push(Some(board(&[(g, r)], false, set.games.len(), names, lang)));
+                boards.push(Some(board(&[(g, r)], false, set.games.len(), marked, names, lang)));
                 notes.push(None);
             }
             _ => {
@@ -216,6 +229,7 @@ pub fn set_detail(set: &SetFacts, names: &Names, roster: &Roster, lang: Lang) ->
         tiles,
         boards,
         notes,
+        tourneys: set.tourneys.clone(),
     }
 }
 
@@ -264,6 +278,7 @@ mod tests {
                 .enumerate()
                 .map(|(i, r)| recorded(i as u32 + 1, swap[i], r.clone()))
                 .collect(),
+            tourneys: vec![],
         }
     }
 
@@ -283,7 +298,7 @@ mod tests {
     }
 
     fn open_set(games: Vec<GameFacts>) -> SetFacts {
-        SetFacts { series_id: "set".into(), started_at_ms: 7, closed: true, games }
+        SetFacts { series_id: "set".into(), started_at_ms: 7, closed: true, games, tourneys: vec![] }
     }
 
     fn named(slug: &str) -> Named {
@@ -359,6 +374,50 @@ mod tests {
         ]);
         assert_eq!(history_row(&set, &names(), &Roster::bundled(), Lang::En).line, "nnn");
         assert_eq!(history_row(&open_set(vec![]), &names(), &Roster::bundled(), Lang::En).line, "");
+    }
+
+    #[test]
+    fn jug_them_one_face_in_the_row_the_tile_and_the_board() {
+        let juggernaut = Named::Known { slug: "juggernaut".into(), name: "Juggernaut".into() };
+        let mut game = synth(
+            true,
+            solo(vec![champ("warwick", 0, 1, 1, 207), champ("sett", 0, 0, 0, 0)]),
+            rival(vec![champ("lux", 0, 1, 1, 200), champ("thresh", 0, 0, 0, 0)]),
+        );
+        let slugs = |faces: &[Face]| faces.iter().map(|f| f.slug.clone()).collect::<Vec<_>>();
+        let seen = |game: &GameRecord| {
+            let set = open_set(vec![recorded(1, false, game.clone())]);
+            let row = history_row(&set, &names(), &Roster::bundled(), Lang::En);
+            let detail = set_detail(&set, &names(), &Roster::bundled(), Lang::En);
+            let board = detail.boards[0].as_ref().unwrap();
+            let cards = |side: &[crate::views::Card]| side.iter().map(|c| c.face.slug.clone()).collect::<Vec<_>>();
+            [
+                (slugs(&row.my_faces), slugs(&row.their_faces)),
+                (slugs(&detail.tiles[0].my_faces), slugs(&detail.tiles[0].their_faces)),
+                (slugs(&board.me[0].faces), slugs(&board.them[0].faces)),
+                (cards(&board.left), cards(&board.right)),
+            ]
+        };
+        assert!(seen(&game).iter().all(|(mine, theirs)| mine.len() == 2 && theirs.len() == 2));
+        (game.me.fuse, game.them.fuse) = (juggernaut.clone(), juggernaut);
+        for (mine, theirs) in seen(&game) {
+            assert_eq!((mine, theirs), (vec!["warwick".to_string()], vec!["lux".to_string()]));
+        }
+    }
+
+    #[test]
+    fn jug_them_the_picks_of_a_running_game_follow_the_fuse_of_their_side() {
+        use crate::testdata::roster_guid;
+        let picks = |left: &str, right: &str| Picks {
+            champions: [(Slot::LeftPoint, "warwick"), (Slot::LeftAssist, "sett"), (Slot::RightPoint, "lux"), (Slot::RightAssist, "thresh")]
+                .map(|(slot, slug)| (slot, roster_guid("champions", slug)))
+                .into(),
+            modifiers: [(Slot::LeftPoint, left), (Slot::RightPoint, right)].map(|(slot, slug)| (slot, roster_guid("fuses", slug))).into(),
+        };
+        let shown = |left, right| pick_faces(&picks(left, right), &Roster::bundled(), Lang::En).into_iter().map(|f| f.slug).collect::<Vec<_>>();
+        assert_eq!(shown("2x-assist", "freestyle"), ["warwick", "sett", "lux", "thresh"]);
+        assert_eq!(shown("juggernaut", "freestyle"), ["warwick", "lux", "thresh"]);
+        assert_eq!(shown("2x-assist", "juggernaut"), ["warwick", "sett", "lux"]);
     }
 
     #[test]

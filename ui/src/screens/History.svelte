@@ -5,11 +5,14 @@
   import { groupByDay } from '../lib/days';
   import { historyList, isFiltered, type ListState } from '../lib/historyList';
   import { latest } from '../lib/latest';
+  import { stillThere, titled } from '../lib/tourneys';
+  import { caps, WEB } from '../lib/transport';
   import { showNotice, turnOff } from '../lib/startup';
   import type { HistoryFilter, ShellView, StartupView } from '../lib/types';
   import Banner from '../components/Banner.svelte';
   import HistoryFilters from '../components/HistoryFilters.svelte';
   import HistoryRow from '../components/HistoryRow.svelte';
+  import Mode from '../components/Mode.svelte';
   import StartupNotice from '../components/StartupNotice.svelte';
 
   // `onnewest`: the newest set of the list, after every first read (the wide layout opens it when
@@ -20,6 +23,7 @@
     onrival,
     onready,
     onnewest,
+    onconnect,
     compact = false,
     picked = null,
     shell,
@@ -29,6 +33,7 @@
     onrival: (id: string) => void;
     onready: () => void;
     onnewest: (seriesId: string | null) => void;
+    onconnect?: () => void;
     compact?: boolean;
     picked?: string | null;
     shell: ShellView | null;
@@ -53,7 +58,12 @@
       if (s.loaded && newest !== newestBefore) onnewest(newest);
     },
     untrack(() => language.current),
+    // There the players' names come in after their sets.
+    WEB,
   );
+  $effect(() => {
+    if (shell) pages.marked(shell.marks ?? 0);
+  });
   $effect(() => {
     const lang = language.current;
     untrack(() => pages.switched(lang));
@@ -91,6 +101,10 @@
     filter = f;
     pages.setFilter($state.snapshot(f));
   }
+
+  $effect(() => {
+    if (shell && !stillThere(filter.lobby, shell.series)) untrack(() => setFilter({ ...filter, lobby: undefined }));
+  });
 
   // Only the newest answer counts: a read started before a switch must not overwrite its result.
   const startups = latest();
@@ -178,6 +192,8 @@
     {showMine}
     onshowmine={setShowMine}
     roster={shell?.roster ?? []}
+    series={shell?.series}
+    {onconnect}
     total={shell ? shell.sets : null}
   />
   {#if list.failed}
@@ -191,9 +207,13 @@
       <p class="note">{t().rebuilding}</p>
     {:else if list.rows.length === 0}
       {#if filtered}
-        <p class="note">{t().noSetsMatch}</p>
+        <p class="note">{isFiltered({ ...filter, lobby: undefined }) ? t().noSetsMatch : t().noSetsInMode}</p>
       {:else}
-        <p class="note">{t().noSetsYet}</p>
+        {#if caps().desktop}
+          <p class="note">{t().noSetsYet}</p>
+        {:else}
+          <p class="note">{t().web.noSets}<br />{t().web.noSetsHow}</p>
+        {/if}
       {/if}
     {:else}
       {#each groups as g (g.key)}
@@ -204,8 +224,9 @@
             <span class="rec"><i class="w">{g.wins}</i>-<i class="l">{g.losses}</i></span>
           {/if}
         </div>
-        {#each g.rows as row (row.seriesId)}
-          <HistoryRow {row} {showMine} {onopen} {onrival} {compact} picked={row.seriesId === picked} />
+        {#each titled(g.rows, filter.lobby) as { row, title, place } (row.seriesId)}
+          {#if title}<div class="title"><Mode text={title} kind="tournament" /></div>{/if}
+          <HistoryRow {row} {showMine} {onopen} {onrival} {compact} {place} mode={filter.lobby} picked={row.seriesId === picked} />
         {/each}
       {/each}
       {#if list.nextBefore !== null}<div class="sentinel" bind:this={sentinel}></div>{/if}
@@ -252,6 +273,19 @@
   }
   .day .l {
     color: var(--them);
+  }
+  .title {
+    margin: 8px 0 5px;
+  }
+  .title :global(.mode) {
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+  :global(html.phone) .title {
+    margin: 10px 0 6px;
+  }
+  :global(html.phone) .title :global(.mode) {
+    font-size: 14px;
   }
   .note {
     color: var(--dim);

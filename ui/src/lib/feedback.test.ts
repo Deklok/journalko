@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { canSend, escapeCloses, submit } from './feedback';
 import { en } from './i18n/en';
+import { es } from './i18n/es';
 
-const { feedbackTitle: TITLE, feedbackLead: LEAD, feedbackAttached: ATTACHED, feedbackNever: NEVER, send: SEND, cancel: CANCEL, sent: SENT, reportBug: OPEN } = en;
+const { feedbackTitle: TITLE, feedbackLead: LEAD, feedbackAttached: ATTACHED, send: SEND, cancel: CANCEL, sent: SENT, reportBug: OPEN } = en;
 const stripText = en.somethingWrong;
 const prefillFor = en.appSaid;
+import dialog from '../components/FeedbackDialog.svelte?raw';
 import strip from '../components/TroubleStrip.svelte?raw';
 
 describe('trouble strip', () => {
@@ -49,13 +51,20 @@ describe('feedback dialog', () => {
     expect(ATTACHED).toEqual([
       'what you wrote',
       "the app's log (game ids and states, no names)",
-      'a summary of your journal: counts and states, no names',
+      'a list of your sets: dates, scores and results, no names',
       'app version and Windows version',
     ]);
-    expect(NEVER).toBe('Your journal itself never leaves this PC.');
     expect([SEND, CANCEL, SENT, OPEN]).toEqual(['Send', 'Cancel', 'Sent. Thanks!', 'Report a bug']);
-    const all = [TITLE, LEAD, NEVER, ...ATTACHED].join(' ').toLowerCase();
+    const all = [TITLE, LEAD, ...ATTACHED].join(' ').toLowerCase();
     for (const word of ['official', 'approved', 'safe', 'riot api']) expect(all).not.toContain(word);
+  });
+
+  it('APP-words: the report lists your sets, and nothing says the journal never leaves the PC', () => {
+    expect(es.feedbackAttached[2]).toBe('una lista de tus sets: fechas, marcadores y resultados, sin nombres');
+    expect(dialog).toContain('{#each t().feedbackAttached as item}');
+    for (const words of [en, es]) {
+      expect(JSON.stringify(words)).not.toMatch(/never leaves|nunca sale|sends it nowhere|no lo envía a ningún lado/i);
+    }
   });
 
   it('FB-result: a sent report is ok; a failure keeps the app text', async () => {

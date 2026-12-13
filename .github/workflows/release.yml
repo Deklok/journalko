@@ -63,6 +63,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force ui/public | Out-Null
           Copy-Item -Recurse art-store/faces ui/public/faces
+          Copy-Item -Recurse art-store/busts ui/public/busts
           Copy-Item -Recurse art-store/fuses ui/public/fuses
           python .github/check_art.py
       # The page's screenshots hold Riot's art too: they go to the site job as an artifact, so the store's key stays here.

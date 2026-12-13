@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { Lang } from './i18n/lang.svelte';
+import { WEB, inApp, noApp, view } from './transport';
 import { localDays, trainingWindow } from './when';
 import type {
   AboutInfo,
@@ -11,18 +12,18 @@ import type {
   HistoryPage,
   HomeView,
   LabSessionsPage,
+  LinkInfo,
   Range,
   RivalDetail,
   RivalSort,
   RivalsView,
   SetDetail,
   ShellView,
+  StartggInfo,
   StartupView,
   TeamRow,
   TrainingView,
 } from './types';
-
-const inApp = () => '__TAURI_INTERNALS__' in window;
 
 // The account every data call is for. `null` means "the one that played last": what the first shell
 // call asks for, before the window has pinned an account (see account.ts).
@@ -32,19 +33,13 @@ export function useAccount(id: string | null): void {
   account = id;
 }
 
-function noApp(): never {
-  throw new Error('The journal is only available inside the app.');
-}
-
-export async function historyPage(before?: number, filter?: HistoryFilter): Promise<HistoryPage> {
-  if (inApp()) return invoke<HistoryPage>('history_page', { account, before: before ?? null, filter: filter ?? null });
-  // Outside the app (plain browser, dev server only) the answers come from sample data.
-  if (import.meta.env.DEV) return (await import('../dev/mock')).historyPage(before, filter);
-  return noApp();
+export function historyPage(before?: number, filter?: HistoryFilter): Promise<HistoryPage> {
+  return view('history_page', { account, before: before ?? null, filter: filter ?? null });
 }
 
 export async function shellView(): Promise<ShellView> {
   if (inApp()) return invoke<ShellView>('shell_view', { account });
+  if (WEB) return (await import('../web/session.svelte')).shellView();
   if (import.meta.env.DEV) return (await import('../dev/mock')).shellView(account);
   return noApp();
 }
@@ -92,6 +87,58 @@ export async function aboutInfo(): Promise<AboutInfo> {
   return noApp();
 }
 
+export async function linkInfo(): Promise<LinkInfo> {
+  if (inApp()) return invoke<LinkInfo>('link_info');
+  if (import.meta.env.DEV) return (await import('../dev/mock')).linkInfo();
+  return noApp();
+}
+
+// Opens the browser on the question. `onLinkChanged` hears how it goes on.
+export async function linkPc(): Promise<LinkInfo> {
+  if (inApp()) return invoke<LinkInfo>('link_pc');
+  if (import.meta.env.DEV) return (await import('../dev/mock')).linkPc();
+  return noApp();
+}
+
+export async function cancelLink(): Promise<LinkInfo> {
+  if (inApp()) return invoke<LinkInfo>('cancel_link');
+  if (import.meta.env.DEV) return (await import('../dev/mock')).cancelLink();
+  return noApp();
+}
+
+export async function unlinkPc(): Promise<LinkInfo> {
+  if (inApp()) return invoke<LinkInfo>('unlink_pc');
+  if (import.meta.env.DEV) return (await import('../dev/mock')).unlinkPc();
+  return noApp();
+}
+
+export async function startggInfo(): Promise<StartggInfo> {
+  if (inApp()) return invoke<StartggInfo>('startgg_info');
+  if (import.meta.env.DEV) return (await import('../dev/mock')).startggInfo();
+  return noApp();
+}
+
+// Refused with `not a profile` when the link leads to none.
+export async function connectStartgg(link: string): Promise<StartggInfo> {
+  if (inApp()) return invoke<StartggInfo>('connect_startgg', { link });
+  if (import.meta.env.DEV) return (await import('../dev/mock')).connectStartgg(link);
+  return noApp();
+}
+
+export async function leaveStartgg(): Promise<StartggInfo> {
+  if (inApp()) return invoke<StartggInfo>('leave_startgg');
+  if (import.meta.env.DEV) return (await import('../dev/mock')).leaveStartgg();
+  return noApp();
+}
+
+export function onStartggChanged(cb: () => void): () => void {
+  return onEvent('startgg-changed', cb);
+}
+
+export function onLinkChanged(cb: () => void): () => void {
+  return onEvent('link-changed', cb);
+}
+
 export function onUpdateChanged(cb: () => void): () => void {
   return onEvent('update-changed', cb);
 }
@@ -116,66 +163,53 @@ export async function takeAboutRequest(): Promise<boolean> {
   return false;
 }
 
-export async function setDetail(seriesId: string): Promise<SetDetail | null> {
-  if (inApp()) return invoke<SetDetail | null>('set_detail', { seriesId });
-  if (import.meta.env.DEV) return (await import('../dev/mock')).setDetail(seriesId);
-  return noApp();
+export function setDetail(seriesId: string): Promise<SetDetail | null> {
+  return view('set_detail', { seriesId });
 }
 
-export async function homeView(now: Date = new Date()): Promise<HomeView> {
-  const window = localDays(now);
-  if (inApp()) return invoke<HomeView>('home_view', { account, window });
-  if (import.meta.env.DEV) return (await import('../dev/mock')).homeView();
-  return noApp();
+// Whether it was done.
+export async function notThisOne(bracketSet: number, undo = false): Promise<boolean> {
+  if (inApp()) return invoke('mark_startgg', { bracketSet, undo }).then(() => true, () => false);
+  return WEB && (await import('../web/session.svelte')).press('startgg', undo ? { undo: bracketSet } : { remove: bracketSet });
 }
 
-export async function teamList(): Promise<TeamRow[]> {
-  if (inApp()) return invoke<TeamRow[]>('team_list', { account });
-  if (import.meta.env.DEV) return (await import('../dev/mock')).teamList();
-  return noApp();
+export function homeView(now: Date = new Date()): Promise<HomeView> {
+  return view('home_view', { account, window: localDays(now) });
+}
+
+export function teamList(): Promise<TeamRow[]> {
+  return view('team_list', { account });
 }
 
 export async function setMainTeam(team: string): Promise<void> {
   if (inApp()) return invoke<void>('set_main_team', { account, team });
+  if (WEB) return (await import('../web/session.svelte')).setMainTeam(team);
   if (import.meta.env.DEV) return (await import('../dev/mock')).setMainTeam(team);
   return noApp();
 }
 
-export async function charactersView(sort: CharSort): Promise<CharactersView> {
-  if (inApp()) return invoke<CharactersView>('characters_view', { account, sort });
-  if (import.meta.env.DEV) return (await import('../dev/mock')).charactersView(sort);
-  return noApp();
+export function charactersView(sort: CharSort, mode?: string): Promise<CharactersView> {
+  return view('characters_view', { account, sort, mode });
 }
 
-export async function characterDetail(slug: string, range: Range): Promise<CharacterDetail | null> {
-  if (inApp()) return invoke<CharacterDetail | null>('character_detail', { account, slug, range });
-  if (import.meta.env.DEV) return (await import('../dev/mock')).characterDetail(slug, range);
-  return noApp();
+export function characterDetail(slug: string, range: Range, mode?: string): Promise<CharacterDetail | null> {
+  return view('character_detail', { account, slug, range, mode });
 }
 
-export async function rivalsView(sort: RivalSort, all: boolean, search?: string): Promise<RivalsView> {
-  if (inApp()) return invoke<RivalsView>('rivals_view', { account, sort, all, search: search ?? null });
-  if (import.meta.env.DEV) return (await import('../dev/mock')).rivalsView(sort, all, search);
-  return noApp();
+export function rivalsView(sort: RivalSort, all: boolean, search?: string, mode?: string): Promise<RivalsView> {
+  return view('rivals_view', { account, sort, all, search: search ?? null, mode });
 }
 
-export async function rivalDetail(id: string, range: Range): Promise<RivalDetail | null> {
-  if (inApp()) return invoke<RivalDetail | null>('rival_detail', { account, id, range });
-  if (import.meta.env.DEV) return (await import('../dev/mock')).rivalDetail(id, range);
-  return noApp();
+export function rivalDetail(id: string, range: Range, mode?: string): Promise<RivalDetail | null> {
+  return view('rival_detail', { account, id, range, mode });
 }
 
-export async function trainingView(range: Range, year: number, month: number, now: Date = new Date()): Promise<TrainingView> {
-  const window = trainingWindow(now, year, month);
-  if (inApp()) return invoke<TrainingView>('training_view', { account, range, window });
-  if (import.meta.env.DEV) return (await import('../dev/mock')).trainingView(range, window);
-  return noApp();
+export function trainingView(range: Range, year: number, month: number, now: Date = new Date()): Promise<TrainingView> {
+  return view('training_view', { account, range, window: trainingWindow(now, year, month) });
 }
 
-export async function labSessionsPage(before?: number): Promise<LabSessionsPage> {
-  if (inApp()) return invoke<LabSessionsPage>('lab_sessions_page', { account, before: before ?? null });
-  if (import.meta.env.DEV) return (await import('../dev/mock')).labSessionsPage(before);
-  return noApp();
+export function labSessionsPage(before?: number): Promise<LabSessionsPage> {
+  return view('lab_sessions_page', { account, before: before ?? null });
 }
 
 export async function startupView(): Promise<StartupView> {
@@ -196,24 +230,27 @@ export async function dismissStartupNotice(): Promise<StartupView> {
   return noApp();
 }
 
-// Outside the app nothing emits events; a language switch in the preview stands in for the app's
-// `journal-changed`, so the screens read their words again.
-const previewChanged = new Set<() => void>();
+// Outside the app nothing emits events: in a browser these are told here that the journal changed.
+const browserChanged = new Set<() => void>();
+
+export function journalChanged(): void {
+  browserChanged.forEach((cb) => cb());
+}
 
 export async function setLanguage(lang: Lang): Promise<void> {
   if (inApp()) return invoke<void>('set_language', { lang });
-  if (import.meta.env.DEV) {
-    // After the window has switched its own words, as the app's event arrives after the answer.
-    setTimeout(() => previewChanged.forEach((cb) => cb()), 0);
+  if (WEB || import.meta.env.DEV) {
+    // The screens read their words again, once the window has switched its own.
+    setTimeout(journalChanged, 0);
     return;
   }
   return noApp();
 }
 
 export function onJournalChanged(cb: () => void): () => void {
-  if (!inApp() && import.meta.env.DEV) {
-    previewChanged.add(cb);
-    return () => previewChanged.delete(cb);
+  if (!inApp() && (WEB || import.meta.env.DEV)) {
+    browserChanged.add(cb);
+    return () => browserChanged.delete(cb);
   }
   return onEvent('journal-changed', cb);
 }

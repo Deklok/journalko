@@ -2,7 +2,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use crate::riot::agent;
+use crate::server::post;
 
 /// Why a report did not go out. The text is English, for logs; the window words the kind itself.
 /// `Timeout` alone does not say "Couldn't send": the report may have arrived.
@@ -25,23 +25,12 @@ impl fmt::Display for SendError {
     }
 }
 
-/// Posts `body` to `url` once: verified TLS, no redirect, no proxy, `timeout` for the whole call.
+/// Posts `body` to `url` once, with `timeout` for the whole call.
 /// Any 2xx is `Ok`; nothing is retried, so a timeout may still have delivered the report.
 pub fn send(url: &str, body: &serde_json::Value, timeout: Duration) -> Result<(), SendError> {
-    let reply = agent(false)
-        .post(url)
-        .header("Content-Type", "application/json")
-        .config()
-        .timeout_global(Some(timeout))
-        .build()
-        .send(body.to_string().as_bytes());
-    match reply {
-        Ok(resp) => match resp.status().as_u16() {
-            200..=299 => Ok(()),
-            429 => Err(SendError::TooMany),
-            code => Err(SendError::Server(code)),
-        },
-        Err(ureq::Error::Timeout(_)) => Err(SendError::Timeout),
-        Err(_) => Err(SendError::NoConnection),
+    match post(url, None, body, timeout)?.status {
+        200..=299 => Ok(()),
+        429 => Err(SendError::TooMany),
+        code => Err(SendError::Server(code)),
     }
 }

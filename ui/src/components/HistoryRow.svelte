@@ -3,7 +3,9 @@
   import { tooltip } from '../lib/tooltip.svelte';
   import type { HistoryRow } from '../lib/types';
   import { nameParts } from '../lib/names';
+  import { phone } from '../lib/phone.svelte';
   import { rowSub } from '../lib/rowSub';
+  import { saysOf, type Place } from '../lib/tourneys';
   import { whenLabel } from '../lib/when';
   import Face from './Face.svelte';
   import Mode from './Mode.svelte';
@@ -21,6 +23,9 @@
     tag = null,
     tight = false,
     dated = false,
+    roomy = false,
+    mode,
+    place,
     onrival,
   }: {
     row: HistoryRow;
@@ -34,6 +39,12 @@
     tight?: boolean;
     // A compact row in a list with no day headers (a character's sets): the short day in place of the time.
     dated?: boolean;
+    // A shared profile's row: bigger names and faces. On a phone the name has the first line and both teams are under it.
+    roomy?: boolean;
+    // The list's: with one series, a set says only that one.
+    mode?: string;
+    // In History: what the row says of its tournaments follows the title over it.
+    place?: Place;
     // Given: each opponent name with an id is a link to that rival's page. Left out (the Rivals tab's own rows): plain names.
     onrival?: (id: string) => void;
   } = $props();
@@ -42,7 +53,11 @@
   // No opponent means no stats were saved: the row stays, dim and compact.
   let bare = $derived(row.theirNames.length === 0 && row.theirFaces.length === 0);
   let parts = $derived(nameParts(row.theirNames, row.theirIds));
-  let sub = $derived(rowSub(row, Date.now(), dated));
+  // Home's row has no room for more than the kind of set.
+  let says = $derived(place || dated ? saysOf(row, mode, place ?? 'alone', phone.current) : null);
+  // Both names, or a name and its round, take the time's place and the chart's.
+  let long = $derived(!!says?.name && !dated);
+  let sub = $derived(rowSub(says ? { ...row, lobby: null } : row, Date.now(), long ? null : dated));
 </script>
 
 <!-- The +N? mark sits beside the score, so a partly scored set keeps its two lines and the row its height. -->
@@ -56,11 +71,38 @@
   >
 {/snippet}
 
-{#if compact}
+{#if roomy && phone.current}
+  <button
+    class="r stacked"
+    data-series={row.seriesId}
+    class:bare
+    class:win={row.outcome === 'win'}
+    class:loss={row.outcome === 'loss'}
+    class:even={row.outcome === 'even'}
+    onclick={() => onopen(row.seriesId)}
+  >
+    <span class="res">
+      {@render score()}
+      <small>{t().outcome[row.outcome]}</small>
+    </span>
+    <span class="in">
+      {#if bare || parts.length > 0}<span class="nm">{bare ? t().noStatsSaved : row.theirNames.join(' + ')}</span>{/if}
+      <span class="sides" class:long={row.duoPartner}>
+        <span class="team">{#each row.myFaces as face}<Face {face} size="md" side="me" />{/each}</span>
+        {#if !bare}
+          <span class="vs">{t().vs}</span>
+          <span class="team">{#each row.theirFaces as face}<Face {face} size="md" side="them" />{/each}</span>
+        {/if}
+        <small>{sub}</small>
+      </span>
+    </span>
+  </button>
+{:else if compact}
   <button
     class="c"
     data-series={row.seriesId}
     class:both={showMine}
+    class:long
     class:bare
     class:picked
     aria-current={picked ? 'true' : undefined}
@@ -80,15 +122,23 @@
     {/if}
     <span class="team">{#each row.theirFaces as face}<Face {face} size="xs" side="them" />{/each}</span>
     <span class="who">
-      <span class="nm" use:tooltip={row.theirNames.join(' + ')}>{#if bare}{t().noStatsSaved}{:else}{#each parts as p, i}{#if i > 0}{' + '}{/if}<RivalName name={p.name} id={p.id} {onrival} />{/each}{/if}</span>
-      <small use:tooltip={sub}>{sub}</small>
+      {#if bare || parts.length > 0}<span class="nm" use:tooltip={row.theirNames.join(' + ')}>{#if bare}{t().noStatsSaved}{:else}{#each parts as p, i}{#if i > 0}{' + '}{/if}<RivalName name={p.name} id={p.id} {onrival} />{/each}{/if}</span>{/if}
+      {#if says}
+        <small class="tourney" use:tooltip={[says.name, says.round, sub].filter(Boolean).join(' · ')}
+          >{#if says.name}<i class="name">{says.name}</i>{/if}{#if says.round}<i class="round">{says.name && ' · '}{says.round}</i>{/if}{#if sub}<span class:day={dated}>{' · '}{sub}</span>{/if}</small
+        >
+      {:else}
+        <small class:tn={row.lobbyKind === 'tournament'} use:tooltip={sub}>{sub}</small>
+      {/if}
     </span>
-    <span class="ln"><MomentumLine line={row.line} size="row" /></span>
+    {#if !long}<span class="ln"><MomentumLine line={row.line} size="row" /></span>{/if}
   </button>
 {:else}
 <button
   class="r"
   class:tight
+  class:roomy
+  class:long
   data-series={row.seriesId}
   class:both={showMine}
   class:bare
@@ -103,19 +153,21 @@
     <small>{t().outcome[row.outcome]}</small>
   </span>
   {#if showMine}
-    <span class="team">{#each row.myFaces as face}<Face {face} size="md" side="me" />{/each}</span>
+    <span class="team my">{#each row.myFaces as face}<Face {face} size={roomy ? 'ml' : 'md'} side="me" />{/each}</span>
     <span class="vs">{bare ? '' : t().vs}</span>
   {/if}
-  <span class="team">{#each row.theirFaces as face}<Face {face} size="md" side="them" />{/each}</span>
+  <span class="team their">{#each row.theirFaces as face}<Face {face} size={roomy ? 'ml' : 'md'} side="them" />{/each}</span>
   <span class="nm">{#if bare}{t().noStatsSaved}{:else}{#each parts as p, i}{#if i > 0}{' + '}{/if}<RivalName name={p.name} id={p.id} {onrival} />{/each}{/if}</span>
-  <span class="ln"><MomentumLine line={row.line} size="row" /></span>
+  {#if !long}<span class="ln"><MomentumLine line={row.line} size="row" /></span>{/if}
   <span class="tags">
     {#if tag}<span class="tg last">{tag}</span>{/if}
     {#if row.swap}<span class="tg sw">{t().swapTag}</span>{/if}
     {#if row.duoPartner}<span class="tg du">{t().duoTag(row.duoPartner)}</span>{/if}
   </span>
-  <span class="md">{#if row.lobby}<Mode text={row.lobby} kind={row.lobbyKind} />{/if}</span>
-  <span class="when"><b>{when[0]}</b>{when[1]}</span>
+  <span class="md"
+    >{#if says}<Mode text={says.name} kept={[says.name && says.round ? '· ' : '', says.round].join('')} kind="tournament" />{:else if row.lobby}<Mode text={row.lobby} kind={row.lobbyKind} />{/if}</span
+  >
+  {#if !long}<span class="when"><b>{when[0]}</b>{when[1]}</span>{/if}
 </button>
 {/if}
 
@@ -273,6 +325,9 @@
   .md {
     min-width: 0;
   }
+  .r.long .md {
+    grid-column: span 3;
+  }
   .when {
     text-align: right;
     color: var(--dim);
@@ -361,6 +416,31 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .who .tourney {
+    display: flex;
+  }
+  .tourney > * {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+  .who .tn,
+  .tourney i {
+    color: var(--gold);
+    font-style: normal;
+  }
+  /* What gives way first: the tags after the round, then the name. */
+  .tourney .name {
+    flex-shrink: 1000;
+  }
+  .tourney span:not(.day) {
+    flex-shrink: 1000000;
+  }
+  .c.long .who {
+    grid-column: -3 / -1;
+  }
   .c.bare {
     opacity: 0.55;
   }
@@ -388,6 +468,161 @@
     }
     .md {
       display: none;
+    }
+  }
+  :global(html.phone) .c {
+    grid-template-columns: 66px auto minmax(0, 1fr) 58px;
+    min-height: 48px;
+    margin-bottom: 5px;
+  }
+  :global(html.phone) .c.both {
+    grid-template-columns: 66px auto 14px auto minmax(0, 1fr);
+  }
+  :global(html.phone) .c.both .ln {
+    display: none;
+  }
+  :global(html.phone) .c.both .who {
+    grid-column: auto;
+  }
+  :global(html.phone) .c:not(.both) .team :global(.face) {
+    --px: 36px !important;
+  }
+  :global(html.phone) .c .res b {
+    font-size: 23px;
+  }
+  :global(html.phone) .c .res small {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+  :global(html.phone) .who .nm {
+    font-size: 14px;
+  }
+  .r.roomy {
+    grid-template: auto / 92px 108px 24px 108px minmax(0, 1fr) 104px 120px 84px 78px;
+    min-height: 64px;
+    margin-bottom: 6px;
+    padding: 6px 14px 6px 0;
+  }
+  .r.roomy .res {
+    margin: -6px 0;
+  }
+  .roomy .res b {
+    font-size: 28px;
+  }
+  .roomy .res small,
+  .roomy .vs,
+  .roomy .unscored {
+    font-size: 13px;
+  }
+  .r.roomy:not(.bare) .nm {
+    font-size: 20px;
+    line-height: 1.15;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .roomy .tags {
+    flex-wrap: wrap;
+  }
+  .roomy .tg {
+    font-size: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .roomy .when {
+    font-size: 14px;
+  }
+  .roomy .when b {
+    font-size: 15px;
+  }
+  /* Two lines beside the faces: the name and the day, then the line, the tags and the lobby. */
+  @media (max-width: 1040px) {
+    .r.roomy {
+      grid-template: 'res my vs their name name when' auto 'res my vs their line tags lobby' auto / 80px 108px 22px 108px 84px minmax(0, 1fr) 84px;
+      gap: 4px 8px;
+    }
+    .roomy .res {
+      grid-area: res;
+    }
+    .roomy .my {
+      grid-area: my;
+    }
+    .roomy .vs {
+      grid-area: vs;
+    }
+    .roomy .their {
+      grid-area: their;
+    }
+    .roomy .nm {
+      grid-area: name;
+    }
+    .roomy .ln {
+      grid-area: line;
+    }
+    .roomy .tags {
+      grid-area: tags;
+      justify-content: flex-start;
+    }
+    .roomy .md {
+      display: block;
+      grid-area: lobby;
+      justify-self: end;
+    }
+    .roomy .when {
+      grid-area: when;
+    }
+  }
+  .r.stacked {
+    grid-template-columns: 74px minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 6px;
+    padding: 8px 12px 8px 0;
+    clip-path: none;
+  }
+  .stacked .res {
+    margin: -8px 0;
+    padding-left: 12px;
+  }
+  .stacked .res b {
+    font-size: 27px;
+  }
+  .stacked .res small {
+    font-size: 13px;
+  }
+  .in {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+  }
+  .r.stacked:not(.bare) .nm {
+    font-size: 18px;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .sides {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .sides .team {
+    flex: none;
+    gap: 3px;
+  }
+  .sides small {
+    flex: 1 1 60px;
+    color: var(--dim);
+    font-size: 14px;
+    line-height: 1.25;
+    text-align: right;
+  }
+  .sides.long small {
+    flex-basis: 100%;
+    text-align: left;
+  }
+  @media (max-width: 375px) {
+    .sides .team :global(.face) {
+      --px: 37px !important;
     }
   }
 </style>

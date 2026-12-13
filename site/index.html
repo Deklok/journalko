@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JournalKO: track your 2XKO match history</title>
 <meta name="description" content="Track your 2XKO match history. A small Windows tray app. Lightweight, reliable and free!">
-<link rel="canonical" href="{{site}}/">
+<link rel="canonical" href="https://journalko.com/">
 <meta name="theme-color" content="#cdf564">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="JournalKO">
 <meta property="og:title" content="JournalKO: track your 2XKO match history">
 <meta property="og:description" content="A small Windows tray app. Lightweight, reliable and free!">
-<meta property="og:url" content="{{site}}/">
+<meta property="og:url" content="https://journalko.com/">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="es_MX">
 <!--if:shots-->
-<meta property="og:image" content="{{site}}/og.png">
+<meta property="og:image" content="https://journalko.com/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="JournalKO's Home screen with a set in progress, beside the line Track your 2XKO match history">
@@ -121,10 +121,25 @@
   .steps li { counter-increment: step; }
   .steps li::before { content: counter(step); display: inline-block; width: 28px; height: 28px; margin-right: 10px; border-radius: 50%;
     background: var(--blue); color: var(--ink); font: 800 16px/28px var(--disp); text-align: center; }
+  .soon { display: inline-flex; align-items: center; gap: 12px; margin: 20px 0 0; font-size: 18px; color: var(--body); text-decoration: none; }
+  .soon u { color: var(--blue); text-underline-offset: 3px; }
+  .wip { flex: none; background: var(--blue); color: var(--ink); font: italic 800 15px/1 var(--disp); text-transform: uppercase; letter-spacing: .05em; padding: 7px 10px; border-radius: 3px; }
+  .web { display: grid; grid-template-columns: 1fr auto; gap: 48px; align-items: center; margin: 0 0 18px; padding: 0 48px 0 24px; overflow: hidden;
+    background: linear-gradient(100deg, #0f1820 35%, #13293a); border: 1px solid #1e3442; border-left: 5px solid var(--blue); border-radius: 4px; scroll-margin-top: 16px; }
+  .web .say { padding: 28px 0; }
+  .web h2 { color: var(--txt); font-size: clamp(28px, 2.6vw, 38px); margin: 14px 0 12px; }
+  .web p { color: var(--body); margin: 0 0 12px; max-width: 620px; }
+  .web .ghost { display: inline-block; margin-top: 10px; padding: 15px 24px; border: 2px solid var(--blue); border-radius: 3px; color: var(--blue); font: italic 800 18px/1 var(--disp); text-transform: uppercase; letter-spacing: .04em; text-decoration: none; }
+  .web .small { color: var(--dim); font-size: 16px; margin: 10px 0 0; }
+  .phones { display: flex; gap: 20px; align-self: end; height: 400px; }
+  .phones img { width: 240px; height: auto; align-self: flex-start; border: 5px solid #2a313c; border-bottom: 0; border-radius: 22px 22px 0 0; margin-top: 30px; }
+  .phones img + img { margin-top: 66px; }
+
   .riot { border-top: 1px solid var(--line); margin-top: 30px; padding-top: 6px; }
   .riot h2 { font-size: 18px; color: var(--dim); }
   .riot p { color: var(--dim); font-size: 16px; }
-  footer { color: var(--dim); font-size: 16px; padding: 18px 0 44px; }
+  footer { display: flex; flex-wrap: wrap; gap: 8px 22px; color: var(--dim); font-size: 16px; padding: 18px 0 44px; }
+  footer a { color: var(--body); }
   @media (max-width: 1100px) { .top:has(.tour) { grid-template-columns: 1fr; } }
   @media (max-width: 760px) {
     body { font-size: 17px; }
@@ -135,6 +150,12 @@
     h2 { font-size: 21px; }
     .slide figcaption, .slide figcaption b { font-size: 18px; }
     .arrow { width: 40px; }
+    .web { grid-template-columns: 1fr; gap: 0; padding: 0 18px; }
+    .web .say { padding: 20px 0 8px; }
+    .web .ghost { display: block; text-align: center; }
+    .phones { height: 300px; justify-content: center; }
+    .phones img { width: 46%; }
+    .soon { align-items: flex-start; }
   }
 </style>
 </head>
@@ -158,9 +179,10 @@
     <p class="btn off">Testing now. The download opens with 1.0.</p>
 <!--end:testing-->
 <!--if:release-->
-    <a class="btn" href="/JournalKO-setup.exe" download>Download for Windows</a>
-    <p class="meta">Version {{version}} · <a href="/SHA256SUMS.txt">SHA-256 checksums</a></p>
+    <a class="btn" href="https://journalko.pages.dev/JournalKO-setup.exe" download>Download for Windows</a>
+    <p class="meta">Latest version · <a href="https://journalko.pages.dev/SHA256SUMS.txt">SHA-256 checksums</a></p>
 <!--end:release-->
+    <a class="soon" href="#web-en"><span class="wip">In progress</span><span>Web version: <u>see what's coming</u></span></a>
     <p class="note">Seen working on the Americas servers. Playing in another region? Open an issue and tell us if it works.</p>
   </div>
 <!--if:shots-->
@@ -183,21 +205,37 @@
   </div>
 <!--end:shots-->
   </div>
+  <section class="web" id="web-en">
+    <div class="say">
+      <span class="wip">In progress</span>
+      <h2>JournalKO on the web</h2>
+      <p>I'm building a web version so you can check your history, characters and rivals from your phone or any computer. You'll sign in with your Riot account, and you decide if other players can see your profile.</p>
+      <p>It isn't open to everyone yet, but you can look around the demo.</p>
+      <a class="ghost" href="https://journalko.com/demo/">Try the demo</a>
+      <p class="small">The games in it are made up and you don't need to sign in.</p>
+      <p class="small"><a href="https://journalko.com/app/">Got an invite? Sign in</a></p>
+    </div>
+<!--if:shots-->
+    <div class="phones"><img src="shots/en/web-home.png" alt="" width="780" height="1688" loading="lazy"><img src="shots/en/web-history.png" alt="" width="780" height="1688" loading="lazy"></div>
+<!--end:shots-->
+  </section>
   <div class="cards">
     <section class="card">
       <h2>What is JournalKO?</h2>
-      <p>JournalKO sits in your tray while you play. When an online set ends, it writes it into your journal: every game, both teams, the score. Open the window whenever you want to look back.</p>
+      <p>JournalKO sits in your tray while you play. When you finish an online set, it saves every game with both teams and the score. Open the window whenever you want to look back.</p>
       <p>There's no overlay, and it never shows another player's rank.</p>
-      <p>Your journal stays on your PC, in <code>%LOCALAPPDATA%\JournalKO</code>, and goes nowhere else.</p>
+      <p>The Windows app saves your journal on your PC, in <code>%LOCALAPPDATA%\JournalKO</code>. Your games are only ever sent to me when you send a bug report, which includes a list of your sets, and if you're invited to the web version and link the app.</p>
     </section>
     <section class="card">
-      <h2>What does it do?</h2>
-      <p>On your PC it reads three things: the game's log, the player names in the game's last replay file, and the Riot Client's sign-in for your own account.</p>
-      <p>Over the internet it does three things:</p>
+      <h2>What does the Windows app do?</h2>
+      <p>On your PC, it reads the game's log, the player names in the last replay file and the Riot Client's sign-in for your own account.</p>
+      <p>It goes online for this:</p>
       <ul>
-        <li>After each online game, it asks Riot's match-history service for that game's summary, with your own sign-in. If the summary isn't ready yet or the request fails, it tries again, at most 5 times in all. It never imports your older matches.</li>
-        <li>It checks for updates when it starts and once a day. You can turn that off in the tray menu (Check for updates daily).</li>
-        <li>When you send a bug report, it sends what you wrote, a diagnostic report and the app's log. No player names, no journal.</li>
+        <li>After each online game, it asks Riot's match-history service for the summary, using your own sign-in. If that fails or the summary isn't ready, it tries again, up to 5 times in all. It never imports your older matches.</li>
+        <li>It looks for updates when it starts and once a day. You can turn that off in the tray menu (Check for updates daily).</li>
+        <li>If you send a bug report, I get what you wrote, the app's log, and a list of your sets with dates, scores and who won each game. It doesn't include player names.</li>
+        <li>If you connect your start.gg profile, it sends that profile and the day to look from to journalko.com, which asks start.gg for your 2XKO tournament sets. The site doesn't keep any of it, unless the app is linked: then your web account has the profile too.</li>
+        <li>If you link it to your web account, it sends which games make up each set, when they ended, your training sessions, this PC's name and your start.gg profile, if you connected it.</li>
       </ul>
     </section>
   </div>
@@ -234,9 +272,10 @@
     <p class="btn off">En pruebas. La descarga abre con la 1.0.</p>
 <!--end:testing-->
 <!--if:release-->
-    <a class="btn" href="/JournalKO-setup.exe" download>Descargar para Windows</a>
-    <p class="meta">Versión {{version}} · <a href="/SHA256SUMS.txt">Sumas SHA-256</a></p>
+    <a class="btn" href="https://journalko.pages.dev/JournalKO-setup.exe" download>Descargar para Windows</a>
+    <p class="meta">Última versión · <a href="https://journalko.pages.dev/SHA256SUMS.txt">Sumas SHA-256</a></p>
 <!--end:release-->
+    <a class="soon" href="#web-es"><span class="wip">En desarrollo</span><span>Versión web: <u>mira lo que viene</u></span></a>
     <p class="note">Probado en los servidores de América. ¿Juegas en otra región? Abre un issue y cuéntanos si funciona.</p>
   </div>
 <!--if:shots-->
@@ -259,21 +298,37 @@
   </div>
 <!--end:shots-->
   </div>
+  <section class="web" id="web-es">
+    <div class="say">
+      <span class="wip">En desarrollo</span>
+      <h2>JournalKO en la web</h2>
+      <p>Estoy haciendo una versión web para que revises tu historial, tus personajes y tus rivales desde el teléfono o cualquier computadora. Vas a entrar con tu cuenta de Riot, y tú decides si otros jugadores pueden ver tu perfil.</p>
+      <p>Todavía no está abierta para todos, pero puedes darle una vuelta a la demo.</p>
+      <a class="ghost" href="https://journalko.com/demo/">Prueba la demo</a>
+      <p class="small">Las partidas son inventadas y no necesitas iniciar sesión.</p>
+      <p class="small"><a href="https://journalko.com/app/">¿Tienes invitación? Entra</a></p>
+    </div>
+<!--if:shots-->
+    <div class="phones"><img src="shots/es/web-home.png" alt="" width="780" height="1688" loading="lazy"><img src="shots/es/web-history.png" alt="" width="780" height="1688" loading="lazy"></div>
+<!--end:shots-->
+  </section>
   <div class="cards">
     <section class="card">
       <h2>¿Qué es JournalKO?</h2>
-      <p>JournalKO espera en la bandeja mientras juegas. Cuando termina un set en línea, lo anota en tu diario: cada partida, los dos equipos, el marcador. Abre la ventana cuando quieras repasar.</p>
+      <p>JournalKO se queda en la bandeja mientras juegas. Cuando terminas un set en línea, guarda cada partida con los dos equipos y el marcador. Abre la ventana cuando quieras repasar.</p>
       <p>No tiene overlay y nunca muestra el rango de otro jugador.</p>
-      <p>Tu diario se queda en tu PC, en <code>%LOCALAPPDATA%\JournalKO</code>, y no se envía a ningún lado.</p>
+      <p>La app de Windows guarda tu diario en tu PC, en <code>%LOCALAPPDATA%\JournalKO</code>. Tus partidas solo me llegan en dos casos: cuando mandas un reporte de error, que incluye una lista de tus sets, y si tienes invitación a la versión web y vinculas la app.</p>
     </section>
     <section class="card">
-      <h2>¿Qué hace?</h2>
-      <p>En tu PC lee tres cosas: el log del juego, los nombres de jugadores del último replay del juego y la sesión del Riot Client de tu propia cuenta.</p>
-      <p>En línea hace tres cosas:</p>
+      <h2>¿Qué hace la app de Windows?</h2>
+      <p>En tu PC lee el log del juego, los nombres de jugadores del último replay y la sesión del Riot Client de tu propia cuenta.</p>
+      <p>Se conecta a internet para esto:</p>
       <ul>
-        <li>Después de cada partida en línea, le pide al servicio de historial de partidas de Riot el resumen de esa partida, con tu propia sesión. Si el resumen todavía no está listo o la petición falla, lo vuelve a intentar, 5 veces como máximo en total. Nunca importa tus partidas anteriores.</li>
+        <li>Después de cada partida en línea, le pide el resumen al servicio de historial de partidas de Riot, con tu propia sesión. Si falla o el resumen no está listo, lo intenta otra vez, hasta 5 veces en total. Nunca importa tus partidas anteriores.</li>
         <li>Busca actualizaciones al abrir y una vez al día. Puedes apagarlo en el menú de la bandeja (Buscar actualizaciones a diario).</li>
-        <li>Cuando envías un reporte de error, manda lo que escribiste, un reporte de diagnóstico y el log de la app. Sin nombres de jugadores y sin tu diario.</li>
+        <li>Si envías un reporte de error, me llega lo que escribiste, el log de la app y una lista de tus sets con fechas, marcadores y quién ganó cada partida. No incluye nombres de jugadores.</li>
+        <li>Si conectas tu perfil de start.gg, manda ese perfil y desde qué día buscar a journalko.com, que le pide a start.gg tus sets de torneo de 2XKO. El sitio no guarda nada de eso, a menos que la app esté vinculada: entonces tu cuenta web también tiene el perfil.</li>
+        <li>Si la vinculas con tu cuenta web, manda qué partidas forman cada set, cuándo terminaron, tus sesiones de entrenamiento, el nombre de esta PC y tu perfil de start.gg, si lo conectaste.</li>
       </ul>
     </section>
   </div>
@@ -301,7 +356,14 @@
   </section>
 </main>
 
-<footer>JournalKO · GPL-3.0</footer>
+<footer>
+  <a href="https://journalko.com/privacy"><span lang="en">Privacy</span><span lang="es">Privacidad</span></a>
+  <a href="https://journalko.com/terms"><span lang="en">Terms</span><span lang="es">Términos</span></a>
+<!--if:release-->
+  <a href="https://github.com/Deklok/journalko">GitHub</a>
+<!--end:release-->
+  <span>GPL-3.0</span>
+</footer>
 </div>
 <script>
   document.querySelectorAll('.switch [data-set]').forEach(function (b) {

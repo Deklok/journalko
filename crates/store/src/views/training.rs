@@ -7,7 +7,7 @@ use super::words::{lab_note, Lang, LabNote};
 use std::collections::{BTreeMap, HashMap};
 
 use journal_core::ids::LogTime;
-use rusqlite::{params, OptionalExtension};
+use crate::db::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
 use super::characters::Range;
@@ -18,9 +18,9 @@ use crate::Result;
 
 const DAY_MS: i64 = 86_400_000;
 const MINUTE_MS: i64 = 60_000;
-/// The lab sessions as a table `s(key, start, point, assist, fuse, active)`: one row per series and team.
+/// The lab sessions as a table `s(key, start, point, assist, fuse, active, team)`: one row per series and team.
 const SESSIONS: &str = "WITH s AS (SELECT series_id || '/' || team AS key, min(started_at) AS start, point, assist, \
-    fuse, sum(active_ms) AS active FROM lab_games GROUP BY series_id, team)";
+    fuse, sum(active_ms) AS active, team FROM lab_games GROUP BY series_id, team)";
 
 pub const LAB_PAGE: u32 = 50;
 
@@ -36,7 +36,8 @@ pub struct LabTeamCard {
     pub sessions: String,
     /// The newest lab game's start in the range ("last labbed").
     pub last_ms: i64,
-    /// `labbed 1.5× more than played`; the main team's starts with `Main · `.
+    /// `labbed 1.5× more than played`; the main team's starts with `Main · `. Empty when the journal lacks games of the
+    /// range.
     pub note: String,
 }
 
@@ -171,22 +172,22 @@ struct LabTeam {
 impl Reader {
     /// Every team labbed in the range, the most lab time first (ties: the key that sorts first).
     fn lab_teams(&self, from: Option<i64>) -> Result<Vec<LabTeam>> {
-        let map = |r: &rusqlite::Row<'_>| {
+        let map = |r: &Row| {
             Ok(LabTeam { team: r.get(0)?, active_ms: r.get(1)?, sessions: r.get(2)?, last_at: r.get(3)? })
         };
         let mut teams = match from {
             None => {
-                let mut stmt = self.conn.prepare_cached("SELECT team, active_ms, sessions, last_at FROM lab_team_totals")?;
+                let mut stmt = self.conn.prepare("SELECT team, active_ms, sessions, last_at FROM lab_team_totals")?;
                 let rows = stmt.query_map([], map)?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
+                rows.collect::<Result<Vec<_>>>()?
             }
             Some(from) => {
-                let mut stmt = self.conn.prepare_cached(
+                let mut stmt = self.conn.prepare(
                     "SELECT team, sum(active_ms), count(DISTINCT series_id), max(started_at) FROM lab_games \
                      WHERE started_at >= ?1 GROUP BY team",
                 )?;
                 let rows = stmt.query_map([from], map)?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
+                rows.collect::<Result<Vec<_>>>()?
             }
         };
         teams.sort_by(|a, b| b.active_ms.cmp(&a.active_ms).then_with(|| a.team.cmp(&b.team)));
@@ -198,17 +199,17 @@ impl Reader {
     fn lab_fuses(&self, from: Option<i64>) -> Result<BTreeMap<String, String>> {
         let rows: Vec<(String, String, i64)> = match from {
             None => {
-                let mut stmt = self.conn.prepare_cached("SELECT team, fuse, sessions FROM lab_team_fuses")?;
+                let mut stmt = self.conn.prepare("SELECT team, fuse, sessions FROM lab_team_fuses")?;
                 let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
+                rows.collect::<Result<Vec<_>>>()?
             }
             Some(from) => {
-                let mut stmt = self.conn.prepare_cached(
+                let mut stmt = self.conn.prepare(
                     "SELECT team, fuse, count(DISTINCT series_id) FROM lab_games WHERE fuse IS NOT NULL \
                      AND started_at >= ?1 GROUP BY team, fuse",
                 )?;
                 let rows = stmt.query_map([from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
+                rows.collect::<Result<Vec<_>>>()?
             }
         };
         let mut best: BTreeMap<String, (i64, String)> = BTreeMap::new();
@@ -230,28 +231,28 @@ impl Reader {
     pub(super) fn match_seconds_by_team(&self, from: Option<i64>) -> Result<HashMap<String, i64>> {
         let rows: Vec<(String, i64)> = match from {
             None => {
-                let mut stmt = self.conn.prepare_cached("SELECT team, length_s FROM team_totals")?;
+                let mut stmt = self.conn.prepare("SELECT team, length_s FROM team_totals")?;
                 let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
+                rows.collect::<Result<Vec<_>>>()?
             }
             Some(from) => {
-                let mut stmt = self.conn.prepare_cached(
+                let mut stmt = self.conn.prepare(
                     "SELECT team, sum(length_s) FROM (SELECT DISTINCT game_id, team, length_s FROM game_champs \
                        WHERE team IS NOT NULL AND started_at >= ?1) GROUP BY team",
                 )?;
                 let rows = stmt.query_map([from], |r| Ok((r.get(0)?, r.get(1)?)))?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
+                rows.collect::<Result<Vec<_>>>()?
             }
         };
         Ok(rows.into_iter().collect())
     }
 
     pub(super) fn lab_ms_between(&self, from: i64, to: i64) -> Result<i64> {
-        Ok(self.conn.query_row(
+        self.conn.query_row(
             "SELECT coalesce(sum(active_ms), 0) FROM lab_games WHERE started_at >= ?1 AND started_at < ?2",
             params![from, to],
             |r| r.get(0),
-        )?)
+        )
     }
 
     /// Active lab milliseconds per day, for consecutive day boundaries (`bounds.len() - 1` days).
@@ -259,7 +260,7 @@ impl Reader {
         let days = bounds.len().saturating_sub(1);
         let mut out = vec![0i64; days];
         let (Some(&first), Some(&last)) = (bounds.first(), bounds.last()) else { return Ok(out) };
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare(
             "SELECT started_at, active_ms FROM lab_games WHERE started_at >= ?1 AND started_at < ?2",
         )?;
         let rows = stmt.query_map(params![first, last], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
@@ -273,15 +274,18 @@ impl Reader {
         Ok(out)
     }
 
-    fn session_of(&self, r: &rusqlite::Row<'_>) -> rusqlite::Result<LabSession> {
+    fn session_of(&self, r: &Row) -> Result<LabSession> {
         let point: Option<String> = r.get(2)?;
         let assist: Option<String> = r.get(3)?;
         let fuse: Option<String> = r.get(4)?;
         let active: i64 = r.get(5)?;
+        // A team of one (Juggernaut) is its point.
+        let team: String = r.get(6)?;
+        let picks = if team.contains('+') { vec![point, assist] } else { vec![point] };
         Ok(LabSession {
             key: r.get(0)?,
             started_at_ms: r.get(1)?,
-            faces: [point, assist].iter().map(|k| self.face_of_key(k.as_deref().unwrap_or("?"))).collect(),
+            faces: picks.iter().map(|k| self.face_of_key(k.as_deref().unwrap_or("?"))).collect(),
             fuse: fuse.map(|f| self.fuse_name(&f)),
             active: lab_text(active),
         })
@@ -294,23 +298,23 @@ impl Reader {
     pub fn lab_sessions(&self, before: Option<i64>, limit: u32) -> Result<LabSessionsPage> {
         let before = before.unwrap_or(i64::MAX);
         // SQLite takes the bare columns (point, assist, fuse) from the row that holds min(started_at).
-        let mut stmt = self.conn.prepare_cached(&format!(
-            "{SESSIONS} SELECT key, start, point, assist, fuse, active FROM s WHERE start < ?1 \
+        let mut stmt = self.conn.prepare(&format!(
+            "{SESSIONS} SELECT key, start, point, assist, fuse, active, team FROM s WHERE start < ?1 \
              ORDER BY start DESC, key DESC LIMIT ?2"
         ))?;
         let mut rows = stmt
             .query_map(params![before, i64::from(limit.max(1))], |r| self.session_of(r))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>>>()?;
         let Some(last) = rows.last().map(|s| (s.started_at_ms, s.key.clone())) else {
             return Ok(LabSessionsPage { rows, next_before: None });
         };
         // The rest of the last row's millisecond, so the next page can start below it.
-        let mut tie = self.conn.prepare_cached(&format!(
-            "{SESSIONS} SELECT key, start, point, assist, fuse, active FROM s WHERE start = ?1 AND key < ?2 \
+        let mut tie = self.conn.prepare(&format!(
+            "{SESSIONS} SELECT key, start, point, assist, fuse, active, team FROM s WHERE start = ?1 AND key < ?2 \
              ORDER BY key DESC"
         ))?;
         let more_of_last = tie.query_map(params![last.0, last.1], |r| self.session_of(r))?;
-        rows.extend(more_of_last.collect::<rusqlite::Result<Vec<_>>>()?);
+        rows.extend(more_of_last.collect::<Result<Vec<_>>>()?);
         // A game that started earlier belongs to a session that started earlier: none of these rows.
         let older: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM lab_games WHERE started_at < ?1)",
@@ -320,7 +324,8 @@ impl Reader {
         Ok(LabSessionsPage { rows, next_before: older.then_some(last.0) })
     }
 
-    pub fn training(&self, range: Range, window: &TrainingWindow, main_team: Option<&str>, now: LogTime) -> Result<TrainingView> {
+    /// `games_from`: the journal has every game since then.
+    pub fn training(&self, range: Range, window: &TrainingWindow, main_team: Option<&str>, now: LogTime, games_from: LogTime) -> Result<TrainingView> {
         let mut view = TrainingView::empty(window);
         let total: i64 = self.conn.query_row(&format!("{SESSIONS} SELECT count(*) FROM s"), [], |r| r.get(0))?;
         view.sessions_total = u32::try_from(total).unwrap_or(u32::MAX);
@@ -330,7 +335,10 @@ impl Reader {
         let main = self.resolve_main(main_team)?;
         let fuses = self.lab_fuses(from)?;
         let matches = self.match_seconds_by_team(from)?;
-        let played_ever = if from.is_some() { self.match_seconds_by_team(None)? } else { matches.clone() };
+        let ever = if from.is_some() { self.match_seconds_by_team(None)? } else { matches.clone() };
+        // Without every game, "never" is not known.
+        let played_ever = |team: &str| games_from.0 > 0 || ever.get(team).is_some_and(|s| *s > 0);
+        let comparable = from.unwrap_or(0) >= games_from.0;
         for (i, t) in self.lab_teams(from)?.into_iter().enumerate() {
             let match_s = matches.get(&t.team).copied().unwrap_or(0);
             let is_main = main.as_deref() == Some(t.team.as_str());
@@ -339,9 +347,12 @@ impl Reader {
             let lab = lab_text(t.active_ms);
             let match_text = duration(u64::try_from(match_s).unwrap_or(0));
             if i < 2 {
-                let mut text = note(t.active_ms, match_s * 1000, played_ever.get(&t.team).is_some_and(|s| *s > 0), range, self.lang);
-                if is_main {
-                    text = format!("Main · {text}");
+                let mut text = String::new();
+                if comparable {
+                    text = note(t.active_ms, match_s * 1000, played_ever(&t.team), range, self.lang);
+                    if is_main {
+                        text = format!("Main · {text}");
+                    }
                 }
                 view.cards.push(LabTeamCard {
                     team: t.team,
@@ -385,9 +396,9 @@ impl Reader {
     }
 
     pub(super) fn lab_ms_by_team(&self) -> Result<HashMap<String, i64>> {
-        let mut stmt = self.conn.prepare_cached("SELECT team, active_ms FROM lab_team_totals")?;
+        let mut stmt = self.conn.prepare("SELECT team, active_ms FROM lab_team_totals")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
-        Ok(rows.collect::<rusqlite::Result<HashMap<_, _>>>()?)
+        rows.collect::<Result<HashMap<_, _>>>()
     }
 }
 
@@ -412,7 +423,7 @@ mod tests {
         TrainingWindow { week: (MON, MON + 7 * DAY), month: (0..=30).map(|i| nov1 + i * DAY).collect() }
     }
     fn view(tmp: &tempfile::TempDir, range: Range) -> TrainingView {
-        reader(tmp).training(range, &window(), None, LogTime(NOW)).unwrap()
+        reader(tmp).training(range, &window(), None, LogTime(NOW), LogTime(0)).unwrap()
     }
     /// A closed set of one game per entry of `lengths` (seconds), all won, for `team`.
     fn matches(j: &mut Journal, series: &str, at: i64, team: [&str; 2], lengths: &[u32]) {
@@ -462,7 +473,7 @@ mod tests {
         lab(&mut j, "d", Some("sett"), None, None, MON, 40 * MIN);
         let r = reader(&tmp);
         let notes = |range: Range, main: Option<&str>| -> Vec<(String, String)> {
-            let v = r.training(range, &window(), main, LogTime(NOW)).unwrap();
+            let v = r.training(range, &window(), main, LogTime(NOW), LogTime(0)).unwrap();
             v.cards.into_iter().map(|c| (c.team, c.note)).collect()
         };
         assert_eq!(
@@ -476,7 +487,7 @@ mod tests {
         matches(&mut j2, "s2", MON + 2 * HOUR, ["jinx", "blitzcrank"], &[1200]);
         lab(&mut j2, "c", Some("ahri"), Some("vi"), None, MON, 10 * MIN);
         matches(&mut j2, "s3", MON + 3 * HOUR, ["ahri", "vi"], &[630]);
-        let v = reader(&tmp2).training(Range::All, &window(), None, LogTime(NOW)).unwrap();
+        let v = reader(&tmp2).training(Range::All, &window(), None, LogTime(NOW), LogTime(0)).unwrap();
         let got: Vec<(&str, &str)> = v.cards.iter().map(|c| (c.team.as_str(), c.note.as_str())).collect();
         // ahri+vi is the main team picked on its own (one game each, the key that sorts first).
         assert_eq!(got, [("ahri+vi", "Main · labbed about as much as played"), ("blitzcrank+jinx", "played 2.0× more than labbed")]);
@@ -490,6 +501,53 @@ mod tests {
         // lux+thresh is also the main team (the most played, picked on its own).
         assert_eq!(view(&tmp, Range::Days7).cards[0].note, "Main · not taken into a match in 7 days");
         assert_eq!(view(&tmp, Range::Days30).cards[0].note, "Main · labbed 3.0× more than played");
+    }
+
+    /// LAB-view: the rows a journal sends, put into another one with the same sets, give the same two views.
+    #[test]
+    fn lab_view_another_journal_with_the_same_rows_shows_the_same() {
+        let sets = |j: &mut Journal| {
+            matches(j, "s1", MON + HOUR, ["lux", "thresh"], &[600, 600]);
+            matches(j, "s2", MON - 20 * DAY, ["ahri", "vi"], &[630]);
+        };
+        let (tmp, mut j) = fresh();
+        sets(&mut j);
+        for (i, game) in ["a", "b", "c"].iter().enumerate() {
+            lab_in(&mut j, "online", game, [Some("lux"), Some("thresh"), Some("2x-assist")], MON + i as i64 * HOUR, 20 * MIN);
+        }
+        lab(&mut j, "d", Some("vi"), Some("ahri"), Some("sidekick"), MON - 9 * DAY, 47 * MIN);
+        lab(&mut j, "e", Some("sett"), None, None, MON + DAY, 5 * MIN);
+        let account = reader(&tmp).account().unwrap();
+        let sent = reader(&tmp).training_of(&account).unwrap();
+        assert_eq!(sent.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["d", "a", "b", "c", "e"], "the oldest first");
+        assert!(reader(&tmp).training_of("someone else").unwrap().is_empty());
+
+        let (web, mut there) = fresh();
+        sets(&mut there);
+        crate::feed::put_lab(&mut there, &sent, &[]).unwrap();
+        for range in [Range::All, Range::Days7, Range::Days30] {
+            assert_eq!(view(&web, range), view(&tmp, range), "{range:?}");
+        }
+        assert_eq!((r_sessions(&web), r_sessions(&web).rows.len()), (r_sessions(&tmp), 3));
+    }
+
+    /// LAB-compare: no line where games of the range may be missing, also not for the main team.
+    #[test]
+    fn lab_compare_the_line_is_only_there_when_every_game_of_the_range_is() {
+        let (tmp, mut j) = fresh();
+        lab(&mut j, "a", Some("lux"), Some("thresh"), None, MON, 30 * MIN);
+        matches(&mut j, "s1", MON + HOUR, ["lux", "thresh"], &[1200]);
+        lab(&mut j, "b", Some("sett"), None, None, MON, 20 * MIN);
+        let cards = |from: i64| -> Vec<[String; 2]> {
+            let of = |range| reader(&tmp).training(range, &window(), None, LogTime(NOW), LogTime(from)).unwrap().cards;
+            let ranges = [Range::Days7, Range::Days30, Range::All].map(of);
+            ranges.into_iter().map(|cards| [cards[0].note.clone(), cards[1].note.clone()]).collect()
+        };
+        let line = "Main · labbed 1.5× more than played";
+        let none = || [String::new(), String::new()];
+        assert_eq!(cards(NOW - 7 * DAY), [[line.to_string(), "not taken into a match in 7 days".to_string()], none(), none()]);
+        assert_eq!(cards(NOW - 7 * DAY + 1), [none(), none(), none()]);
+        assert_eq!(cards(0)[2], [line, "never taken into a match"]);
     }
 
     #[test]
@@ -562,6 +620,16 @@ mod tests {
     /// The test helper `lab` makes one series per game, `lab-<game>`: its session key names the game.
     fn game_of(key: &str) -> &str {
         key.trim_start_matches("lab-").split('/').next().unwrap()
+    }
+
+    #[test]
+    fn jug_lab_a_juggernaut_session_has_one_face() {
+        let (tmp, mut j) = fresh();
+        lab(&mut j, "a", Some("warwick"), Some("sett"), Some("juggernaut"), MON, 10 * MIN);
+        lab(&mut j, "b", Some("warwick"), Some("sett"), Some("2x-assist"), MON - DAY, 10 * MIN);
+        let faces: Vec<Vec<String>> =
+            r_sessions(&tmp).rows.iter().map(|s| s.faces.iter().map(|f| f.slug.clone()).collect()).collect();
+        assert_eq!(faces, [vec!["warwick"], vec!["warwick", "sett"]]);
     }
 
     /// Online training: the resets of one series are one session, from its first game's start, with the

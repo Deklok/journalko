@@ -9,6 +9,7 @@ JournalKO-setup.exe for the page's button), SHA256SUMS.txt, _headers and robots.
 site --from-live rebuilds that folder around the live release, so a page-only deploy carries the
 release byte for byte. verify refuses a folder that would stop updates. Every answer from the
 live site that is not a 200, or is an HTML page, is a failure.
+page writes only the page and its pictures, for the web version's own site.
 
 The feed's "notes" (English) and "notes_es" come from release-notes.json next to this file,
 one entry per version: {"<version>": {"en": "...", "es": "..."}}. A version without a
@@ -37,7 +38,8 @@ SUMS_NAME = "SHA256SUMS.txt"
 # Pages refuses a file over 25 MiB, and the deploy would fail with the release half out.
 MAX_INSTALLER_BYTES = 25 * 1024 * 1024
 SHOT_LANGS = ("en", "es")
-SHOT_NAMES = ("home", "live", "history", "characters", "training", "rivals")
+# The app's screens, then the web version's two, on a phone.
+SHOT_NAMES = ("home", "live", "history", "characters", "training", "rivals", "web-home", "web-history")
 # The link-preview card, beside en/ and es/ in the shots folder; served at /og.png.
 CARD_NAME = "og.png"
 SITE_FILES = ("index.html", "404.html", "latest.json", SUMS_NAME, "_headers", "robots.txt")
@@ -83,16 +85,16 @@ HEADERS = "/*\n  Content-Security-Policy: " + CSP + "\n/latest.json\n  Cache-Con
 ROBOTS = "User-agent: *\nAllow: /\n"
 
 
-def fill_page(template, version, with_shots, site):
-    """The page in the state of version: before 1.0 the testing line, from 1.0 the download button. `site` is its
-    address (no trailing slash), for the link-preview tags."""
-    keep = {"testing": not is_release(version), "release": is_release(version), "shots": with_shots}
+def fill_page(template, released, with_shots):
+    """The page before 1.0 (the testing line) or, released, from 1.0 on (the download button). It names
+    journalko.com as its own address, and its links are whole: it is served there and at the update site."""
+    keep = {"testing": not released, "release": released, "shots": with_shots}
 
     def block(m):
         if m.group(1) not in keep:
             raise FeedError("the page has an unknown block " + m.group(1))
         return m.group(2) if keep[m.group(1)] else ""
-    page = PAGE_BLOCK_RE.sub(block, template).replace("{{version}}", version).replace("{{site}}", site)
+    page = PAGE_BLOCK_RE.sub(block, template)
     if "<!--if:" in page or "<!--end:" in page or "{{" in page:
         raise FeedError("the page has an unclosed block or an unknown field")
     return page
@@ -202,10 +204,8 @@ def _read_bytes(path):
         return f.read()
 
 
-def write_site(out_dir, version, latest, exe, installer, signature, site, shots_dir=None, page_dir=PAGE_DIR):
-    """Writes the whole site at address `site`; latest is latest.json's exact bytes, installer the installer's."""
-    if os.path.exists(out_dir):
-        raise FeedError("the output folder already exists")
+def read_page(released, shots_dir, page_dir=PAGE_DIR):
+    """The page, filled in; refused when a picture it shows is missing."""
     if shots_dir:
         missing = [os.path.join(l, n + ".png") for l in SHOT_LANGS for n in SHOT_NAMES
                    if not os.path.isfile(os.path.join(shots_dir, l, n + ".png"))]
@@ -213,7 +213,25 @@ def write_site(out_dir, version, latest, exe, installer, signature, site, shots_
         if missing:
             raise FeedError("the screenshots folder has no " + ", ".join(missing))
     with open(os.path.join(page_dir, "index.html"), encoding="utf-8") as f:
-        page = fill_page(f.read(), version, bool(shots_dir), site)
+        return fill_page(f.read(), released, bool(shots_dir))
+
+
+def write_page(out_dir, page, shots_dir):
+    _write(os.path.join(out_dir, "index.html"), page)
+    if shots_dir:
+        shutil.copyfile(os.path.join(shots_dir, CARD_NAME), os.path.join(out_dir, CARD_NAME))
+        for lang in SHOT_LANGS:
+            os.makedirs(os.path.join(out_dir, "shots", lang))
+            for name in SHOT_NAMES:
+                shutil.copyfile(os.path.join(shots_dir, lang, name + ".png"),
+                                os.path.join(out_dir, "shots", lang, name + ".png"))
+
+
+def write_site(out_dir, version, latest, exe, installer, signature, shots_dir=None, page_dir=PAGE_DIR):
+    """Writes the whole site; latest is latest.json's exact bytes, installer the installer's."""
+    if os.path.exists(out_dir):
+        raise FeedError("the output folder already exists")
+    page = read_page(is_release(version), shots_dir, page_dir)
     os.makedirs(out_dir)
     installers = {exe: installer}
     if is_release(version):
@@ -225,17 +243,10 @@ def write_site(out_dir, version, latest, exe, installer, signature, site, shots_
     with open(os.path.join(out_dir, "latest.json"), "wb") as f:
         f.write(latest)
     _write(os.path.join(out_dir, SUMS_NAME), sums_text(installers))
-    _write(os.path.join(out_dir, "index.html"), page)
+    write_page(out_dir, page, shots_dir)
     shutil.copyfile(os.path.join(page_dir, "404.html"), os.path.join(out_dir, "404.html"))
     _write(os.path.join(out_dir, "_headers"), HEADERS)
     _write(os.path.join(out_dir, "robots.txt"), ROBOTS)
-    if shots_dir:
-        shutil.copyfile(os.path.join(shots_dir, CARD_NAME), os.path.join(out_dir, CARD_NAME))
-        for lang in SHOT_LANGS:
-            os.makedirs(os.path.join(out_dir, "shots", lang))
-            for name in SHOT_NAMES:
-                shutil.copyfile(os.path.join(shots_dir, lang, name + ".png"),
-                                os.path.join(out_dir, "shots", lang, name + ".png"))
     return version
 
 
@@ -263,7 +274,7 @@ def build_site(conf, from_dir, out_dir, now, live, notes_path=None, shots_dir=No
     pub_date = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     feed = feed_json(version, exe, signature, base, pub_date, notes)
     latest = (json.dumps(feed, indent=2) + "\n").encode("utf-8")
-    return write_site(out_dir, version, latest, exe, _read_bytes(os.path.join(from_dir, exe)), signature, base,
+    return write_site(out_dir, version, latest, exe, _read_bytes(os.path.join(from_dir, exe)), signature,
                       shots_dir, page_dir)
 
 
@@ -323,7 +334,7 @@ def read_live(base, get=fetch):
 
 def build_from_live(base, out_dir, get=fetch, shots_dir=None, page_dir=PAGE_DIR):
     version, latest, exe, installer, signature = read_live(base, get)
-    return write_site(out_dir, version, latest, exe, installer, signature, base.rstrip("/"), shots_dir, page_dir)
+    return write_site(out_dir, version, latest, exe, installer, signature, shots_dir, page_dir)
 
 
 def verify(out_dir):
@@ -376,7 +387,7 @@ def preview(conf, version, out_dir, shots_dir=None, page_dir=PAGE_DIR):
     exe = "JournalKO_%s_x64-setup.exe" % version
     feed = feed_json(version, exe, "preview", site_url(conf), "2026-01-01T00:00:00Z", ("Preview.", "Vista previa."))
     latest = (json.dumps(feed, indent=2) + "\n").encode("utf-8")
-    return write_site(out_dir, version, latest, exe, b"preview installer", "preview", site_url(conf), shots_dir, page_dir)
+    return write_site(out_dir, version, latest, exe, b"preview installer", "preview", shots_dir, page_dir)
 
 
 def _load_conf(path):
@@ -413,6 +424,9 @@ def main(argv=None):
     pv.add_argument("--version", required=True)
     pv.add_argument("--out", required=True)
     pv.add_argument("--shots")
+    pg = sub.add_parser("page")
+    pg.add_argument("--out", required=True)
+    pg.add_argument("--shots", required=True)
     a = p.parse_args(argv)
     try:
         if a.cmd == "build-config":
@@ -436,6 +450,11 @@ def main(argv=None):
             live_unchanged(a.url.rstrip("/"), a.dir)
         elif a.cmd == "check-live":
             check_live(site_url(_load_conf(a.conf)), a.version)
+        elif a.cmd == "page":
+            # The web version's site has no release of its own, and the download it links is live.
+            page = read_page(True, a.shots)
+            os.makedirs(a.out, exist_ok=True)
+            write_page(a.out, page, a.shots)
         else:
             preview(_load_conf(a.conf), a.version, a.out, a.shots)
     except FeedError as e:

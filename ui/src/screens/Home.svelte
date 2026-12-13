@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { homeView, onJournalChanged, setDetail, setMainTeam, teamList } from '../lib/api';
   import { latest } from '../lib/latest';
+  import { caps } from '../lib/transport';
   import type { HistoryFilter, HomeView, SetDetail, TeamRow } from '../lib/types';
   import { dayIndex, localDays, msToNextDay, whenLabel } from '../lib/when';
   import DayBlocks from '../components/DayBlocks.svelte';
@@ -122,11 +123,15 @@
     {/if}
 
     {#if nothing}
-      <p class="note">{t().homeEmpty}</p>
+      {#if caps().desktop}
+        <p class="note">{t().homeEmpty}</p>
+      {:else}
+        <p class="note">{t().web.noSets}<br />{t().web.noSetsHow}</p>
+      {/if}
     {/if}
 
     <div class="top" class:withcard={view.main !== null}>
-      {#if view.main}<TeamCard card={view.main} large={!view.live} />{/if}
+      {#if view.main}<TeamCard team={view.main.row} totals={view.main.row} lab={view.main.row.lab} share={view.main.share} large={!view.live} />{/if}
       <DayBlocks today={view.today} week={view.week} todayIndex={todayIndex} onopen={(seriesId) => onhistory({ seriesId })} />
     </div>
 

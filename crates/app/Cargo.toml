@@ -1,6 +1,6 @@
 [package]
 name = "journalko"
-version = "1.0.0"
+version = "1.1.0"
 edition.workspace = true
 
 [build-dependencies]
@@ -12,8 +12,16 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 # The start-with-Windows value in the per-user Run key.
 windows-registry = "0.6"
-# The display language and region, to pick the app's language on a first start.
-windows = { version = "0.62", features = ["Win32_Globalization"] }
+# The display language and region, to pick the app's language on a first start. The key of the linked web account, kept
+# so that only this Windows user can read it. The browser that opens to link one.
+windows = { version = "0.62", features = [
+    "Win32_Globalization",
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 journal-core = { path = "../core" }
 journal-sources = { path = "../sources" }
 journal-store = { path = "../store" }

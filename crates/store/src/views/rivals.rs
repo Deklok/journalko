@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use super::build::{history_row, name_of};
 use super::words;
 use super::characters::Range;
-use super::read::Reader;
+use super::read::{in_mode, Reader};
 use super::text::{pct, record, thousands, win_share};
-use super::{Face, HistoryRow, Names};
+use super::{untagged, Face, HistoryRow, Names};
+use crate::db::params;
 use crate::Result;
 
 const DAY_MS: i64 = 86_400_000;
@@ -202,31 +203,32 @@ fn unsigned(v: i64) -> u64 {
 impl Reader {
     /// The rivals in `sort`'s order. Without `all` the opponents under `RIVAL_MIN_GAMES` games are
     /// left out and counted in `under`; a name `search` looks at every opponent and ignores the cut.
+    /// With a `mode` only its sets count, and a tournament's rivals have no cut.
     /// Search is History's: the text is trimmed, lower-cased and matched as part of a name.
-    pub fn rivals(&self, sort: RivalSort, all: bool, search: Option<&str>) -> Result<RivalsView> {
+    pub fn rivals(&self, sort: RivalSort, all: bool, search: Option<&str>, mode: Option<&str>) -> Result<RivalsView> {
         let names = self.latest_names()?;
         // Games per set, read once from the covering index (every row of `games`, whatever its state).
         let mut game_counts: HashMap<String, u64> = HashMap::new();
         {
-            let mut stmt = self.conn.prepare_cached("SELECT series_id, count(*) FROM games GROUP BY series_id")?;
-            let mut rows = stmt.query([])?;
-            while let Some(row) = rows.next()? {
+            let mut stmt = self.conn.prepare("SELECT series_id, count(*) FROM games GROUP BY series_id")?;
+            stmt.for_each([], |row| {
                 game_counts.insert(row.get(0)?, unsigned(row.get(1)?));
-            }
+                Ok(())
+            })?;
         }
         // One row per tagged set; the numbers are summed per opponent here, so no subquery is
         // materialised per call.
         let mut by_id: HashMap<String, Tally> = HashMap::new();
         {
-            let mut stmt = self.conn.prepare_cached(
+            let mut stmt = self.conn.prepare(&format!(
                 "SELECT t.value, t.series_id, ss.result, s.started_at \
                  FROM set_tags t \
                  JOIN sets s ON s.series_id = t.series_id \
                  LEFT JOIN set_summary ss ON ss.series_id = t.series_id \
-                 WHERE t.kind = 'opp'",
-            )?;
-            let mut rows = stmt.query([])?;
-            while let Some(row) = rows.next()? {
+                 WHERE t.kind = 'opp' AND {}",
+                in_mode("t.series_id", "?1")
+            ))?;
+            stmt.for_each(params![mode], |row| {
                 let id: String = row.get(0)?;
                 let series: String = row.get(1)?;
                 let result: Option<String> = row.get(2)?;
@@ -254,11 +256,13 @@ impl Reader {
                 }
                 t.games += game_counts.get(&series).copied().unwrap_or(0);
                 t.last_at = t.last_at.max(started);
-            }
+                Ok(())
+            })?;
         }
         let mut tallies: Vec<Tally> = by_id.into_values().collect();
 
-        let needle = search.map(str::trim).filter(|t| !t.is_empty()).map(str::to_lowercase);
+        let needle = search.map(str::trim).filter(|t| !t.is_empty()).map(|t| untagged(t).to_lowercase());
+        let all = all || mode.is_some_and(|m| m != "casual" && m != "private");
         let mut under = 0;
         tallies.retain(|t| match &needle {
             Some(n) => t.name.to_lowercase().contains(n.as_str()),
@@ -283,7 +287,7 @@ impl Reader {
                 .then_with(|| a.id.cmp(&b.id))
         });
 
-        let faces = self.most_played_teams()?;
+        let faces = self.most_played_teams(mode)?;
         let mut face_cache: HashMap<&str, Vec<Face>> = HashMap::new();
         let rivals = tallies
             .into_iter()
@@ -308,17 +312,17 @@ impl Reader {
     fn latest_names(&self) -> Result<Names> {
         let mut names = Names::new();
         // Oldest first, so the latest name of an id wins, whatever case the id was stored in.
-        let mut stmt = self.conn.prepare_cached("SELECT puuid, name FROM names ORDER BY at, name")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
+        let mut stmt = self.conn.prepare("SELECT puuid, name FROM names ORDER BY at, name")?;
+        stmt.for_each([], |row| {
             names.insert(row.get::<_, String>(0)?.to_lowercase(), row.get(1)?);
-        }
-        Ok(names)
+            Ok(())
+        })?;
+        Ok(self.as_shown(names))
     }
 
     /// One rival's page over `range`, rolling back from `now`. `None` when nobody with this id
-    /// was ever met. The range picks sets by their start; the games counted are those sets' games.
-    pub fn rival_detail(&self, id: &str, range: Range, now: LogTime) -> Result<Option<RivalDetail>> {
+    /// was ever met, in the sets of `mode` when there is one. The range picks sets by their start; the games counted are those sets' games.
+    pub fn rival_detail(&self, id: &str, range: Range, now: LogTime, mode: Option<&str>) -> Result<Option<RivalDetail>> {
         let id = id.to_lowercase();
         let from = match range {
             Range::Days7 => now.0 - 7 * DAY_MS,
@@ -328,14 +332,14 @@ impl Reader {
 
         let mut all_sets = Vec::new();
         {
-            let mut stmt = self.conn.prepare_cached(
+            let mut stmt = self.conn.prepare(&format!(
                 "SELECT s.series_id, s.started_at, s.closed_at IS NOT NULL, coalesce(ss.result, 'o'), ss.team \
                  FROM set_tags t JOIN sets s ON s.series_id = t.series_id \
                  LEFT JOIN set_summary ss ON ss.series_id = t.series_id \
-                 WHERE t.kind = 'opp' AND t.value = ?1 ORDER BY s.started_at, s.series_id",
-            )?;
-            let mut rows = stmt.query([&id])?;
-            while let Some(row) = rows.next()? {
+                 WHERE t.kind = 'opp' AND t.value = ?1 AND {} ORDER BY s.started_at, s.series_id",
+                in_mode("s.series_id", "?2")
+            ))?;
+            stmt.for_each(params![&id, mode], |row| {
                 all_sets.push(RivalSet {
                     series_id: row.get(0)?,
                     started_at: row.get(1)?,
@@ -343,7 +347,8 @@ impl Reader {
                     result: row.get::<_, String>(3)?.chars().next().unwrap_or('o'),
                     my_team: row.get(4)?,
                 });
-            }
+                Ok(())
+            })?;
         }
         let (Some(first), Some(last)) = (all_sets.first(), all_sets.last()) else { return Ok(None) };
         let (first_at_ms, last_at_ms) = (first.started_at, last.started_at);
@@ -352,12 +357,12 @@ impl Reader {
         // One pass over their per-game rows, in game order inside each set.
         let mut by_set: HashMap<String, Vec<OppGame>> = HashMap::new();
         {
-            let mut stmt = self.conn.prepare_cached(
+            let mut stmt = self.conn.prepare(&format!(
                 "SELECT series_id, their_team, their_fuse, my_team, my_fuse, won FROM game_opps \
-                 WHERE puuid = ?1 ORDER BY series_id, started_at, game_id",
-            )?;
-            let mut rows = stmt.query([&id])?;
-            while let Some(row) = rows.next()? {
+                 WHERE puuid = ?1 AND {} ORDER BY series_id, started_at, game_id",
+                in_mode("series_id", "?2")
+            ))?;
+            stmt.for_each(params![&id, mode], |row| {
                 by_set.entry(row.get(0)?).or_default().push(OppGame {
                     their_team: row.get(1)?,
                     their_fuse: row.get(2)?,
@@ -365,19 +370,20 @@ impl Reader {
                     my_fuse: row.get(4)?,
                     won: row.get::<_, i64>(5)? != 0,
                 });
-            }
+                Ok(())
+            })?;
         }
         // Games played: every game row of the rival's sets, whatever its state.
         let mut played: HashMap<String, u64> = HashMap::new();
         {
-            let mut stmt = self.conn.prepare_cached(
+            let mut stmt = self.conn.prepare(
                 "SELECT g.series_id, count(*) FROM games g JOIN set_tags t ON t.series_id = g.series_id \
                  WHERE t.kind = 'opp' AND t.value = ?1 GROUP BY g.series_id",
             )?;
-            let mut rows = stmt.query([&id])?;
-            while let Some(row) = rows.next()? {
+            stmt.for_each([&id], |row| {
                 played.insert(row.get(0)?, unsigned(row.get(1)?));
-            }
+                Ok(())
+            })?;
         }
 
         let picked: Vec<&RivalSet> = all_sets.iter().filter(|s| s.started_at >= from).collect();
@@ -512,17 +518,17 @@ impl Reader {
         }))
     }
 
-    /// For every opponent the team they played most games in against you. Games with no team are
+    /// For every opponent the team they played most games in against you, in the sets of `mode`. Games with no team are
     /// ignored; on a tie the team key that sorts first wins.
-    fn most_played_teams(&self) -> Result<HashMap<String, String>> {
+    fn most_played_teams(&self, mode: Option<&str>) -> Result<HashMap<String, String>> {
         // Rows come in (puuid, their_team) order from a covering index with no sort; keep a team only
         // when it beats the best so far, so on a tie the key that sorts first stays.
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT puuid, their_team, count(*) FROM game_opps WHERE their_team IS NOT NULL GROUP BY puuid, their_team",
-        )?;
-        let mut rows = stmt.query([])?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT puuid, their_team, count(*) FROM game_opps WHERE their_team IS NOT NULL AND {} GROUP BY puuid, their_team",
+            in_mode("series_id", "?1")
+        ))?;
         let mut best: HashMap<String, (u64, String)> = HashMap::new();
-        while let Some(row) = rows.next()? {
+        stmt.for_each(params![mode], |row| {
             let (puuid, team, n): (String, String, i64) = (row.get(0)?, row.get(1)?, row.get(2)?);
             let n = unsigned(n);
             match best.get_mut(&puuid) {
@@ -535,7 +541,8 @@ impl Reader {
                     best.insert(puuid, (n, team));
                 }
             }
-        }
+            Ok(())
+        })?;
         let best = best.into_iter().map(|(k, (_, team))| (k, team)).collect();
         Ok(best)
     }
@@ -546,6 +553,7 @@ mod tests {
     use super::*;
     use crate::journal::Journal;
     use crate::testdata::*;
+    use crate::views::HistoryFilter;
     use journal_core::ids::LogTime;
     use journal_core::summary::GameRecord;
 
@@ -588,7 +596,7 @@ mod tests {
         v.rivals.iter().map(|r| r.id.as_str()).collect()
     }
     fn list(r: &Reader, sort: RivalSort, all: bool) -> Vec<String> {
-        r.rivals(sort, all, None).unwrap().rivals.iter().map(|e| e.id.clone()).collect()
+        r.rivals(sort, all, None, None).unwrap().rivals.iter().map(|e| e.id.clone()).collect()
     }
 
     #[test]
@@ -599,9 +607,9 @@ mod tests {
         vs(&mut j, "b2", "b", 3, 2, 0, true);
         vs(&mut j, "c", "c", 4, 3, 3, true);
         let r = reader(&tmp);
-        let v = r.rivals(RivalSort::Games, false, None).unwrap();
+        let v = r.rivals(RivalSort::Games, false, None, None).unwrap();
         assert_eq!((ids(&v), v.under), (vec!["a"], 2));
-        let v = r.rivals(RivalSort::Games, true, None).unwrap();
+        let v = r.rivals(RivalSort::Games, true, None, None).unwrap();
         assert_eq!((ids(&v), v.under), (vec!["a", "b", "c"], 0));
         assert_eq!(v.rivals[0].games, "9 games");
     }
@@ -617,7 +625,7 @@ mod tests {
             j.put_tags(&sid, r).unwrap();
         }
         put(&mut j, "s", DAY, &recs);
-        let v = reader(&tmp).rivals(RivalSort::Games, false, None).unwrap();
+        let v = reader(&tmp).rivals(RivalSort::Games, false, None, None).unwrap();
         assert_eq!(ids(&v), ["x"]);
         let e = &v.rivals[0];
         assert_eq!((e.games.as_str(), e.record.as_str(), e.sets.as_str()), ("5 games", "1-0", "1 set"));
@@ -644,7 +652,7 @@ mod tests {
         assert_eq!(list(&r, RivalSort::Winrate, true), ["d", "b", "c", "a", "e"]);
         assert_eq!(list(&r, RivalSort::Recent, false), ["d", "b", "a", "c"]);
         assert_eq!(list(&r, RivalSort::Games, true), ["a", "b", "c", "d", "e"]);
-        let b = &r.rivals(RivalSort::Games, false, None).unwrap().rivals[1];
+        let b = &r.rivals(RivalSort::Games, false, None, None).unwrap().rivals[1];
         assert_eq!((b.sets.as_str(), b.record.as_str(), b.pct.as_deref(), b.win, b.last_at_ms), ("3 sets", "2-1", Some("67%"), Some(67), 22 * DAY));
     }
 
@@ -658,10 +666,38 @@ mod tests {
         j.put_name("y", "ángel", LogTime(1)).unwrap();
         vs(&mut j, "s3", "y", 3, 5, 5, true);
         let r = reader(&tmp);
-        let v = r.rivals(RivalSort::Games, false, Some("new")).unwrap();
+        let v = r.rivals(RivalSort::Games, false, Some("new"), None).unwrap();
         assert_eq!((ids(&v), v.rivals[0].name.as_str(), v.rivals[0].sets.as_str()), (vec!["x"], "New", "2 sets"));
-        assert!(r.rivals(RivalSort::Games, false, Some("old")).unwrap().rivals.is_empty());
-        assert_eq!(ids(&r.rivals(RivalSort::Games, false, Some("ÁNGEL")).unwrap()), ["y"]);
+        assert!(r.rivals(RivalSort::Games, false, Some("old"), None).unwrap().rivals.is_empty());
+        assert_eq!(ids(&r.rivals(RivalSort::Games, false, Some("ÁNGEL"), None).unwrap()), ["y"]);
+    }
+
+    /// NAME-tag: names are shown without their tag, and players are told apart by id.
+    #[test]
+    fn name_tag_a_rival_with_the_same_name_as_another_stays_apart() {
+        let (tmp, mut j) = fresh();
+        name(&mut j, "a", "Ren#LAN");
+        name(&mut j, "b", "Ren#NA1");
+        vs(&mut j, "a", "a", 1, 6, 6, true);
+        vs(&mut j, "b", "b", 2, 5, 0, true);
+        let r = reader(&tmp);
+        let found = |search| {
+            let v = r.rivals(RivalSort::Games, false, search, None).unwrap();
+            v.rivals.into_iter().map(|e| (e.id, e.name, e.record)).collect::<Vec<_>>()
+        };
+        let both = [("a", "Ren", "1-0"), ("b", "Ren", "0-1")].map(|(id, name, record)| (id.to_string(), name.to_string(), record.to_string()));
+        assert_eq!(found(None), both);
+        for riot_id in ["ren#na1", "Ren #NA1"] {
+            assert_eq!(found(Some(riot_id)), both, "a whole Riot ID finds whoever the list calls that");
+        }
+        for tag in ["na1", "#na1"] {
+            assert_eq!(found(Some(tag)), [], "what no page shows finds nobody");
+        }
+        let of = |opponent: &str| {
+            let filter = HistoryFilter { opponent: Some(opponent.into()), ..HistoryFilter::default() };
+            r.history_page(None, 20, LogTime(9 * DAY), &filter).unwrap().rows.len()
+        };
+        assert_eq!([of("ren"), of("Ren#LAN"), of("Ren #LAN"), of("lan")], [2, 2, 2, 0]);
     }
 
     #[test]
@@ -670,8 +706,8 @@ mod tests {
         name(&mut j, "b", "Bea");
         vs(&mut j, "b", "b", 1, 4, 4, true);
         let r = reader(&tmp);
-        assert!(r.rivals(RivalSort::Games, false, None).unwrap().rivals.is_empty());
-        let v = r.rivals(RivalSort::Games, false, Some("bea")).unwrap();
+        assert!(r.rivals(RivalSort::Games, false, None, None).unwrap().rivals.is_empty());
+        let v = r.rivals(RivalSort::Games, false, Some("bea"), None).unwrap();
         assert_eq!((ids(&v), v.under), (vec!["b"], 0));
     }
 
@@ -680,7 +716,7 @@ mod tests {
         let (tmp, mut j) = fresh();
         let recs: Vec<GameRecord> = (0..5).map(|i| duo(&format!("d-{i}"), "d", "lux", i < 4)).collect();
         play_set(&mut j, "d", DAY, &recs, true);
-        let v = reader(&tmp).rivals(RivalSort::Games, false, None).unwrap();
+        let v = reader(&tmp).rivals(RivalSort::Games, false, None, None).unwrap();
         assert_eq!(ids(&v), ["opp1", "opp2"]);
         let (a, b) = (&v.rivals[0], &v.rivals[1]);
         assert_eq!((a.record.as_str(), a.sets.as_str(), a.games.as_str()), ("1-0", "1 set", "5 games"));
@@ -693,7 +729,7 @@ mod tests {
         let (tmp, mut j) = fresh();
         vs(&mut j, "even", "x", 1, 2, 1, true);
         vs(&mut j, "open", "x", 2, 3, 2, false);
-        let v = reader(&tmp).rivals(RivalSort::Games, false, None).unwrap();
+        let v = reader(&tmp).rivals(RivalSort::Games, false, None, None).unwrap();
         let e = &v.rivals[0];
         assert_eq!((e.record.as_str(), e.pct.clone(), e.win), ("0-0", None, None));
         assert_eq!((e.sets.as_str(), e.games.as_str(), e.last_at_ms), ("1 set", "5 games", 2 * DAY));
@@ -709,7 +745,7 @@ mod tests {
         }));
         play_set(&mut j, "s", DAY, &recs[..2], true);
         play_set(&mut j, "t", 2 * DAY, &recs[2..], true);
-        let v = reader(&tmp).rivals(RivalSort::Games, true, None).unwrap();
+        let v = reader(&tmp).rivals(RivalSort::Games, true, None, None).unwrap();
         assert_eq!(v.rivals[0].faces.iter().map(|f| f.slug.as_str()).collect::<Vec<_>>(), ["akali", "yasuo"]);
     }
 
@@ -736,7 +772,7 @@ mod tests {
         play_set(j, series, day * DAY, &recs, closed);
     }
     fn detail(r: &Reader, range: Range) -> RivalDetail {
-        r.rival_detail("x", range, NOW).unwrap().unwrap()
+        r.rival_detail("x", range, NOW, None).unwrap().unwrap()
     }
     fn slugs(faces: &[Face]) -> Vec<&str> {
         faces.iter().map(|f| f.slug.as_str()).collect()
@@ -846,7 +882,7 @@ mod tests {
     fn a_stranger_has_no_page() {
         let (tmp, mut j) = fresh();
         set(&mut j, "a", 1, LT, TEAM_A, "ww");
-        assert!(reader(&tmp).rival_detail("nobody", Range::All, NOW).unwrap().is_none());
+        assert!(reader(&tmp).rival_detail("nobody", Range::All, NOW, None).unwrap().is_none());
     }
 
     #[test]
@@ -863,14 +899,14 @@ mod tests {
         state.add_identity(common::FIXTURE_SELF, LogTime(0)).unwrap();
         let snapshot = || {
             let r = Reader::open(&data.journal_db()).unwrap().unwrap();
-            let by_games = r.rivals(RivalSort::Games, true, None).unwrap();
-            let by_recent = r.rivals(RivalSort::Recent, true, None).unwrap();
+            let by_games = r.rivals(RivalSort::Games, true, None, None).unwrap();
+            let by_recent = r.rivals(RivalSort::Recent, true, None, None).unwrap();
             // Just after the newest set, so the 30 day pages hold data.
             let now = LogTime(by_games.rivals.iter().map(|e| e.last_at_ms).max().unwrap() + 1000);
             let pages: Vec<_> = by_games
                 .rivals
                 .iter()
-                .map(|e| (r.rival_detail(&e.id, Range::All, now).unwrap().unwrap(), r.rival_detail(&e.id, Range::Days30, now).unwrap().unwrap()))
+                .map(|e| (r.rival_detail(&e.id, Range::All, now, None).unwrap().unwrap(), r.rival_detail(&e.id, Range::Days30, now, None).unwrap().unwrap()))
                 .collect();
             assert!(pages.iter().any(|p| !p.1.empty), "some 30 day page has data");
             let conn = rusqlite::Connection::open(data.journal_db()).unwrap();
@@ -928,7 +964,45 @@ mod tests {
     #[test]
     fn an_empty_journal() {
         let (tmp, _j) = fresh();
-        let v = reader(&tmp).rivals(RivalSort::Games, false, None).unwrap();
+        let v = reader(&tmp).rivals(RivalSort::Games, false, None, None).unwrap();
         assert_eq!((v.rivals.len(), v.under), (0, 0));
+    }
+
+    #[test]
+    fn trn_rivals_a_mode_counts_as_a_journal_of_its_sets_alone() {
+        let now = LogTime(100 * DAY);
+        let (tmp, _j) = every_mode(None);
+        let r = reader(&tmp);
+        for mode in EVERY_MODE {
+            let (lone_tmp, _lone) = every_mode(Some(mode));
+            let lone = reader(&lone_tmp);
+            let cut = matches!(mode, "casual" | "private");
+            for sort in [RivalSort::Games, RivalSort::Sets, RivalSort::Winrate, RivalSort::Recent] {
+                let alone = lone.rivals(sort, !cut, None, None).unwrap();
+                assert_eq!(r.rivals(sort, false, None, Some(mode)).unwrap(), alone, "{mode} {sort:?}");
+                assert_eq!(r.rivals(sort, false, Some("O"), Some(mode)).unwrap(), lone.rivals(sort, false, Some("O"), None).unwrap());
+            }
+            for id in ["foe", "other", "once", "nobody"] {
+                for range in [Range::Days7, Range::Days30, Range::All] {
+                    let alone = lone.rival_detail(id, range, now, None).unwrap();
+                    assert_eq!(r.rival_detail(id, range, now, Some(mode)).unwrap(), alone, "{mode} {id} {range:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn trn_rivals_only_tournaments_list_everyone_met() {
+        let (tmp, _j) = every_mode(None);
+        let r = reader(&tmp);
+        let listed = |mode| {
+            let view = r.rivals(RivalSort::Games, false, None, Some(mode)).unwrap();
+            (view.rivals.iter().map(|e| (e.id.clone(), e.games.clone())).collect::<Vec<_>>(), view.under)
+        };
+        let of = |rows: &[(&str, &str)]| rows.iter().map(|(id, games)| ((*id).to_string(), (*games).to_string())).collect::<Vec<_>>();
+        assert_eq!(listed("tournament"), (of(&[("foe", "5 games"), ("other", "2 games")]), 0));
+        assert_eq!(listed("series:open"), (of(&[("foe", "2 games"), ("other", "2 games")]), 0), "a set of two brackets is in both");
+        assert_eq!(listed("private"), (of(&[("other", "6 games")]), 1));
+        assert_eq!(r.rival_detail("once", Range::All, LogTime(100 * DAY), Some("tournament")).unwrap(), None);
     }
 }

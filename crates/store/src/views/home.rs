@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use journal_core::ids::LogTime;
-use rusqlite::{params, OptionalExtension};
+use crate::db::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::text::{duration, pct, record, thousands, win_share};
@@ -21,10 +21,10 @@ pub const RECENT_SETS: usize = 6;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamRow {
-    /// The team key, `lux+thresh`: what a star sends back.
+    /// The team key, `lux+thresh` or `warwick`: what a star sends back.
     pub team: String,
     pub faces: Vec<Face>,
-    /// The fuse used most with this pair (ties: the name that sorts first).
+    /// The fuse used most with this team (ties: the name that sorts first).
     pub fuse: Option<String>,
     pub main: bool,
     /// Sets record, `96-81`.
@@ -215,7 +215,7 @@ fn unsigned(v: i64) -> u64 {
 impl Reader {
     /// Every team with its kept totals, the most played first (ties: the key that sorts first).
     fn team_totals(&self) -> Result<Vec<TeamTotals>> {
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare(
             "SELECT team, sets_won, sets_lost, games_won, games_lost, length_s FROM team_totals \
              ORDER BY games_won + games_lost DESC, team",
         )?;
@@ -229,12 +229,12 @@ impl Reader {
                 length_s: unsigned(r.get(5)?),
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        rows.collect::<Result<Vec<_>>>()
     }
 
     /// The fuse used most with each team, by display name (ties: the name that sorts first).
     fn team_fuses(&self) -> Result<BTreeMap<String, String>> {
-        let mut stmt = self.conn.prepare_cached("SELECT team, fuse, games FROM team_fuses")?;
+        let mut stmt = self.conn.prepare("SELECT team, fuse, games FROM team_fuses")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?;
         let mut best: BTreeMap<String, (i64, String)> = BTreeMap::new();
         for row in rows {
@@ -304,7 +304,7 @@ impl Reader {
     }
 
     fn sets_between(&self, from: i64, to: i64) -> Result<Vec<SetLine>> {
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare(
             "SELECT series_id, started_at, closed_at IS NOT NULL, wins, losses FROM sets \
              WHERE started_at >= ?1 AND started_at < ?2 ORDER BY started_at, series_id",
         )?;
@@ -317,7 +317,7 @@ impl Reader {
                 losses: r.get(4)?,
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        rows.collect::<Result<Vec<_>>>()
     }
 
     fn match_seconds(&self, from: i64, to: i64) -> Result<u64> {
@@ -402,14 +402,14 @@ impl Reader {
         view.teams = teams.into_iter().take(HOME_TEAMS).collect();
 
         let newest: Vec<SetLine> = {
-            let mut stmt = self.conn.prepare_cached(
+            let mut stmt = self.conn.prepare(
                 "SELECT series_id, started_at, closed_at IS NOT NULL, wins, losses FROM sets \
                  ORDER BY started_at DESC, series_id LIMIT ?1",
             )?;
             let rows = stmt.query_map([RECENT_SETS as i64], |r| {
                 Ok(SetLine { series_id: r.get(0)?, started_at: r.get(1)?, closed: r.get(2)?, wins: r.get(3)?, losses: r.get(4)? })
             })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
+            rows.collect::<Result<Vec<_>>>()?
         };
         view.recent = self.rows_of(&newest.iter().collect::<Vec<_>>())?;
         let total: i64 = self.conn.query_row("SELECT count(*) FROM sets", [], |r| r.get(0))?;
@@ -570,6 +570,24 @@ mod tests {
         assert_eq!(main.share, "0 of your 2 games");
         assert_eq!(home.teams.iter().map(|t| t.team.as_str()).collect::<Vec<_>>(), ["?+sett", "lux+thresh"]);
         assert_eq!(home.teams_total, 2);
+    }
+
+    #[test]
+    fn jug_team_and_jug_main_the_point_is_one_team_with_one_face() {
+        let (tmp, mut j) = fresh();
+        team_set(&mut j, "s1", MON, LT, 3);
+        for (i, second) in ["sett", "ahri"].into_iter().enumerate() {
+            let (series, game) = (format!("j{i}"), format!("j{i}-0"));
+            play_set(&mut j, &series, MON + (i as i64 + 1) * HOUR, &[juggernaut(&game, &series, ["warwick", second], OPP, true)], true);
+        }
+        team_set(&mut j, "s2", MON + 4 * HOUR, ["warwick", "sett"], 1);
+        let home = reader(&tmp).home(&window(MON), Some("warwick"), LogTime(MON)).unwrap();
+        let teams: Vec<(&str, &str)> = home.teams.iter().map(|t| (t.team.as_str(), t.games.as_str())).collect();
+        assert_eq!(teams, [("warwick", "2"), ("lux+thresh", "3"), ("sett+warwick", "1")]);
+        let main = home.main.unwrap();
+        assert_eq!(main.row.faces.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Warwick"]);
+        assert_eq!((main.row.fuse.as_deref(), main.row.sets.as_str()), (Some("Juggernaut"), "2-0"));
+        assert_eq!(reader(&tmp).resolve_main(Some("ahri+warwick")).unwrap().as_deref(), Some("lux+thresh"), "JUG-past: a starred team that is gone");
     }
 
     #[test]

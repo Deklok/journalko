@@ -14,9 +14,12 @@ describe('first-start notice', () => {
     expect(PARAGRAPHS[0]).toContain('You use it at your own risk.');
   });
 
-  it('BUG-notice: the third paragraph names Report a bug as the one exception', () => {
+  it('APP-words: paragraph 3 says when the app goes online and what a bug report carries', () => {
     expect(PARAGRAPHS[2]).toBe(
-      "Your journal stays on this PC. JournalKO sends it nowhere. It asks the internet whether a newer version of itself exists, and when you press Send in Report a bug, it sends what you wrote and its diagnostic files to the developer. Nothing else leaves.",
+      "Your journal stays on this PC. The app goes online to ask Riot for your games and to look for a newer version. If you connect start.gg, it sends your profile link to journalko.com to get your tournament sets. If you send a bug report, the developer gets what you wrote, the app's log and a list of your sets, without player names.",
+    );
+    expect(es.firstParagraphs[2]).toBe(
+      'Tu diario se queda en esta PC. La app se conecta a internet para pedirle a Riot tus partidas y para buscar una versión nueva. Si conectas start.gg, manda el link de tu perfil a journalko.com para traer tus sets de torneo. Si envías un reporte de error, al desarrollador le llega lo que escribiste, el log de la app y una lista de tus sets, sin nombres de jugadores.',
     );
   });
 

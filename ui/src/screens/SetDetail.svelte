@@ -1,12 +1,12 @@
 <script lang="ts">
   import { t } from '../lib/i18n/lang.svelte';
   import { onMount } from 'svelte';
-  import { setDetail, onJournalChanged } from '../lib/api';
-  import type { SetDetail as Detail } from '../lib/types';
+  import { notThisOne, setDetail, onJournalChanged } from '../lib/api';
+  import type { SetDetail as Detail, SetTourney } from '../lib/types';
   import { latest } from '../lib/latest';
-  import VersusHeader from '../components/VersusHeader.svelte';
-  import SetLine from '../components/SetLine.svelte';
-  import Board from '../components/Board.svelte';
+  import Back from '../components/Back.svelte';
+  import SetTourneys from '../components/SetTourneys.svelte';
+  import SetView from '../components/SetView.svelte';
 
   let {
     seriesId,
@@ -31,11 +31,16 @@
   let failed = $state(false);
 
   let tiles = $derived(detail?.tiles ?? []);
-  let board = $derived(detail?.boards[scope] ?? null);
-  let note = $derived(detail?.notes[scope] ?? null);
-  // Scope 0 borrows the faces of the last game; scope n those of game n.
-  let tile = $derived(scope === 0 ? tiles[tiles.length - 1] : tiles[scope - 1]);
-  let fallback = $derived({ myFaces: tile?.myFaces ?? [], theirFaces: tile?.theirFaces ?? [] });
+
+  // The set's bracket sets, and those taken off it here, which keep their line until the page is left.
+  let tourneys: SetTourney[] = $state([]);
+  let removed: number[] = $state([]);
+
+  async function take(bracketSet: number, off: boolean) {
+    const was = removed;
+    removed = off ? [...was, bracketSet] : was.filter((one) => one !== bracketSet);
+    if (!(await notThisOne(bracketSet, !off))) removed = was;
+  }
 
   const asks = latest();
 
@@ -49,6 +54,10 @@
         return;
       }
       detail = d;
+      const there = d.tourneys ?? [];
+      const at = (of: SetTourney[], one: SetTourney) => of.some((other) => other.bracketSet === one.bracketSet);
+      const kept = tourneys.filter((one) => at(there, one) || removed.includes(one.bracketSet));
+      tourneys = [...kept, ...there.filter((one) => !at(kept, one))];
       failed = false;
       // Tells the app how many tiles there are, so Left and Right know where to stop.
       onscope(scope, d.tiles.length);
@@ -74,20 +83,15 @@
 </script>
 
 <section>
-  {#if showBack}<button class="back" onclick={onback}><span>{t().back}</span></button>{/if}
+  {#if showBack}<Back onclick={onback} />{/if}
   {#if failed}
     <div class="note">
       <p>{t().setUnreadable}</p>
       <button class="retry" onclick={load}><span>{t().tryAgain}</span></button>
     </div>
   {:else if detail}
-    <VersusHeader {board} {fallback} {scope} {onrival} />
-    <SetLine {tiles} {scope} onscope={(n) => onscope(n, tiles.length)} />
-    {#if board}
-      <Board {board} />
-    {:else if note}
-      <p class="note">{note}</p>
-    {/if}
+    {#snippet under()}<SetTourneys {tourneys} {removed} onremove={(id) => take(id, true)} onundo={(id) => take(id, false)} />{/snippet}
+    <SetView set={detail} {scope} onscope={(n) => onscope(n, tiles.length)} {onrival} {under} />
   {/if}
 </section>
 
@@ -98,41 +102,26 @@
     padding: 18px 16px 30px;
     box-sizing: border-box;
   }
-  .back,
   .retry {
-    background: none;
-    border: 0;
-    padding: 2px 0;
-    color: var(--dim);
+    padding: 6px 14px;
+    background: var(--panel2);
+    border: 1px solid var(--line);
+    color: var(--txt);
     font: italic 700 12px var(--disp);
     letter-spacing: 0.1em;
     text-transform: uppercase;
     cursor: pointer;
   }
-  .back:hover,
-  .retry:hover,
-  .back:focus-visible,
-  .retry:focus-visible {
-    color: var(--txt);
-  }
-  .back:focus-visible,
   .retry:focus-visible {
     outline: 1px solid var(--dim);
     outline-offset: 2px;
-  }
-  .back {
-    display: inline-block;
-    margin-bottom: 10px;
-  }
-  .retry {
-    background: var(--panel2);
-    border: 1px solid var(--line);
-    padding: 6px 14px;
-    color: var(--txt);
   }
   .note {
     color: var(--dim);
     text-align: center;
     margin: 32px 0;
+  }
+  :global(html.phone) section {
+    padding: 0 14px 30px;
   }
 </style>

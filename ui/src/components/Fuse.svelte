@@ -15,7 +15,7 @@
 
 {#if art && !failed}
   <span class="fuse known" style:--fc={art.colour}
-    ><img src="/fuses/{art.slug}.png" alt="" use:tooltip={label} onerror={() => (failed = true)} />{label}</span
+    ><img src="{import.meta.env.BASE_URL}fuses/{art.slug}.png" alt="" use:tooltip={label} onerror={() => (failed = true)} />{label}</span
   >
 {:else}
   <span class="fuse">{label}</span>
@@ -28,7 +28,7 @@
     gap: 6px;
     margin-top: 5px;
     color: var(--dim);
-    font: italic 700 10px var(--disp);
+    font: italic 700 var(--fuse, 10px) var(--disp);
     letter-spacing: 0.1em;
     text-transform: uppercase;
     white-space: nowrap;

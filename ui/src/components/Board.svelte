@@ -1,9 +1,10 @@
 <script lang="ts">
   import { t } from '../lib/i18n/lang.svelte';
-  import type { Board } from '../lib/types';
+  import type { Board, Card } from '../lib/types';
   import Face from './Face.svelte';
 
-  let { board }: { board: Board } = $props();
+  // `hidden`: said in place of the numbers of a player who has none here.
+  let { board, hidden = '' }: { board: Board; hidden?: string } = $props();
 
   // Cards are at least 88 px and grow to their longest champion stat name (Spanish runs longer) while
   // the panel has room; past that a name wraps. None is cut.
@@ -17,6 +18,15 @@
       .join(' '),
   );
   let hasSpecial = $derived([...board.left, ...board.right].some((c) => c.special.length > 0));
+
+  // Where a run of characters without numbers starts, and how long it is.
+  const hiddenRun = (cards: Card[], at: number) => {
+    const none = (c: Card | undefined) => c?.cells.length === 0;
+    if (!none(cards[at]) || none(cards[at - 1])) return 0;
+    const after = cards.slice(at).findIndex((c) => !none(c));
+    return after < 0 ? cards.length - at : after;
+  };
+  let totalOf = $derived({ mine: board.rows.some((row) => row.mine), theirs: board.rows.some((row) => row.theirs) });
 
   function side(lead: 'me' | 'them' | 'none', mine: boolean): string {
     if (lead === 'none') return '';
@@ -34,9 +44,9 @@
         {#if c.games}<small class="gl">{c.games}</small>{/if}
       </div>
     {/each}
-    <div class="tot hd">{board.myTotalLabel}</div>
+    <div class="tot hd">{totalOf.mine ? board.myTotalLabel : ''}</div>
     <div class="lb hd"></div>
-    <div class="tot hd">{board.theirTotalLabel}</div>
+    <div class="tot hd">{totalOf.theirs ? board.theirTotalLabel : ''}</div>
     {#each board.right as c}
       <div class="cd hd t">
         <Face face={c.face} size="lg" side="them" />
@@ -47,30 +57,38 @@
     {/each}
 
     {#each board.rows as row, i}
-      {#each board.left as c}
-        <div class="cd m"><span class:best={c.cells[i]?.best}>{c.cells[i]?.text ?? ''}</span></div>
-      {/each}
+      {@render numbers(board.left, i, 'm')}
       <div class="tot {side(row.lead, true)}">{row.mine}</div>
       <div class="lb">{row.label}</div>
       <div class="tot {side(row.lead, false)}">{row.theirs}</div>
-      {#each board.right as c}
-        <div class="cd t"><span class:best={c.cells[i]?.best}>{c.cells[i]?.text ?? ''}</span></div>
-      {/each}
+      {@render numbers(board.right, i, 't')}
     {/each}
 
     {#if hasSpecial}
-      {#each board.left as c}
+      {#each board.left.filter((c) => c.cells.length) as c}
         {@render special(c.special, 'm')}
       {/each}
       <div class="gap"></div>
       <div class="lb spl">{t().champSpecific}</div>
       <div class="gap"></div>
-      {#each board.right as c}
+      {#each board.right.filter((c) => c.cells.length) as c}
         {@render special(c.special, 't')}
       {/each}
     {/if}
   </div>
 </div>
+
+<!-- A run without numbers is one cell from the first row to the last. -->
+{#snippet numbers(cards: Card[], i: number, s: 'm' | 't')}
+  {#each cards as c, at}
+    {@const run = hiddenRun(cards, at)}
+    {#if c.cells.length}
+      <div class="cd {s}"><span class:best={c.cells[i]?.best}>{c.cells[i]?.text ?? ''}</span></div>
+    {:else if i === 0 && run}
+      <div class="cd no" style:grid-column="span {run}" style:grid-row="span {board.rows.length + (hasSpecial ? 1 : 0)}">{hidden}</div>
+    {/if}
+  {/each}
+{/snippet}
 
 {#snippet special(stats: [string, string][], s: 'm' | 't')}
   <div class="cd sp {s}" class:none={stats.length === 0}>
@@ -150,6 +168,17 @@
   }
   .cd.hd small.gl {
     color: var(--gold);
+  }
+  /* Its words wrap to the columns and don't widen them. */
+  .board > .cd.no {
+    contain: inline-size;
+    height: auto;
+    box-sizing: border-box;
+    padding: 8px;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: center;
   }
   .cd .best {
     display: inline-block;

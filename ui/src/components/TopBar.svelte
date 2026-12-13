@@ -1,8 +1,9 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { t } from '../lib/i18n/lang.svelte';
   import { tooltip } from '../lib/tooltip.svelte';
   import type { Tab } from '../lib/screen';
-  import { TABS } from '../lib/screen';
+  import { tabs } from '../lib/screen';
   import type { ShellView } from '../lib/types';
   import { sinceLabel } from '../lib/when';
   import { showPicker } from '../lib/account';
@@ -17,13 +18,22 @@
     onaccount,
     onfeedback,
     onabout,
+    note,
+    onfind,
+    finding = false,
   }: {
     shell: ShellView | null;
-    tab: Tab;
+    // None, while something that isn't a tab's is on screen.
+    tab: Tab | null;
     ontab: (tab: Tab) => void;
     onaccount: (id: string) => void;
     onfeedback: () => void;
     onabout: () => void;
+    // Shown in place of the account and the app's status.
+    note?: Snippet;
+    // Given: the bar ends in a magnifier.
+    onfind?: () => void;
+    finding?: boolean;
   } = $props();
 
   let status = $derived(shell?.status ?? '');
@@ -35,9 +45,9 @@
 
 <header class="bar">
   <div class="brand">JOURNAL<b>KO</b></div>
-  {#if TABS.length > 1}
+  {#if tabs().length > 1}
     <nav class="tabs" aria-label={t().tabsLabel}>
-      {#each TABS as tab_ (tab_)}
+      {#each tabs() as tab_ (tab_)}
         <button class:on={tab_ === tab} aria-current={tab_ === tab ? 'page' : undefined} onclick={() => ontab(tab_)}
           ><span>{t().tabs[tab_]}</span></button
         >
@@ -45,7 +55,9 @@
     </nav>
   {/if}
   <div class="who">
-    {#if shell && showPicker(shell.accounts)}
+    {#if note}
+      {@render note()}
+    {:else if shell && showPicker(shell.accounts)}
       <AccountPicker {shell} onpick={onaccount} />
     {:else if shell?.player || shell?.sinceMs}
       <div class="id">
@@ -53,10 +65,15 @@
         {#if shell?.sinceMs}<small>{t().trackingSince(sinceLabel(shell.sinceMs))}</small>{/if}
       </div>
     {/if}
-    <div class="status" class:busy class:problem use:tooltip={status}><i></i><span>{status}</span></div>
+    {#if !note}<div class="status" class:busy class:problem use:tooltip={status}><i></i><span>{status}</span></div>{/if}
     {#if shell?.canFeedback}<button class="pill" onclick={onfeedback}><span>{t().reportBug}</span></button>{/if}
     <button class="pill" onclick={onabout}><span>{t().about}</span></button>
     <LangSwitch />
+    {#if onfind}
+      <button class="find" class:on={finding} aria-label={t().web.findTitle} use:tooltip={t().web.findTitle} onclick={onfind}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 0 1 6.3 12.9l5.4 5.4-1.4 1.4-5.4-5.4A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z" /></svg>
+      </button>
+    {/if}
   </div>
 </header>
 
@@ -207,6 +224,34 @@
     border-color: var(--lime);
     color: var(--ink);
   }
+  /* A phone's menu holds the tabs, and Profile holds About. */
+  :global(html.phone) .tabs,
+  :global(html.phone) .pill {
+    display: none;
+  }
+  :global(html.phone) .bar,
+  :global(html.phone) .who {
+    flex-wrap: nowrap;
+    gap: 12px;
+  }
+  .find {
+    all: unset;
+    flex: none;
+    cursor: pointer;
+    margin: -8px;
+    padding: 8px;
+    line-height: 0;
+  }
+  .find svg {
+    width: 20px;
+    height: 20px;
+    fill: var(--txt);
+  }
+  .find:hover svg,
+  .find.on svg {
+    fill: var(--lime);
+  }
+  .find:focus-visible,
   .pill:focus-visible {
     outline: 1px solid var(--txt);
     outline-offset: 2px;

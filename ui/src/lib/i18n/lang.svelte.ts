@@ -2,6 +2,7 @@
 // (no remount: filters and scroll stay). A switch made in this window wins (it outlives a reload,
 // while the app's injected language is the one the window was opened in); then the app's injected
 // language; the dev preview takes `#lang=es`; otherwise English.
+import { WEB } from '../transport';
 import { en, type Words } from './en';
 import { es } from './es';
 
@@ -13,14 +14,18 @@ function initial(): Lang {
   if (switched) return switched;
   const injected = (window as { __JOURNALKO_LANG__?: unknown }).__JOURNALKO_LANG__;
   if (injected === 'en' || injected === 'es') return injected;
+  if (WEB && window.navigator.language.startsWith('es')) return 'es';
   return new URLSearchParams(window.location.hash.slice(1)).get('lang') === 'es' ? 'es' : 'en';
 }
 
 const SESSION_KEY = 'journalko-lang';
 
+// A browser keeps the choice for the next visit; the app stores it on its own side.
+const storage = () => (WEB ? window.localStorage : window.sessionStorage);
+
 function sessionLang(): Lang | null {
   try {
-    const kept = window.sessionStorage?.getItem(SESSION_KEY);
+    const kept = storage()?.getItem(SESSION_KEY);
     return kept === 'en' || kept === 'es' ? kept : null;
   } catch {
     // Storage refused: the injected language stands, as it did before any switch.
@@ -35,7 +40,7 @@ export function setLanguage(lang: Lang) {
   language.current = lang;
   if (typeof document !== 'undefined') document.documentElement.lang = lang;
   try {
-    if (typeof window !== 'undefined') window.sessionStorage?.setItem(SESSION_KEY, lang);
+    if (typeof window !== 'undefined') storage()?.setItem(SESSION_KEY, lang);
   } catch {
     // Storage refused: this run keeps the switch; only a reload of the page would lose it.
   }

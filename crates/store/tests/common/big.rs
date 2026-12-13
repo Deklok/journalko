@@ -32,6 +32,9 @@ pub struct BigSpec {
     /// `Some`: the journal for the download page's screenshots. `None` keeps the pinned output the budget
     /// tests measure.
     pub showcase: Option<Showcase>,
+    /// The demo's journal (`journalko.com/demo`): played by `DEMO_SELF` against 25 regulars and a few one-time
+    /// opponents, more sets toward the last day, every name tagged `#DEMO`. Needs a showcase.
+    pub demo: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +53,14 @@ pub const FULL: BigSpec = BigSpec {
     seed: 7,
     second_account_from_day: None,
     showcase: None,
+    demo: false,
 };
+/// About 120 sets and 40 training sessions: the public demo, opened without a login.
+pub const DEMO: BigSpec = BigSpec { sets: 120, games: 400, teams: 8, lab_sessions: 40, seed: 11, second_account_from_day: None, showcase: None, demo: true };
+/// The journal of a demo player who shares a profile.
+pub const DEMO_OTHER: BigSpec = BigSpec { sets: 30, games: 95, teams: 3, seed: 12, ..DEMO };
+/// The demo player's own id: no fixture's.
+pub const DEMO_SELF: &str = "demo-player-0000";
 /// `FULL` with its last third of days played by a second account (about 1,000 and 500 sets).
 pub const FULL_SPLIT: BigSpec = BigSpec { second_account_from_day: Some(60), ..FULL };
 
@@ -101,7 +111,8 @@ impl Rng {
     }
 }
 
-fn civil(days: i64) -> (i64, i64, i64) {
+/// The year, month and day that are `days` days after 1970-01-01.
+pub fn civil(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -227,7 +238,12 @@ fn plan(spec: &BigSpec, roster: &Roster) -> Vec<Set> {
     let mut clock = 0i64;
     let mut day = -1i64;
     for (i, size) in sizes.iter().enumerate() {
-        let this_day = i as i64 * DAYS / i64::from(spec.sets.max(1));
+        let this_day = if spec.demo {
+            // Thicker toward the last day, so today and this week have sets.
+            (DAYS as f64 * (i as f64 / f64::from(spec.sets)).sqrt()) as i64
+        } else {
+            i as i64 * DAYS / i64::from(spec.sets.max(1))
+        };
         if this_day != day {
             day = this_day;
             // Evenings: 16:00 UTC plus up to two hours.
@@ -269,7 +285,12 @@ fn plan(spec: &BigSpec, roster: &Roster) -> Vec<Set> {
         // An unused draw: removing it would move every later draw, and with them the pinned totals.
         let _ = rng.below(400);
         let r = opp.below(100);
-        let opponent = if r < 8 {
+        let opponent = if spec.demo && r < 80 {
+            1 + opp.below(25) as u32
+        } else if spec.demo {
+            fresh += 1;
+            999 + fresh
+        } else if r < 8 {
             1 + opp.below(4) as u32
         } else if r < 30 {
             5 + opp.below(40) as u32
@@ -289,6 +310,15 @@ fn plan(spec: &BigSpec, roster: &Roster) -> Vec<Set> {
     }
     if let (Some(_), Some(newest)) = (spec.showcase, sets.last_mut()) {
         for (game, won) in newest.games.iter_mut().zip(SHOWCASE_NEWEST) {
+            game.won = won;
+        }
+    }
+    // The demo's last Saturday: three sets of two brackets.
+    if spec.demo {
+        let saturday = sets.len() - 5..sets.len() - 2;
+        sets[saturday].iter_mut().for_each(|set| set.lobby = "private");
+        let newest = sets.len() - 3;
+        for (game, won) in sets[newest].games.iter_mut().zip([false, true, true, true]) {
             game.won = won;
         }
     }
@@ -322,6 +352,11 @@ fn opponent_name(spec: &BigSpec, opponent: u32) -> String {
     if spec.showcase.is_none() {
         return format!("Rival{opponent:04}");
     }
+    let name = showcase_name(opponent);
+    if spec.demo { format!("{name}#DEMO") } else { name }
+}
+
+fn showcase_name(opponent: u32) -> String {
     let index = opponent as usize % SHOWCASE_TAGS.len();
     let tag = SHOWCASE_TAGS[index];
     match opponent as usize / SHOWCASE_TAGS.len() {
@@ -577,7 +612,7 @@ pub fn write_big(data: &DataDir, spec: &BigSpec) -> BigCounts {
     let player_of = |set: &Set| match spec.second_account_from_day {
         // The second account has no name yet: the picker labels it by its region.
         Some(from) if day_index(set) as u32 >= from => (BIG_SECOND, None),
-        _ => (BIG_SELF, Some(spec.showcase.map_or("Owner", |s| s.player))),
+        _ => (if spec.demo { DEMO_SELF } else { BIG_SELF }, Some(spec.showcase.map_or("Owner", |s| s.player))),
     };
     for set in &sets {
         counts.sets += 1;

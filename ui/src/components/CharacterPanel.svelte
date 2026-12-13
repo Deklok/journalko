@@ -14,6 +14,7 @@
     onopen,
     onall,
     onrival,
+    mode,
   }: {
     detail: CharacterDetail;
     range: Range;
@@ -21,6 +22,7 @@
     onopen: (seriesId: string) => void;
     onall: () => void;
     onrival?: (id: string) => void;
+    mode?: string;
   } = $props();
 
   const SHOWN = 3;
@@ -34,7 +36,7 @@
   });
   let withRows = $derived(allWith ? detail.playedWith : detail.playedWith.slice(0, SHOWN));
   let againstRows = $derived(allAgainst ? detail.against : detail.against.slice(0, SHOWN));
-  let emptyText = $derived(t().noGamesWith(detail.face.name, range));
+  let emptyText = $derived(mode && range === 'all' ? t().noSetsInMode : t().noGamesWith(detail.face.name, range));
   const half = (record: string, i: number) => record.split('-')[i] ?? '';
 </script>
 
@@ -113,7 +115,7 @@
           {#if detail.setsTotal > 0}<button class="all" onclick={onall}>{t().allNArrow(fmt.format(detail.setsTotal))}</button>{/if}
         </div>
         {#each detail.setsRows as row (row.seriesId)}
-          <HistoryRow {row} showMine={false} {onopen} {onrival} compact dated />
+          <HistoryRow {row} showMine={false} {onopen} {onrival} {mode} compact dated />
         {/each}
       </div>
     </div>
@@ -323,5 +325,25 @@
     .blocks .sets {
       grid-column: 1 / -1;
     }
+  }
+  :global(html.phone) .head {
+    gap: 14px;
+    padding: 12px 14px;
+  }
+  :global(html.phone) .head > :global(.face) {
+    align-self: flex-start;
+    --px: 92px !important;
+  }
+  :global(html.phone) .share {
+    white-space: normal;
+  }
+  :global(html.phone) .seg button {
+    padding: 7px 9px;
+  }
+  :global(html.phone) h2 {
+    font-size: 30px;
+  }
+  :global(html.phone) .blocks {
+    grid-template-columns: minmax(0, 1fr);
   }
 </style>

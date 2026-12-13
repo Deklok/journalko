@@ -1,13 +1,15 @@
 //! Characters: the roster with a sort, and one character over 7 days, 30 days or all time.
 //! All time reads the kept totals; the two short ranges count the per-game rows by start time.
-//! The range changes the picked character's numbers, never the roster.
+//! The range changes the picked character's numbers, never the roster. A mode (`HistoryFilter::lobby`'s words)
+//! keeps only its sets in both, always from the per-game rows.
 
 use journal_core::ids::LogTime;
-use rusqlite::{params, OptionalExtension};
+use journal_core::roster::Roster;
+use crate::db::{params, OptionalExtension, Params, Row};
 use serde::{Deserialize, Serialize};
 
-use super::words::{played_in, special_label, stat_labels, view_word, Lang, ViewWord};
-use super::read::Reader;
+use super::words::{played_in, played_in_mode, special_label, stat_labels, view_word, Lang, ViewWord};
+use super::read::{in_mode, Reader};
 use super::text::{average, duration, pct, record, thousands, win_share};
 use super::{Face, HistoryRow};
 use crate::Result;
@@ -16,6 +18,9 @@ const DAY_MS: i64 = 86_400_000;
 /// Characters with fewer games go after the others in the win % sort.
 const WINRATE_MIN_GAMES: i64 = 5;
 const SETS_SHOWN: i64 = 6;
+/// Before a table's name: past the reader's account and its index. The sets of a mode are this account's already, and
+/// on a large journal one scan is faster than that index.
+const EVERY_ROW: &str = "main.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -49,10 +54,24 @@ pub struct RosterEntry {
     pub badge: Option<String>,
 }
 
+impl RosterEntry {
+    fn unplayed(slug: String, name: String) -> RosterEntry {
+        RosterEntry { key: slug.clone(), face: Face { slug, name }, played: false, badge: None }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CharactersView {
     pub roster: Vec<RosterEntry>,
+}
+
+impl CharactersView {
+    /// Without a journal: every character, none of them played.
+    pub fn empty() -> CharactersView {
+        let champions = Roster::bundled().champions();
+        CharactersView { roster: champions.into_iter().map(|(slug, name)| RosterEntry::unplayed(slug, name)).collect() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -132,7 +151,7 @@ fn combo(v: i64) -> String {
     if v <= 0 { "0".to_string() } else { format!("{v}+") }
 }
 
-fn unsigned(v: i64) -> u64 {
+pub(super) fn unsigned(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
 
@@ -157,13 +176,32 @@ impl Numbers {
     }
 }
 
+/// What a character's numbers are counted over: the sets of `mode` that started at `from` or later.
+struct Span<'a> {
+    from: i64,
+    mode: Option<&'a str>,
+    /// With a mode, the JSON list of its sets' ids: found once, because a detail asks for them in every query.
+    sets: Option<String>,
+}
+
+impl Span<'_> {
+    /// Whether the set `series` counts, as a condition; `sets` is bound as `?3`.
+    fn has(series: &str) -> String {
+        format!("(?3 IS NULL OR {series} IN (SELECT value FROM json_each(?3)))")
+    }
+
+    fn rows(&self) -> &'static str {
+        if self.sets.is_some() { EVERY_ROW } else { "" }
+    }
+}
+
 /// (key, won, games) for partners and opponents, most games first, then by name.
 type Pairs = Vec<(String, i64, i64)>;
 
 impl Reader {
     /// Every character of the roster (and any unknown one played), the played ones first in the
     /// sort's order, the rest after by name.
-    pub fn characters(&self, sort: CharSort) -> Result<CharactersView> {
+    pub fn characters(&self, sort: CharSort, mode: Option<&str>) -> Result<CharactersView> {
         struct Played {
             key: String,
             face: Face,
@@ -173,10 +211,17 @@ impl Reader {
             seconds: i64,
             last_at: i64,
         }
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT champ, games_won, games_lost, sets_won + sets_lost, seconds, last_at FROM char_totals",
-        )?;
-        let rows = stmt.query_map([], |r| {
+        let sql = match mode {
+            None => "SELECT champ, games_won, games_lost, sets_won + sets_lost, seconds, last_at FROM char_totals WHERE ?1 IS NULL".to_string(),
+            Some(_) => format!(
+                "SELECT champ, sum(won), sum(1 - won), count(DISTINCT CASE WHEN series_id IN \
+                   (SELECT series_id FROM {EVERY_ROW}set_summary WHERE result IN ('w', 'l')) THEN series_id END), \
+                   sum(seconds), max(started_at) FROM {EVERY_ROW}game_champs WHERE {} GROUP BY champ",
+                in_mode("series_id", "?1"),
+            ),
+        };
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![mode], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, i64>(5)?))
         })?;
         let mut played = Vec::new();
@@ -216,23 +261,24 @@ impl Reader {
             .collect();
         for (slug, name) in self.roster.champions() {
             if !played.iter().any(|p| p.key == slug) {
-                roster.push(RosterEntry { key: slug.clone(), face: Face { slug, name }, played: false, badge: None });
+                roster.push(RosterEntry::unplayed(slug, name));
             }
         }
         Ok(CharactersView { roster })
     }
 
     /// The picked character over `range`. `None` when the key is neither in the roster nor played.
-    pub fn character_detail(&self, slug: &str, range: Range, now: LogTime) -> Result<Option<CharacterDetail>> {
+    pub fn character_detail(&self, slug: &str, range: Range, now: LogTime, mode: Option<&str>) -> Result<Option<CharacterDetail>> {
         let known = self.roster.champions().iter().any(|(s, _)| s == slug)
             || self.conn.query_row("SELECT EXISTS(SELECT 1 FROM char_totals WHERE champ = ?1)", [slug], |r| r.get(0))?;
         if !known {
             return Ok(None);
         }
         let detail = match range {
-            Range::All => self.detail_from_kept(slug)?,
-            Range::Days7 => self.detail_from_rows(slug, now.0 - 7 * DAY_MS)?,
-            Range::Days30 => self.detail_from_rows(slug, now.0 - 30 * DAY_MS)?,
+            Range::All if mode.is_none() => self.detail_from_kept(slug)?,
+            Range::All => self.detail_from_rows(slug, &self.span(i64::MIN, mode)?)?,
+            Range::Days7 => self.detail_from_rows(slug, &self.span(now.0 - 7 * DAY_MS, mode)?)?,
+            Range::Days30 => self.detail_from_rows(slug, &self.span(now.0 - 30 * DAY_MS, mode)?)?,
         };
         Ok(Some(detail))
     }
@@ -265,33 +311,43 @@ impl Reader {
         let of: i64 = self.conn.query_row("SELECT count(*) FROM games WHERE summary = 'recorded'", [], |r| r.get(0))?;
         let specials = self.pairs_of(
             "SELECT name, total, games FROM char_special WHERE champ = ?1 ORDER BY name",
-            slug,
-            i64::MIN,
+            [slug],
             false,
         )?;
         let partners = self.pairs_of(
             "SELECT partner, games_won, games_won + games_lost FROM partner_totals WHERE champ = ?1",
-            slug,
-            i64::MIN,
+            [slug],
             true,
         )?;
         let against = self.pairs_of(
             "SELECT their_champ, games_won, games_won + games_lost FROM versus_totals WHERE champ = ?1",
-            slug,
-            i64::MIN,
+            [slug],
             true,
         )?;
-        self.detail(slug, &n, of, &specials, &partners, &against, i64::MIN)
+        self.detail(slug, &n, of, &specials, &partners, &against, &Span { from: i64::MIN, mode: None, sets: None })
     }
 
-    /// The same detail counted from the per-game rows that started at `from` or later.
-    pub(crate) fn detail_from_rows(&self, slug: &str, from: i64) -> Result<CharacterDetail> {
-        let mut n = self.conn.query_row(
+    fn span<'a>(&self, from: i64, mode: Option<&'a str>) -> Result<Span<'a>> {
+        let ids = format!("SELECT json_group_array(series_id) FROM sets WHERE {}", in_mode("series_id", "?1"));
+        let sets = mode.map(|mode| self.conn.query_row(&ids, [mode], |r| r.get(0))).transpose()?;
+        Ok(Span { from, mode, sets })
+    }
+
+    /// The same detail counted from the per-game rows of `span`.
+    fn detail_from_rows(&self, slug: &str, span: &Span) -> Result<CharacterDetail> {
+        let (rows, of_mode) = (span.rows(), Span::has("series_id"));
+        let played = format!(
+            "(?3 IS NULL OR game_id IN (SELECT game_id FROM {rows}game_champs WHERE champ = ?1 AND started_at >= ?2 AND {of_mode}))"
+        );
+        let numbers = format!(
             "SELECT coalesce(sum(won), 0), coalesce(sum(1 - won), 0), coalesce(sum(seconds), 0), coalesce(sum(damage), 0), \
                coalesce(sum(clean_hits), 0), coalesce(sum(punish_hits), 0), coalesce(sum(throws), 0), \
                coalesce(sum(saves), 0), coalesce(max(max_combo), 0) \
-             FROM game_champs WHERE champ = ?1 AND started_at >= ?2",
-            params![slug, from],
+             FROM {rows}game_champs WHERE champ = ?1 AND started_at >= ?2 AND {of_mode}"
+        );
+        let mut n = self.conn.query_row(
+            &numbers,
+            params![slug, span.from, &span.sets],
             |r| {
                 Ok(Numbers {
                     games_won: r.get(0)?,
@@ -307,54 +363,45 @@ impl Reader {
                 })
             },
         )?;
-        (n.sets_won, n.sets_lost) = self.conn.query_row(
+        let sets = format!(
             "SELECT coalesce(sum(s.result = 'w'), 0), coalesce(sum(s.result = 'l'), 0) FROM set_summary s \
              WHERE s.started_at >= ?2 AND EXISTS(SELECT 1 FROM set_tags t WHERE t.series_id = s.series_id \
-               AND t.kind = 'mine' AND t.value = ?1)",
-            params![slug, from],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let of: i64 = if from == i64::MIN {
-            self.conn.query_row("SELECT count(*) FROM games WHERE summary = 'recorded'", [], |r| r.get(0))?
-        } else {
-            self.conn.query_row(
-                "SELECT count(DISTINCT game_id) FROM game_champs WHERE started_at >= ?1",
-                [from],
-                |r| r.get(0),
-            )?
-        };
+               AND t.kind = 'mine' AND t.value = ?1) AND {}",
+            Span::has("s.series_id")
+        );
+        (n.sets_won, n.sets_lost) = self.conn.query_row(&sets, params![slug, span.from, &span.sets], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let recorded = format!("SELECT count(DISTINCT game_id) FROM {rows}game_champs WHERE started_at >= ?2 AND {of_mode}");
+        let of: i64 = self.conn.query_row(&recorded, params![slug, span.from, &span.sets], |r| r.get(0))?;
         let specials = self.pairs_of(
-            "SELECT name, sum(value), count(*) FROM game_special WHERE champ = ?1 AND started_at >= ?2 GROUP BY name ORDER BY name",
-            slug,
-            from,
+            &format!(
+                "SELECT name, sum(value), count(*) FROM {rows}game_special WHERE champ = ?1 AND started_at >= ?2 AND {played} \
+                 GROUP BY name ORDER BY name"
+            ),
+            params![slug, span.from, &span.sets],
             false,
         )?;
         let partners = self.pairs_of(
-            "SELECT partner, sum(won), count(*) FROM game_champs WHERE champ = ?1 AND started_at >= ?2 \
-             AND partner IS NOT NULL GROUP BY partner",
-            slug,
-            from,
+            &format!(
+                "SELECT partner, sum(won), count(*) FROM {rows}game_champs WHERE champ = ?1 AND started_at >= ?2 \
+                 AND partner IS NOT NULL AND {of_mode} GROUP BY partner"
+            ),
+            params![slug, span.from, &span.sets],
             true,
         )?;
         let against = self.pairs_of(
-            "SELECT their_champ, sum(won), count(*) FROM game_versus WHERE champ = ?1 AND started_at >= ?2 GROUP BY their_champ",
-            slug,
-            from,
+            &format!(
+                "SELECT their_champ, sum(won), count(*) FROM {rows}game_versus WHERE champ = ?1 AND started_at >= ?2 AND {played} \
+                 GROUP BY their_champ"
+            ),
+            params![slug, span.from, &span.sets],
             true,
         )?;
-        self.detail(slug, &n, of, &specials, &partners, &against, from)
+        self.detail(slug, &n, of, &specials, &partners, &against, span)
     }
 
-    /// Runs a (key, number, number) query for `slug` (and `from` when the query has `?2`). With
-    /// `by_games` the rows come back most games first, then by display name.
-    fn pairs_of(&self, sql: &str, slug: &str, from: i64, by_games: bool) -> Result<Pairs> {
-        let mut stmt = self.conn.prepare_cached(sql)?;
-        let map = |r: &rusqlite::Row<'_>| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?));
-        let mut out: Pairs = if sql.contains("?2") {
-            stmt.query_map(params![slug, from], map)?.collect::<rusqlite::Result<_>>()?
-        } else {
-            stmt.query_map([slug], map)?.collect::<rusqlite::Result<_>>()?
-        };
+    /// Runs a (key, number, number) query. With `by_games` the rows come back most games first, then by display name.
+    fn pairs_of(&self, sql: &str, params: impl Params, by_games: bool) -> Result<Pairs> {
+        let mut out: Pairs = self.conn.rows(sql, params, |r: &Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         if by_games {
             let name = |k: &str| self.face_of_key(k).name;
             out.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| name(&a.0).cmp(&name(&b.0))).then_with(|| a.0.cmp(&b.0)));
@@ -362,13 +409,15 @@ impl Reader {
         Ok(out)
     }
 
-    /// The fuse used most with each partner of `slug` since `from` (ties: the name that sorts first).
-    fn partner_fuses(&self, slug: &str, from: i64) -> Result<Vec<(String, String)>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT partner, fuse, count(*) FROM game_champs WHERE champ = ?1 AND started_at >= ?2 \
-             AND partner IS NOT NULL AND fuse IS NOT NULL GROUP BY partner, fuse",
-        )?;
-        let rows = stmt.query_map(params![slug, from], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?;
+    /// The fuse used most with each partner of `slug` over `span` (ties: the name that sorts first).
+    fn partner_fuses(&self, slug: &str, span: &Span) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT partner, fuse, count(*) FROM {}game_champs WHERE champ = ?1 AND started_at >= ?2 \
+             AND partner IS NOT NULL AND fuse IS NOT NULL AND {} GROUP BY partner, fuse",
+            span.rows(),
+            Span::has("series_id")
+        ))?;
+        let rows = stmt.query_map(params![slug, span.from, &span.sets], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?;
         let mut best: Vec<(String, String, i64)> = Vec::new();
         for row in rows {
             let (partner, fuse, n) = row?;
@@ -383,7 +432,7 @@ impl Reader {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn detail(&self, slug: &str, n: &Numbers, of: i64, specials: &Pairs, partners: &Pairs, against: &Pairs, from: i64) -> Result<CharacterDetail> {
+    fn detail(&self, slug: &str, n: &Numbers, of: i64, specials: &Pairs, partners: &Pairs, against: &Pairs, span: &Span) -> Result<CharacterDetail> {
         let games = n.games();
         let g = unsigned(games);
         let [damage, hits, punishes, _, throws, saves, _] = stat_labels(self.lang);
@@ -400,7 +449,7 @@ impl Reader {
             };
             per_game.push(Stat { label: label.into(), value: average(unsigned(*total), unsigned(*games)) });
         }
-        let fuses = self.partner_fuses(slug, from)?;
+        let fuses = self.partner_fuses(slug, span)?;
         let played_with = partners
             .iter()
             .map(|(key, won, games)| PartnerRow {
@@ -424,11 +473,17 @@ impl Reader {
                 win: win_share(unsigned(*won), unsigned(games - won)),
             })
             .collect();
-        let (sets_rows, sets_total) = self.sets_with(slug, from)?;
+        let (sets_rows, sets_total) = self.sets_with(slug, span)?;
         Ok(CharacterDetail {
             key: slug.to_string(),
             face: self.face_of_key(slug),
-            share: share(g, unsigned(of), self.lang),
+            share: match span.mode {
+                Some(mode) if of > 0 => {
+                    let series = self.series_name(mode)?.unwrap_or_default();
+                    played_in_mode((g > 0).then(|| thousands(g)).as_deref(), &thousands(unsigned(of)), mode, &series, self.lang)
+                }
+                _ => share(g, unsigned(of), self.lang),
+            },
             sets: record(unsigned(n.sets_won), unsigned(n.sets_lost)),
             sets_pct: pct(unsigned(n.sets_won), unsigned(n.sets_lost)),
             games: record(unsigned(n.games_won), unsigned(n.games_lost)),
@@ -437,7 +492,7 @@ impl Reader {
             games_win: win_share(unsigned(n.games_won), unsigned(n.games_lost)),
             on_point: duration(unsigned(n.seconds)),
             best_combo: combo(n.best_combo),
-            lab: self.character_lab(slug, from)?,
+            lab: if span.mode.is_none() { self.character_lab(slug, span.from)? } else { None },
             per_game,
             played_with,
             against,
@@ -447,31 +502,31 @@ impl Reader {
         })
     }
 
-    /// Active lab time of every session since `from` whose point or assist is `slug`; `None` with none.
+    /// Active lab time of every session since `from` with `slug` on the team; `None` with none.
     /// Read from `lab_games` (one row per training game; online training stores one per reset), not from a kept table.
     fn character_lab(&self, slug: &str, from: i64) -> Result<Option<String>> {
         let ms: i64 = self.conn.query_row(
-            "SELECT coalesce(sum(active_ms), 0) FROM lab_games WHERE (point = ?1 OR assist = ?1) AND started_at >= ?2",
+            "SELECT coalesce(sum(active_ms), 0) FROM lab_games WHERE instr('+' || team || '+', '+' || ?1 || '+') > 0 AND started_at >= ?2",
             params![slug, from],
             |r| r.get(0),
         )?;
         Ok((ms > 0).then(|| super::training::lab_text(ms)))
     }
 
-    /// The newest sets since `from` with `slug` on the player's side, and how many there are all time.
-    fn sets_with(&self, slug: &str, from: i64) -> Result<(Vec<HistoryRow>, u32)> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT s.series_id, s.started_at, s.closed_at IS NOT NULL FROM set_tags t JOIN sets s ON s.series_id = t.series_id \
-             WHERE t.kind = 'mine' AND t.value = ?1 AND s.started_at >= ?2 ORDER BY s.started_at DESC, s.series_id LIMIT ?3",
-        )?;
+    /// The newest sets of `span` with `slug` on the player's side, and how many there are all time.
+    fn sets_with(&self, slug: &str, span: &Span) -> Result<(Vec<HistoryRow>, u32)> {
+        let with_slug = format!(
+            "FROM set_tags t JOIN sets s ON s.series_id = t.series_id WHERE t.kind = 'mine' AND t.value = ?1 AND {}",
+            Span::has("s.series_id")
+        );
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT s.series_id, s.started_at, s.closed_at IS NOT NULL {with_slug} AND s.started_at >= ?2 \
+             ORDER BY s.started_at DESC, s.series_id LIMIT ?4"
+        ))?;
         let found = stmt
-            .query_map(params![slug, from, SETS_SHOWN], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, bool>(2)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let total: i64 = self.conn.query_row(
-            "SELECT count(*) FROM set_tags t JOIN sets s ON s.series_id = t.series_id WHERE t.kind = 'mine' AND t.value = ?1",
-            [slug],
-            |r| r.get(0),
-        )?;
+            .query_map(params![slug, span.from, &span.sets, SETS_SHOWN], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, bool>(2)?)))?
+            .collect::<Result<Vec<_>>>()?;
+        let total: i64 = self.conn.query_row(&format!("SELECT count(*) {with_slug}"), params![slug, span.from, &span.sets], |r| r.get(0))?;
         let facts = self.facts(&found)?;
         let names = self.names_of(&facts)?;
         let rows = facts.iter().map(|s| super::history_row(s, &names, &self.roster, self.lang)).collect();
@@ -506,6 +561,15 @@ mod tests {
     }
 
     #[test]
+    fn jug_lab_the_second_character_of_a_juggernaut_team_has_no_lab_time() {
+        let (tmp, mut j) = fresh();
+        lab(&mut j, "l1", Some("warwick"), Some("sett"), Some("juggernaut"), NOW - DAY, 30 * 60_000);
+        lab(&mut j, "l2", Some("warwick"), Some("sett"), Some("2x-assist"), NOW - 2 * DAY, 20 * 60_000);
+        let r = reader(&tmp);
+        assert_eq!([r.character_lab("warwick", 0).unwrap(), r.character_lab("sett", 0).unwrap()], [Some("50m".into()), Some("20m".into())]);
+    }
+
+    #[test]
     fn a_character_has_lab_time_in_range() {
         let (tmp, mut j) = fresh();
         three_ranges(&mut j);
@@ -514,7 +578,7 @@ mod tests {
         lab(&mut j, "l2", Some("yasuo"), Some("lux"), None, NOW - 20 * DAY, 20 * min);
         lab(&mut j, "l3", Some("sett"), None, None, NOW - 3 * DAY, 5 * min);
         let r = reader(&tmp);
-        let lab_of = |slug: &str, range: Range| r.character_detail(slug, range, LogTime(NOW)).unwrap().unwrap().lab;
+        let lab_of = |slug: &str, range: Range| r.character_detail(slug, range, LogTime(NOW), None).unwrap().unwrap().lab;
         assert_eq!(lab_of("lux", Range::Days7).as_deref(), Some("30m"));
         assert_eq!(lab_of("lux", Range::Days30).as_deref(), Some("50m"));
         assert_eq!(lab_of("lux", Range::All).as_deref(), Some("50m"));
@@ -528,7 +592,7 @@ mod tests {
     fn the_roster_lists_every_character_played_first() {
         let (tmp, mut j) = fresh();
         three_ranges(&mut j);
-        let view = reader(&tmp).characters(CharSort::Games).unwrap();
+        let view = reader(&tmp).characters(CharSort::Games, None).unwrap();
         assert_eq!(view.roster.len(), 18);
         let slugs: Vec<&str> = view.roster.iter().map(|e| e.face.slug.as_str()).collect();
         assert_eq!(&slugs[..5], ["lux", "thresh", "sett", "blitzcrank", "jinx"]);
@@ -546,13 +610,13 @@ mod tests {
         three_ranges(&mut j);
         let r = reader(&tmp);
         let first = |sort| {
-            let v = r.characters(sort).unwrap();
+            let v = r.characters(sort, None).unwrap();
             (v.roster[0].face.slug.clone(), v.roster[0].badge.clone())
         };
         assert_eq!(first(CharSort::Games), ("lux".into(), Some("6".into())));
         assert_eq!(first(CharSort::Sets), ("lux".into(), Some("3".into())));
         assert_eq!(first(CharSort::Time), ("lux".into(), Some("6m".into())));
-        let recent = r.characters(CharSort::Recent).unwrap();
+        let recent = r.characters(CharSort::Recent, None).unwrap();
         let order: Vec<&str> = recent.roster.iter().take(5).map(|e| e.face.slug.as_str()).collect();
         assert_eq!(order, ["lux", "thresh", "sett", "blitzcrank", "jinx"], "newest first; ties by name");
         assert!(recent.roster.iter().all(|e| e.badge.is_none()));
@@ -564,7 +628,7 @@ mod tests {
         // Thresh: 20 games at 40%; Jinx: 4 games at 100%.
         play_set(&mut j, "a", NOW - DAY, &games("a", 20, ["thresh", "braum"], OPP, 8), true);
         play_set(&mut j, "b", NOW - DAY + 3_600_000, &games("b", 4, ["jinx", "ahri"], OPP, 4), true);
-        let v = reader(&tmp).characters(CharSort::Winrate).unwrap();
+        let v = reader(&tmp).characters(CharSort::Winrate, None).unwrap();
         let order: Vec<(&str, Option<&str>)> =
             v.roster.iter().take(4).map(|e| (e.face.slug.as_str(), e.badge.as_deref())).collect();
         assert_eq!(order, [("braum", Some("40%")), ("thresh", Some("40%")), ("ahri", Some("100%")), ("jinx", Some("100%"))]);
@@ -575,7 +639,7 @@ mod tests {
         let (tmp, mut j) = fresh();
         three_ranges(&mut j);
         let r = reader(&tmp);
-        let d = |range| r.character_detail("lux", range, LogTime(NOW)).unwrap().unwrap();
+        let d = |range| r.character_detail("lux", range, LogTime(NOW), None).unwrap().unwrap();
         let (d7, d30, all) = (d(Range::Days7), d(Range::Days30), d(Range::All));
         assert_eq!((d7.sets.as_str(), d7.games.as_str()), ("1-0", "1-0"));
         assert_eq!((d30.sets.as_str(), d30.games.as_str()), ("1-1", "1-2"));
@@ -601,10 +665,10 @@ mod tests {
         three_ranges(&mut j);
         play_set(&mut j, "duo", NOW - 3 * DAY, &[duo("duo-0", "duo", "lux", false)], true);
         let r = reader(&tmp);
-        for entry in r.characters(CharSort::Games).unwrap().roster.iter().filter(|e| e.played) {
+        for entry in r.characters(CharSort::Games, None).unwrap().roster.iter().filter(|e| e.played) {
             let slug = &entry.face.slug;
-            let kept = r.character_detail(slug, Range::All, LogTime(NOW)).unwrap().unwrap();
-            let rows = r.detail_from_rows(slug, i64::MIN).unwrap();
+            let kept = r.character_detail(slug, Range::All, LogTime(NOW), None).unwrap().unwrap();
+            let rows = r.detail_from_rows(slug, &r.span(i64::MIN, None).unwrap()).unwrap();
             assert_eq!(kept, rows, "{slug}");
         }
     }
@@ -617,7 +681,7 @@ mod tests {
         play_set(&mut j, "a", NOW - DAY, &[g], true);
         let r = reader(&tmp);
         for range in [Range::All, Range::Days7] {
-            let d = r.character_detail("akali", range, LogTime(NOW)).unwrap().unwrap();
+            let d = r.character_detail("akali", range, LogTime(NOW), None).unwrap().unwrap();
             let rows: Vec<(&str, &str)> = d.per_game.iter().map(|s| (s.label.as_str(), s.value.as_str())).collect();
             assert_eq!(rows[1].0, "Hits", "{range:?}");
             assert_eq!(rows[5..], [("Kunai hits", "4.0")], "{range:?}");
@@ -628,7 +692,7 @@ mod tests {
     fn per_game_lists_the_fixed_stats_then_specials() {
         let (tmp, mut j) = fresh();
         three_ranges(&mut j);
-        let d = reader(&tmp).character_detail("thresh", Range::All, LogTime(NOW)).unwrap().unwrap();
+        let d = reader(&tmp).character_detail("thresh", Range::All, LogTime(NOW), None).unwrap().unwrap();
         let labels: Vec<&str> = d.per_game.iter().map(|s| s.label.as_str()).collect();
         assert_eq!(labels, ["Damage", "Hits", "Punishes", "Throws", "Dyn. saves", "Hooks landed"]);
         let values: Vec<&str> = d.per_game.iter().map(|s| s.value.as_str()).collect();
@@ -641,7 +705,7 @@ mod tests {
     fn against_is_most_faced_first_and_partners_carry_their_fuse() {
         let (tmp, mut j) = fresh();
         three_ranges(&mut j);
-        let d = reader(&tmp).character_detail("lux", Range::All, LogTime(NOW)).unwrap().unwrap();
+        let d = reader(&tmp).character_detail("lux", Range::All, LogTime(NOW), None).unwrap().unwrap();
         let against: Vec<(&str, &str, &str, Option<&str>)> = d
             .against
             .iter()
@@ -662,7 +726,7 @@ mod tests {
         let (tmp, mut j) = fresh();
         three_ranges(&mut j);
         let r = reader(&tmp);
-        let jinx = r.character_detail("jinx", Range::Days30, LogTime(NOW)).unwrap().unwrap();
+        let jinx = r.character_detail("jinx", Range::Days30, LogTime(NOW), None).unwrap().unwrap();
         assert!(jinx.empty);
         assert_eq!((jinx.sets.as_str(), jinx.games.as_str()), ("0-0", "0-0"));
         assert_eq!((jinx.sets_pct.clone(), jinx.games_pct.clone()), (None, None));
@@ -671,14 +735,14 @@ mod tests {
         assert_eq!((jinx.on_point.as_str(), jinx.best_combo.as_str()), ("0m", "0"));
         assert_eq!(jinx.sets_total, 1, "the button still opens Jinx's one set, from 50 days ago");
         assert!(jinx.per_game.iter().all(|s| s.value == "0"), "{:?}", jinx.per_game);
-        let teemo = r.character_detail("teemo", Range::All, LogTime(NOW)).unwrap().unwrap();
+        let teemo = r.character_detail("teemo", Range::All, LogTime(NOW), None).unwrap().unwrap();
         assert!(teemo.empty);
         assert_eq!(teemo.share, "Played in none of your 7 games");
-        assert!(r.character_detail("nobody", Range::All, LogTime(NOW)).unwrap().is_none());
+        assert!(r.character_detail("nobody", Range::All, LogTime(NOW), None).unwrap().is_none());
         let (tmp2, _j2) = fresh();
         let empty = reader(&tmp2);
-        assert!(empty.characters(CharSort::Games).unwrap().roster.iter().all(|e| !e.played));
-        assert_eq!(empty.character_detail("lux", Range::All, LogTime(NOW)).unwrap().unwrap().share, "No games recorded yet");
+        assert!(empty.characters(CharSort::Games, None).unwrap().roster.iter().all(|e| !e.played));
+        assert_eq!(empty.character_detail("lux", Range::All, LogTime(NOW), None).unwrap().unwrap().share, "No games recorded yet");
     }
 
     #[test]
@@ -694,7 +758,7 @@ mod tests {
         play_set(&mut j, "a", NOW - DAY, &[a], true);
         play_set(&mut j, "b", NOW - DAY + 3_600_000, &[b], true);
         let r = reader(&tmp);
-        let roster = r.characters(CharSort::Games).unwrap().roster;
+        let roster = r.characters(CharSort::Games, None).unwrap().roster;
         let mut keys: Vec<&str> = roster.iter().map(|e| e.key.as_str()).collect();
         let n = keys.len();
         keys.sort_unstable();
@@ -704,10 +768,10 @@ mod tests {
         assert_eq!(unknowns.len(), 2);
         for e in &unknowns {
             assert_eq!(e.face.slug, "unknown");
-            let d = r.character_detail(&e.key, Range::All, LogTime(NOW)).unwrap();
+            let d = r.character_detail(&e.key, Range::All, LogTime(NOW), None).unwrap();
             assert!(d.is_some_and(|d| d.key == e.key && !d.empty), "{} opens", e.key);
         }
-        let lux = r.character_detail("lux", Range::All, LogTime(NOW)).unwrap().unwrap();
+        let lux = r.character_detail("lux", Range::All, LogTime(NOW), None).unwrap().unwrap();
         let partners: Vec<&str> = lux.played_with.iter().map(|p| p.key.as_str()).collect();
         assert_eq!(partners.len(), 2);
         assert_ne!(partners[0], partners[1]);
@@ -726,8 +790,48 @@ mod tests {
         let filter = crate::views::HistoryFilter { character: Some("lux".into()), mine: true, ..Default::default() };
         let opened = r.history_page(None, 50, LogTime(NOW), &filter).unwrap().rows.len() as u32;
         for range in [Range::Days7, Range::Days30, Range::All] {
-            assert_eq!(r.character_detail("lux", range, LogTime(NOW)).unwrap().unwrap().sets_total, opened);
+            assert_eq!(r.character_detail("lux", range, LogTime(NOW), None).unwrap().unwrap().sets_total, opened);
         }
+    }
+
+    #[test]
+    fn trn_chars_a_mode_counts_as_a_journal_of_its_sets_alone() {
+        let (tmp, _j) = every_mode(None);
+        let r = reader(&tmp);
+        for mode in EVERY_MODE {
+            let (lone_tmp, _lone) = every_mode(Some(mode));
+            let lone = reader(&lone_tmp);
+            for sort in [CharSort::Games, CharSort::Sets, CharSort::Winrate, CharSort::Time, CharSort::Recent] {
+                assert_eq!(r.characters(sort, Some(mode)).unwrap(), lone.characters(sort, None).unwrap(), "{mode} {sort:?}");
+            }
+            for slug in ["lux", "thresh", "sett", "ahri", "vi", "teemo"] {
+                for range in [Range::Days7, Range::Days30, Range::All] {
+                    let of_mode = r.character_detail(slug, range, LogTime(NOW), Some(mode)).unwrap().unwrap();
+                    let mut alone = lone.character_detail(slug, range, LogTime(NOW), None).unwrap().unwrap();
+                    alone.share.clone_from(&of_mode.share);
+                    assert_eq!(of_mode, alone, "{mode} {slug} {range:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn trn_chars_the_small_line_names_the_mode() {
+        let (tmp, _j) = every_mode(None);
+        let mut r = reader(&tmp);
+        let mut share = |lang, slug: &str, range, mode: &str| {
+            r.use_lang(lang);
+            r.character_detail(slug, range, LogTime(NOW), Some(mode)).unwrap().unwrap().share
+        };
+        assert_eq!(share(Lang::En, "thresh", Range::All, "tournament"), "Played in 3 of your 7 tournament games");
+        assert_eq!(share(Lang::Es, "thresh", Range::All, "tournament"), "Jugado en 3 de tus 7 partidas de torneo");
+        assert_eq!(share(Lang::En, "lux", Range::All, "series:open"), "Played in 4 of your 4 games at OPEN");
+        assert_eq!(share(Lang::Es, "lux", Range::All, "series:open"), "Jugado en 4 de tus 4 partidas en OPEN");
+        assert_eq!(share(Lang::En, "ahri", Range::All, "casual"), "Played in 5 of your 10 casual games");
+        assert_eq!(share(Lang::Es, "ahri", Range::All, "casual"), "Jugado en 5 de tus 10 partidas casuales");
+        assert_eq!(share(Lang::En, "ahri", Range::All, "private"), "Played in none of your 9 private games");
+        assert_eq!(share(Lang::Es, "ahri", Range::All, "private"), "Jugado en ninguna de tus 9 partidas privadas");
+        assert_eq!(share(Lang::En, "lux", Range::Days7, "private"), "No games recorded yet");
     }
 
     #[test]

@@ -230,4 +230,25 @@
   .now .lbl {
     color: var(--lime);
   }
+  :global(html.phone) .days {
+    padding: 12px 14px;
+  }
+  :global(html.phone) .head {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  :global(html.phone) .h,
+  :global(html.phone) .line {
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+  :global(html.phone) .line b {
+    font-size: 13px;
+  }
+  :global(html.phone) .line {
+    white-space: normal;
+  }
+  :global(html.phone) .cols {
+    gap: 4px;
+  }
 </style>

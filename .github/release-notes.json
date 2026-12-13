@@ -1,4 +1,8 @@
 {
+  "1.1.0": {
+    "en": "New: connect start.gg in About to mark your tournament sets. Fixed: Juggernaut counts only your point; matches that never started are out.",
+    "es": "Nuevo: conecta start.gg en Acerca de y marca tus sets de torneo. Corregido: Juggernaut cuenta solo a tu point; las que no empezaron, fuera."
+  },
   "1.0.0": {
     "en": "First public release.",
     "es": "Primera versión pública."

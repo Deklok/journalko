@@ -168,4 +168,31 @@
       min-width: 0;
     }
   }
+  /* The totals, then the teams and the sessions, then the calendar. */
+  :global(html.phone) .training {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  :global(html.phone) .right {
+    display: contents;
+  }
+  :global(html.phone) .right :global(.cal) {
+    flex: none;
+  }
+  :global(html.phone) .totals {
+    order: -1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  :global(html.phone) .total {
+    padding: 10px;
+  }
+  /* Without room for its name, only the fuse's icon: the name wraps below the one line shown. */
+  :global(html.phone) .training :global(.row .fuse .fuse) {
+    flex-wrap: wrap;
+    height: 28px;
+    overflow: hidden;
+    letter-spacing: 0.04em;
+  }
 </style>

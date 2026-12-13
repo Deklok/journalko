@@ -18,6 +18,8 @@ export type HistoryRow = {
   lobby: string | null;
   // The lobby itself: what the UI decides by (the private icon), whatever the words.
   lobbyKind: LobbyKind | null;
+  // The bracket sets it was, as they were reported. The web's only.
+  tourneys?: SetTourney[];
   theirFaces: Face[];
   theirNames: string[];
   // Player ids of theirNames, same order, lower case.
@@ -37,7 +39,8 @@ export type HistoryFilter = {
   // The chip's label only; the Rust side ignores it.
   opponentName?: string;
   result?: 'win' | 'loss';
-  lobby?: 'casual' | 'private';
+  // `casual`, `private`, `tournament` or `series:<key>`.
+  lobby?: string;
   character?: string;
   // With `character`: only sets where the player played it.
   mine?: boolean;
@@ -59,6 +62,12 @@ export type ShellView = {
   sinceMs: number | null;
   sets: number;
   roster: Face[];
+  // The tournament series there are sets of, the newest first.
+  series?: SeriesName[];
+  // Another number when the bracket sets are others; none without any.
+  marks?: number;
+  // The app can ask for bracket sets, and no start.gg profile is connected.
+  startggToConnect: boolean;
   status: string;
   // What the status is; the bar's dot reads this, never the words.
   statusKind: 'watching' | 'gameRunning' | 'fetching' | 'problem';
@@ -73,6 +82,15 @@ export type ShellView = {
   update: { version: string; notes: string | null; installing: boolean } | null;
 };
 
+// A connected start.gg profile, and what was found with it. Mirrors Shown in crates/store/src/marks.rs. `profile`: its
+// address, with no `https://`. `unknown`: not connected, start.gg has no such profile.
+// `shared`: the web's only, a linked app has this connection too.
+export type Startgg = { profile: string; sets: number; tourneys: number; looking: boolean; trouble: boolean; unknown?: boolean; shared?: boolean };
+
+// Mirrors StartggInfo in crates/app/src/startgg.rs. `canConnect`: this copy has somewhere to ask.
+// `shared`: the web account has the same connection.
+export type StartggInfo = { canConnect: boolean; startgg: Startgg | null; shared: boolean };
+
 export type Banner = { text: string };
 
 // What About shows. `checking`: a check is out, the button waits. `found`: a version on offer or
@@ -83,6 +101,17 @@ export type AboutInfo = {
   checking: boolean;
   lastResult: 'none' | 'newest' | 'failed';
   found: string | null;
+};
+
+// The link to a web account. Mirrors LinkInfo in crates/app/src/link.rs.
+export type LinkInfo = {
+  canLink: boolean;
+  state: 'none' | 'asking' | 'linking' | 'waiting' | 'linked' | 'refused';
+  riotId: string | null;
+  // The question's, only while `asking`.
+  address: string | null;
+  // How the last attempt to link ended, when it did without a link.
+  failed: 'late' | 'failed' | null;
 };
 
 export type HistoryPage = {
@@ -138,24 +167,27 @@ export type SetDetail = {
   tiles: Tile[];
   boards: (Board | null)[];
   notes: (string | null)[];
+  tourneys?: SetTourney[];
 };
 
 // Start with Windows. Mirrors StartupView in crates/app/src/startup.rs (camelCase).
 export type StartupView = { available: boolean; on: boolean; notice: boolean };
 
-export type TeamRow = {
+export type Totals = {
+  sets: string;
+  setsPct: string | null;
+  setsWin: number | null;
+  gamesRecord: string;
+  gamesPct: string | null;
+  gamesWin: number | null;
+  played: string;
+};
+export type TeamRow = Totals & {
   team: string;
   faces: Face[];
   fuse: string | null;
   main: boolean;
-  sets: string;
-  setsPct: string | null;
   games: string;
-  gamesRecord: string;
-  gamesPct: string | null;
-  setsWin: number | null;
-  gamesWin: number | null;
-  played: string;
   lab: string | null;
 };
 export type MainCard = { row: TeamRow; share: string };
@@ -302,4 +334,7 @@ export type LabSessionsPage = { rows: LabSession[]; nextBefore: number | null };
 // This week [Monday 00:00, next Monday 00:00) and the shown month's day boundaries (days + 1), UTC ms.
 export type TrainingWindow = { week: [number, number]; month: number[] };
 
-export type LobbyKind = 'casual' | 'private';
+export type LobbyKind = 'casual' | 'private' | 'tournament';
+// `name` is the tournament's, `series` what its editions are called together.
+export type SetTourney = { bracketSet: number; name: string; series: string; seriesKey: string; round: string; url: string };
+export type SeriesName = { key: string; name: string };

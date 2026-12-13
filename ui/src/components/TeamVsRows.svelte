@@ -26,7 +26,7 @@
     <div class="row">
       <span class="faces">{#each r.faces as face, i (i)}<Face {face} size="xs" {side} />{/each}</span>
       <span class="fz">
-        {#if art}<img src="/fuses/{art.slug}.png" alt={fuseLabel(r.fuse ?? '')} use:tooltip={fuseLabel(r.fuse ?? '')} />{/if}
+        {#if art}<img src="{import.meta.env.BASE_URL}fuses/{art.slug}.png" alt={fuseLabel(r.fuse ?? '')} use:tooltip={fuseLabel(r.fuse ?? '')} />{/if}
       </span>
       <span class="tn" use:tooltip={r.fuse ? `${names(r)} · ${fuseLabel(r.fuse)}` : names(r)}>{names(r)}</span>
       <span class="cnt">{r.sets} {r.sets === '1' ? 'set' : 'sets'}</span>

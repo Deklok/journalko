@@ -101,13 +101,13 @@ fn main() {
     let teams = reader.team_list(None).unwrap();
     let mut characters = BTreeMap::new();
     for (name, sort) in [("games", CharSort::Games), ("sets", CharSort::Sets), ("winrate", CharSort::Winrate), ("time", CharSort::Time), ("recent", CharSort::Recent)] {
-        characters.insert(name, reader.characters(sort).unwrap());
+        characters.insert(name, reader.characters(sort, None).unwrap());
     }
     let mut details = BTreeMap::new();
     for entry in &characters["games"].roster {
         let mut ranges = BTreeMap::new();
         for (name, range) in [("7d", Range::Days7), ("30d", Range::Days30), ("all", Range::All)] {
-            ranges.insert(name, reader.character_detail(&entry.key, range, LogTime(SUNDAY + DAY)).unwrap());
+            ranges.insert(name, reader.character_detail(&entry.key, range, LogTime(SUNDAY + DAY), None).unwrap());
         }
         details.insert(entry.key.clone(), ranges);
     }
@@ -116,7 +116,7 @@ fn main() {
     let training_window = TrainingWindow { week: (NOV1 + DAY, NOV1 + 8 * DAY), month: (0..=30).map(|i| NOV1 + i * DAY).collect() };
     let mut training = BTreeMap::new();
     for (name, range) in [("7d", Range::Days7), ("30d", Range::Days30), ("all", Range::All)] {
-        training.insert(name, reader.training(range, &training_window, None, LogTime(SUNDAY + DAY)).unwrap());
+        training.insert(name, reader.training(range, &training_window, None, LogTime(SUNDAY + DAY), LogTime(0)).unwrap());
     }
     let lab_sessions = reader.lab_sessions(None, u32::MAX - 1).unwrap();
     let text = serde_json::to_string_pretty(&json!({

@@ -1,6 +1,7 @@
 use std::{ffi::OsString, sync::Mutex, time::Instant};
 
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 use crate::runtime::{Clock, ShiftedClock, SystemClock};
 
@@ -79,6 +80,10 @@ pub fn open_or_focus(app: &AppHandle) -> tauri::Result<()> {
         .always_on_top(on_top)
         .inner_size(DEFAULT_SIZE.0, DEFAULT_SIZE.1)
         .initialization_script(boot)
+        .on_new_window(|address, _| {
+            send_to_browser(address);
+            NewWindowResponse::Deny
+        })
         .build()?;
 
     match app.try_state::<OpenTimer>() {
@@ -88,6 +93,24 @@ pub fn open_or_focus(app: &AppHandle) -> tauri::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether a link in the window may open in the browser: the brackets, and nothing else.
+fn may_leave(address: &Url) -> bool {
+    // A `Url` writes itself one way, with the user name before the host.
+    address.as_str().starts_with("https://www.start.gg/")
+}
+
+fn send_to_browser(address: Url) {
+    if !may_leave(&address) {
+        return crate::applog::warn("a link to somewhere other than start.gg was not opened");
+    }
+    // The window waits for the caller.
+    std::thread::spawn(move || {
+        if let Err(e) = crate::handover::open_browser(address.as_str()) {
+            crate::applog::error(&format!("start.gg did not open in the browser: {e}"));
+        }
+    });
 }
 
 pub fn open_logged(app: &AppHandle) {
@@ -105,6 +128,26 @@ mod tests {
         // ui/src/App.svelte puts the list beside the set from 1,100 px; the window opens with room to spare.
         assert_eq!(DEFAULT_SIZE, (1320.0, 820.0));
         assert!(DEFAULT_SIZE.0 > 1100.0);
+    }
+
+    #[test]
+    fn wsg_open_only_start_gg_leaves_for_the_browser() {
+        let may = |address: &str| may_leave(&Url::parse(address).unwrap());
+        assert!(may("https://www.start.gg/tournament/cup-9/event/main/set/1"));
+        assert!(may("HTTPS://WWW.START.GG/user/a1b2c3d4"));
+        for other in [
+            "https://www.start.gg.evil/x",
+            "https://www.start.gg@evil.example/x",
+            "https://who@www.start.gg/x",
+            "https://www.start.gg:8443/x",
+            "https://evil.example/https://www.start.gg/",
+            "https://start.gg/x",
+            "http://www.start.gg/x",
+            "file:///www.start.gg/x",
+            "javascript:alert(1)",
+        ] {
+            assert!(!may(other), "{other}");
+        }
     }
 
     /// SHOT-clock: only a test run moves the window's clock, and only to a number.

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n/lang.svelte';
   import type { HistoryRow as Row } from '../lib/types';
+  import { phone } from '../lib/phone.svelte';
   import HistoryRow from './HistoryRow.svelte';
 
   // The newest sets, six at most; the newest carries "Last set" when no set is running.
@@ -22,7 +23,7 @@
     {#if total > 0}<button class="all" onclick={onall}><span>{t().allSets(fmt.format(total))}</span></button>{/if}
   </div>
   {#each rows as row, i (row.seriesId)}
-    <HistoryRow {row} showMine={false} {onopen} {onrival} tight tag={i === 0 && !live ? t().lastSet : null} />
+    <HistoryRow {row} showMine={false} {onopen} {onrival} compact={phone.current} dated={phone.current} tight tag={i === 0 && !live ? t().lastSet : null} />
   {/each}
 </section>
 

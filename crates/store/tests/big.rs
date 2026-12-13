@@ -35,7 +35,9 @@ fn a_small_big_journal_adds_up() {
     let kept = read_kept(&conn).unwrap();
     assert_eq!(kept, recompute_from_rows(&conn).unwrap());
     let kept = journal_store::totals::single(&kept);
-    assert!(!kept.teams.is_empty() && kept.teams.len() <= 8, "{} teams", kept.teams.len());
+    // Eight pairs, and at most one Juggernaut team for each.
+    let pairs = kept.teams.iter().filter(|t| t.team.contains('+')).count();
+    assert!(pairs > 0 && pairs <= 8 && kept.teams.len() - pairs <= 8, "{pairs} pairs of {} teams", kept.teams.len());
     let team_games: i64 = kept.teams.iter().map(|t| t.games_won + t.games_lost).sum();
     assert_eq!(team_games, i64::from(recorded));
     let swaps: i64 = conn.query_row("SELECT count(*) FROM games WHERE swap = 1", [], |r| r.get(0)).unwrap();

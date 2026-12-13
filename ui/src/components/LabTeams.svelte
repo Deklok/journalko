@@ -42,7 +42,7 @@
     <div class="card" class:main={c.main}>
       <div class="faces">{#each c.faces as face, i (i)}<Face {face} size="lg" side="me" />{/each}</div>
       <div class="info">
-        <h3>{#each c.faces as face, i (i)}{#if i > 0}<i>+</i>{/if}{face.name}{/each}</h3>
+        <h3>{#each c.faces as face, i (i)}{#if i > 0}<i>+</i><wbr />{/if}{face.name}{/each}</h3>
         {#if c.fuse}<Fuse name={c.fuse} />{/if}
         <div class="nums">
           <div><b class="lab">{c.lab}</b><small>{w().inTheLab}</small></div>
@@ -60,7 +60,7 @@
           aria-label={c.main ? w().yourMainTeam : w().makeMain}
           onclick={() => !c.main && onstar(c.team)}>{c.main ? '★' : '☆'}</button
         >
-        <p class="note">{c.note}</p>
+        {#if c.note}<p class="note">{c.note}</p>{/if}
       </div>
     </div>
   {/each}
@@ -330,5 +330,26 @@
     .h small {
       display: none;
     }
+  }
+  :global(html.phone) h3 {
+    white-space: normal;
+  }
+  :global(html.phone) .head.sub .h {
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+  :global(html.phone) .row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  :global(html.phone) .meta {
+    display: none;
+  }
+  :global(html.phone) .cols {
+    grid-template-columns: 46px 56px 20px;
+    gap: 6px;
+  }
+  :global(html.phone) .list.open {
+    max-height: none;
   }
 </style>

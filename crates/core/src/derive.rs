@@ -20,11 +20,11 @@ pub fn swaps(games: &[GameRecord]) -> Vec<bool> {
         .collect()
 }
 
-/// Same fuse and the same champions, in any order.
+/// Same fuse and the same champions playing, in any order.
 fn same_team(a: &TeamRecord, b: &TeamRecord) -> bool {
     a.fuse == b.fuse
-        && a.champs.iter().all(|x| b.champs.iter().any(|y| y.champ == x.champ))
-        && b.champs.iter().all(|y| a.champs.iter().any(|x| x.champ == y.champ))
+        && a.played().all(|x| b.played().any(|y| y.champ == x.champ))
+        && b.played().all(|y| a.played().any(|x| x.champ == y.champ))
 }
 
 #[cfg(test)]
@@ -140,6 +140,19 @@ mod tests {
     fn same_champions_in_a_different_order_is_not_a_swap() {
         let games = [synth(true, &["a", "b"], &["c", "d"]), synth(false, &["b", "a"], &["d", "c"])];
         assert_eq!(swaps(&games), vec![false, false]);
+    }
+
+    /// JUG-them
+    #[test]
+    fn jug_them_another_second_champion_on_juggernaut_is_not_a_swap() {
+        let mut games = [synth(true, &["warwick", "sett"], &["ahri", "vi"]), synth(true, &["warwick", "lux"], &["ahri", "ekko"])];
+        assert_eq!(swaps(&games), vec![false, true]);
+        for g in &mut games {
+            (g.me.fuse, g.them.fuse) = (named("juggernaut"), named("juggernaut"));
+        }
+        assert_eq!(swaps(&games), vec![false, false]);
+        games[1].them.champs.swap(0, 1);
+        assert_eq!(swaps(&games), vec![false, true], "another point is");
     }
 
     #[test]

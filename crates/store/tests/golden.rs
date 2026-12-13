@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{fixture_data_dir, log_files, FIXTURE_SELF};
+use common::{fixture_data_dir, fixtures_home_window, fixtures_training_window, log_files, FIXTURE_SELF};
 use journal_core::ids::{GameId, LogTime, SeriesId};
 use journal_core::machine::series::Picks;
 use journal_core::machine::tracker::{Story, StoryKind};
@@ -155,6 +155,38 @@ fn write_two_names_files(data: &DataDir) -> Vec<GameId> {
     std::fs::write(data.names(&games[0]), one).unwrap();
     std::fs::write(data.names(&games[1]), two).unwrap();
     games
+}
+
+/// JUG-past: the journal of the version before this rule, with a Juggernaut game it counted for both champions, is
+/// made again once and equals one counted from nothing.
+#[test]
+fn jug_past_the_journal_of_the_version_before_is_counted_again_once() {
+    let (_tmp, data) = fixture_data_dir();
+    let (assist, juggernaut) = ("c85914c1-4777-b88c-7fb7-dab2b46bb149", "82748ba9-4ffe-f536-5766-c7a80661709a");
+    let game = data.summaries_dir().join("0388aecd-c80d-4663-aebe-07b4607b78fb.summary");
+    let summary = std::fs::read_to_string(&game).unwrap();
+    assert!(summary.contains(assist));
+    std::fs::write(&game, summary.replace(assist, juggernaut)).unwrap();
+    let state = state_with_identity(&data);
+    let dump = || {
+        let conn = Connection::open(data.journal_db()).unwrap();
+        let kept = journal_store::totals::read_kept(&conn).unwrap();
+        assert_eq!(kept, journal_store::totals::recompute_from_rows(&conn).unwrap());
+        kept
+    };
+    drop(rebuild(&data, &state).unwrap());
+    let fresh = dump();
+    let teams = &fresh.values().next().unwrap().teams;
+    assert!(teams.iter().any(|t| t.team == "lux" && t.games_won + t.games_lost == 1), "{teams:?}");
+
+    Connection::open(data.journal_db())
+        .unwrap()
+        .execute_batch("UPDATE team_totals SET team = 'lux+old' WHERE team = 'lux'; UPDATE meta SET value = '10' WHERE key = 'schema_version';")
+        .unwrap();
+    assert!(Journal::open(&data.journal_db()).unwrap().is_none(), "counted under the old rule");
+    drop(rebuild(&data, &state).unwrap());
+    assert_eq!(dump(), fresh);
+    assert!(Journal::open(&data.journal_db()).unwrap().is_some(), "once");
 }
 
 type Records = Vec<(String, Option<String>)>;
@@ -463,7 +495,7 @@ fn every_set_is_tagged_with_the_union_of_its_recorded_games() {
     let mut expected = std::collections::BTreeSet::new();
     for (series, record, _) in &rows {
         let record: journal_core::summary::GameRecord = serde_json::from_str(record).unwrap();
-        for c in record.me.champs.iter().chain(&record.them.champs) {
+        for c in record.me.played().chain(record.them.played()) {
             if let journal_core::roster::Named::Known { slug, .. } = &c.champ {
                 expected.insert((series.clone(), "champ".to_string(), slug.clone()));
             }
@@ -695,21 +727,13 @@ fn kept_totals_of_the_fixtures() {
     insta::assert_yaml_snapshot!(kept);
 }
 
-/// The fixtures' last day (Sunday 2026-11-08, UTC) and its week, as the UI would send them at UTC.
-fn fixtures_window() -> journal_store::views::HomeWindow {
-    const DAY: i64 = 86_400_000;
-    const SUNDAY: i64 = 1_794_096_000_000;
-    let monday = SUNDAY - 6 * DAY;
-    journal_store::views::HomeWindow { today: (SUNDAY, SUNDAY + DAY), week: (0..8).map(|i| monday + i * DAY).collect() }
-}
-
 #[test]
 fn home_of_the_fixtures() {
     let (_tmp, data) = fixture_data_dir();
     let state = state_with_identity(&data);
     drop(rebuild(&data, &state).unwrap());
     let reader = Reader::open(&data.journal_db()).unwrap().unwrap();
-    let home = reader.home(&fixtures_window(), None, LogTime(1_794_182_400_000)).unwrap();
+    let home = reader.home(&fixtures_home_window(), None, LogTime(1_794_182_400_000)).unwrap();
     assert_eq!(home.sets_total, 33);
     assert_eq!(home.live, None);
     assert_eq!(home.main.as_ref().map(|m| m.share.as_str()), Some("60 of your 60 games"));
@@ -725,7 +749,7 @@ fn characters_of_the_fixtures() {
     let reader = Reader::open(&data.journal_db()).unwrap().unwrap();
     let mut all = std::collections::BTreeMap::new();
     for (name, sort) in [("games", CharSort::Games), ("sets", CharSort::Sets), ("winrate", CharSort::Winrate), ("time", CharSort::Time), ("recent", CharSort::Recent)] {
-        let view = reader.characters(sort).unwrap();
+        let view = reader.characters(sort, None).unwrap();
         assert_eq!(view.roster.len(), 18);
         let played: Vec<String> = view
             .roster
@@ -749,7 +773,7 @@ fn lux_detail_of_the_fixtures() {
     let now = LogTime(1_794_182_400_000);
     let mut all = std::collections::BTreeMap::new();
     for (name, range) in [("7d", Range::Days7), ("30d", Range::Days30), ("all", Range::All)] {
-        all.insert(name, reader.character_detail("lux", range, now).unwrap().unwrap());
+        all.insert(name, reader.character_detail("lux", range, now, None).unwrap().unwrap());
     }
     assert_eq!(all["all"].games, "33-27");
     assert_eq!(all["all"].sets, "4-1");
@@ -841,19 +865,17 @@ fn a_replayed_run_adds_no_lab_time() {
 
 #[test]
 fn training_of_the_fixtures() {
-    use journal_store::views::{Range, TrainingWindow};
-    const DAY: i64 = 86_400_000;
-    const NOV1: i64 = 1_793_491_200_000;
+    use journal_store::views::Range;
     let (_tmp, data) = fixture_data_dir();
     let state = state_with_identity(&data);
     drop(rebuild(&data, &state).unwrap());
     let reader = Reader::open(&data.journal_db()).unwrap().unwrap();
-    // The day after the fixtures' last day, their week (from Monday Nov 2) and November, in UTC days.
+    // The day after the fixtures' last day.
     let now = LogTime(1_794_182_400_000);
-    let window = TrainingWindow { week: (NOV1 + DAY, NOV1 + 8 * DAY), month: (0..=30).map(|i| NOV1 + i * DAY).collect() };
+    let window = fixtures_training_window();
     let mut all = std::collections::BTreeMap::new();
     for (name, range) in [("7d", Range::Days7), ("30d", Range::Days30), ("all", Range::All)] {
-        all.insert(name, reader.training(range, &window, None, now).unwrap());
+        all.insert(name, reader.training(range, &window, None, now, LogTime(0)).unwrap());
     }
     let cards: Vec<(&str, &str)> = all["all"].cards.iter().map(|c| (c.team.as_str(), c.lab.as_str())).collect();
     assert_eq!(cards, [("lux+thresh", "2h 31m"), ("blitzcrank+jinx", "41m")]);
@@ -873,7 +895,7 @@ fn i18n_views_es_home_of_the_fixtures_in_spanish() {
     let (_tmp, data) = fixture_data_dir();
     let state = state_with_identity(&data);
     drop(rebuild(&data, &state).unwrap());
-    let home = spanish_reader(&data).home(&fixtures_window(), None, LogTime(1_794_182_400_000)).unwrap();
+    let home = spanish_reader(&data).home(&fixtures_home_window(), None, LogTime(1_794_182_400_000)).unwrap();
     assert_eq!(home.main.as_ref().map(|m| m.share.as_str()), Some("60 de tus 60 partidas"));
     insta::assert_yaml_snapshot!(home);
 }
@@ -885,7 +907,7 @@ fn i18n_views_es_lux_detail_of_the_fixtures_in_spanish() {
     let state = state_with_identity(&data);
     drop(rebuild(&data, &state).unwrap());
     let reader = spanish_reader(&data);
-    let detail = reader.character_detail("lux", Range::All, LogTime(1_794_182_400_000)).unwrap().unwrap();
+    let detail = reader.character_detail("lux", Range::All, LogTime(1_794_182_400_000), None).unwrap().unwrap();
     let labels: Vec<&str> = detail.per_game.iter().take(5).map(|s| s.label.as_str()).collect();
     assert_eq!(labels, ["Daño", "Golpes", "Castigos", "Agarres", "Dyn. saves"]);
     insta::assert_yaml_snapshot!(detail);
@@ -893,14 +915,12 @@ fn i18n_views_es_lux_detail_of_the_fixtures_in_spanish() {
 
 #[test]
 fn i18n_views_es_training_of_the_fixtures_in_spanish() {
-    use journal_store::views::{Range, TrainingWindow};
-    const DAY: i64 = 86_400_000;
-    const NOV1: i64 = 1_793_491_200_000;
+    use journal_store::views::Range;
     let (_tmp, data) = fixture_data_dir();
     let state = state_with_identity(&data);
     drop(rebuild(&data, &state).unwrap());
-    let window = TrainingWindow { week: (NOV1 + DAY, NOV1 + 8 * DAY), month: (0..=30).map(|i| NOV1 + i * DAY).collect() };
-    let view = spanish_reader(&data).training(Range::All, &window, None, LogTime(1_794_182_400_000)).unwrap();
+    let window = fixtures_training_window();
+    let view = spanish_reader(&data).training(Range::All, &window, None, LogTime(1_794_182_400_000), LogTime(0)).unwrap();
     insta::assert_yaml_snapshot!(view);
 }
 

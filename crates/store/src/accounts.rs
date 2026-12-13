@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use journal_core::accounts::{assign_accounts, disagrees, RunClues};
 use journal_core::ids::{LogTime, SeriesId};
-use rusqlite::params;
+use crate::db::params;
 
 use crate::journal::{AnomalyClass, Journal};
 use crate::Result;
@@ -36,9 +36,9 @@ impl Journal {
             }
             moved = true;
             let sets: Vec<String> = {
-                let mut stmt = conn.prepare_cached("SELECT series_id FROM sets WHERE run = ?1 ORDER BY series_id")?;
+                let mut stmt = conn.prepare("SELECT series_id FROM sets WHERE run = ?1 ORDER BY series_id")?;
                 let rows = stmt.query_map([&row.run], |r| r.get(0))?;
-                rows.collect::<rusqlite::Result<_>>()?
+                rows.collect::<Result<_>>()?
             };
             for series in sets {
                 crate::totals::move_set(conn, &SeriesId(series), to)?;
@@ -74,7 +74,7 @@ impl Journal {
     }
 
     fn run_rows(&self) -> Result<Vec<RunRow>> {
-        let mut stmt = self.connection().prepare_cached(
+        let mut stmt = self.connection().prepare(
             "SELECT r.run, r.opened_at, r.account, r.line_id, \
                (SELECT g.self_id FROM sets s JOIN games g ON g.series_id = s.series_id \
                  WHERE s.run = r.run AND g.self_id IS NOT NULL ORDER BY g.started_at, g.game_id LIMIT 1) \
@@ -88,7 +88,7 @@ impl Journal {
                 clues: RunClues { line: r.get(3)?, summary: r.get(4)? },
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        rows.collect::<Result<_>>()
     }
 }
 

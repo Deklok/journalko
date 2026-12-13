@@ -3,22 +3,26 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::Path;
-use std::time::Duration;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
 
 use journal_core::ids::LogTime;
 use journal_core::machine::series::Picks;
 use journal_core::roster::Roster;
 use journal_core::summary::GameRecord;
-use rusqlite::{named_params, Connection, OpenFlags, OptionalExtension};
 
 use super::{
-    history_row, set_detail, Banner, Face, GameFacts, HistoryFilter, HistoryPage, Names, ResultFilter, SetDetail, SetFacts,
-    ShellFacts,
+    history_row, set_detail, untagged, Banner, Face, GameFacts, HistoryFilter, HistoryPage, Names, ResultFilter, SeriesName, SetDetail,
+    SetFacts, SetTourney, ShellFacts,
 };
 use super::words::{tracking_banner, view_word, Lang, ViewWord};
-use crate::journal::{SummaryState, SCHEMA_VERSION};
+use crate::db::{params, Db, OptionalExtension, Row};
+use crate::journal::{is_current, LabRow, SummaryState};
 use crate::{Result, StoreError};
+
+/// The runs that say themselves whose they are.
+const SURE_RUNS: &str = "sure(run) AS (SELECT run FROM main.runs WHERE line_id IS NOT NULL \
+    UNION SELECT s.run FROM main.sets s JOIN main.games g ON g.series_id = s.series_id WHERE g.self_id IS NOT NULL)";
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
@@ -27,16 +31,36 @@ fn unknown_guid() -> journal_core::ids::Guid {
     journal_core::ids::Guid::parse("00000000000000000000000000000000").expect("a fixed valid id")
 }
 
+fn hash_of(rows: &[String]) -> u32 {
+    let mut hasher = DefaultHasher::new();
+    rows.hash(&mut hasher);
+    hasher.finish() as u32
+}
+
+/// Whether the set `series` is of the mode the parameter `mode` holds: `casual`, `private` (and no bracket set),
+/// `tournament`, or `series:` and a tournament series' key. NULL is every set.
+pub(super) fn in_mode(series: &str, mode: &str) -> String {
+    format!(
+        "({mode} IS NULL OR {series} IN (\
+           SELECT s.series_id FROM sets s LEFT JOIN set_tourney m ON m.series_id = s.series_id \
+           WHERE CASE WHEN m.series_id IS NULL THEN s.lobby = {mode} ELSE {mode} IN ('tournament', 'series:' || m.series_key) END))"
+    )
+}
+
 /// The filter, as `WHERE` clauses on `sets`. Every clause is off while its parameter is NULL, so
-/// the three page queries carry the same text and bind the same four names.
-const FILTER: &str = "\
-    (:opp IS NULL OR EXISTS(SELECT 1 FROM set_tags t WHERE t.series_id = sets.series_id AND t.kind = 'opp' \
-        AND t.value IN (SELECT value FROM json_each(:opp)))) \
-    AND (:result IS NULL OR (closed_at IS NOT NULL AND ((:result = 'win' AND wins > losses) \
-        OR (:result = 'loss' AND losses > wins)))) \
-    AND (:lobby IS NULL OR lobby = :lobby) \
-    AND (:champ IS NULL OR EXISTS(SELECT 1 FROM set_tags t WHERE t.series_id = sets.series_id \
-        AND t.kind = (CASE WHEN :mine THEN 'mine' ELSE 'champ' END) AND t.value = :champ))";
+/// the three page queries carry the same text and bind the same first five parameters.
+fn filter_sql() -> String {
+    let in_mode = in_mode("sets.series_id", "?3");
+    format!(
+        "(?1 IS NULL OR EXISTS(SELECT 1 FROM set_tags t WHERE t.series_id = sets.series_id AND t.kind = 'opp' \
+        AND t.value IN (SELECT value FROM json_each(?1)))) \
+    AND (?2 IS NULL OR (closed_at IS NOT NULL AND ((?2 = 'win' AND wins > losses) \
+        OR (?2 = 'loss' AND losses > wins)))) \
+    AND {in_mode} \
+    AND (?4 IS NULL OR EXISTS(SELECT 1 FROM set_tags t WHERE t.series_id = sets.series_id \
+        AND t.kind = (CASE WHEN ?5 THEN 'mine' ELSE 'champ' END) AND t.value = ?4))"
+    )
+}
 
 /// A filter's values, ready to bind. `opp` is a JSON list of the player ids whose name matches.
 struct Bound {
@@ -52,12 +76,39 @@ fn given(text: &Option<String>) -> Option<String> {
 }
 
 pub struct Reader {
-    pub(super) conn: Connection,
+    pub(super) conn: Rc<dyn Db>,
+    /// Whether the account views are in place (`scope`). Without them the journal is one account's.
+    pub(super) scoped: bool,
     pub(super) roster: Roster,
     /// Stored values that could not be read and were shown as unreadable or empty instead.
     bad_rows: Cell<u32>,
     /// What the views are worded in; English until told otherwise.
     pub(super) lang: Lang,
+    /// Players whose name is still to be asked for, in lower case: not yet "Unknown".
+    waiting: Vec<String>,
+}
+
+/// A set of any account, as the game grouped it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupedSet {
+    pub id: String,
+    pub account: String,
+    /// The run says itself whose it is; without that, the account is only a guess from the runs around it.
+    pub sure: bool,
+    /// Another account of this journal played in it too, on another PC.
+    pub with_another: bool,
+    pub closed_at: Option<i64>,
+    /// How it was closed: `after_game`, `mid_game` or `interrupted`.
+    pub end: Option<String>,
+    /// In the order they were played.
+    pub games: Vec<GroupedGame>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupedGame {
+    pub id: String,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
 }
 
 impl HistoryPage {
@@ -68,33 +119,103 @@ impl HistoryPage {
 
 impl Reader {
     /// `None` when the file is missing, is not the current schema, or is not marked complete.
-    pub fn open(path: &Path) -> Result<Option<Reader>> {
+    #[cfg(feature = "files")]
+    pub fn open(path: &std::path::Path) -> Result<Option<Reader>> {
+        let Some(db) = Reader::open_whole(path)? else { return Ok(None) };
+        let mut reader = Reader::on(db);
+        // From here on the reader shows one account: the one that played last, until told otherwise.
+        reader.scope()?;
+        Ok(Some(reader))
+    }
+
+    /// The journal itself, every account's, to read; `None` as for `open`.
+    #[cfg(feature = "files")]
+    pub fn open_whole(path: &std::path::Path) -> Result<Option<Rc<dyn Db>>> {
+        use rusqlite::{Connection, OpenFlags};
         if !path.exists() {
             return Ok(None);
         }
         let Ok(conn) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
             return Ok(None);
         };
-        let version = conn
-            .busy_timeout(Duration::from_millis(2000))
-            .and_then(|()| {
-                conn.query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get::<_, String>(0))
-                    .optional()
-            })
-            // A file that is not a database fails here; the caller rebuilds it.
-            .unwrap_or(None);
-        if version.as_deref() != Some(SCHEMA_VERSION.to_string().as_str()) {
+        // A file that is not a database fails here; the caller rebuilds it.
+        if conn.busy_timeout(std::time::Duration::from_millis(2000)).is_err() || !is_current(&conn) {
             return Ok(None);
         }
         conn.pragma_update(None, "cache_size", -crate::PAGE_CACHE_KIB)?;
-        let reader = Reader { conn, roster: Roster::bundled(), bad_rows: Cell::new(0), lang: Lang::En };
-        // From here on the reader shows one account: the one that played last, until told otherwise.
-        reader.scope()?;
-        Ok(Some(reader))
+        Ok(Some(Rc::new(conn)))
+    }
+
+    /// Reads the journal in a database that is already open, which holds one account; `None` when it holds no journal of
+    /// this version.
+    pub fn over(db: Rc<dyn Db>) -> Option<Reader> {
+        is_current(&*db).then(|| Reader::on(db))
+    }
+
+    fn on(conn: Rc<dyn Db>) -> Reader {
+        Reader { conn, scoped: false, roster: Roster::bundled(), bad_rows: Cell::new(0), lang: Lang::En, waiting: Vec::new() }
     }
 
     pub fn use_lang(&mut self, lang: Lang) {
         self.lang = lang;
+    }
+
+    /// Shows "…" for these players while the journal has no name of theirs.
+    pub fn wait_for_names(&mut self, players: Vec<String>) {
+        self.waiting = players;
+    }
+
+    /// Stored names as a page shows them.
+    pub(super) fn as_shown(&self, mut names: Names) -> Names {
+        for name in names.values_mut() {
+            name.truncate(untagged(name).len());
+        }
+        for player in &self.waiting {
+            names.entry(player.clone()).or_insert_with(|| "…".into());
+        }
+        names
+    }
+
+    /// Every set with a game, whichever account the reader is on, the newest first.
+    pub fn grouped_sets(&self) -> Result<Vec<GroupedSet>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "WITH {SURE_RUNS}, \
+               here(id) AS MATERIALIZED (SELECT DISTINCT account FROM main.sets WHERE account <> '') \
+             SELECT s.series_id, s.account, s.run IN (SELECT run FROM sure), s.closed_at, s.end, g.game_id, g.started_at, g.ended_at, \
+               EXISTS(SELECT 1 FROM here WHERE id <> s.account AND instr(g.record, id)) \
+             FROM main.sets s JOIN main.games g ON g.series_id = s.series_id ORDER BY s.started_at DESC, s.series_id, g.idx"
+        ))?;
+        let rows = stmt.query_map([], |r| {
+            let game = GroupedGame { id: r.get(5)?, started_at: r.get(6)?, ended_at: r.get(7)? };
+            let (closed_at, end, with_another) = (r.get(3)?, r.get(4)?, r.get(8)?);
+            let set = GroupedSet { id: r.get(0)?, account: r.get(1)?, sure: r.get(2)?, with_another, closed_at, end, games: vec![] };
+            Ok((set, game))
+        })?;
+        let mut sets: Vec<GroupedSet> = Vec::new();
+        for row in rows {
+            let (set, game) = row?;
+            let with_another = set.with_another;
+            if sets.last().is_none_or(|last| last.id != set.id) {
+                sets.push(set);
+            }
+            let set = sets.last_mut().expect("just pushed");
+            set.with_another |= with_another;
+            set.games.push(game);
+        }
+        Ok(sets)
+    }
+
+    /// Every training game that is surely `account`'s, whichever account the reader is on, the oldest first. A run that does
+    /// not say whose it is counts only in a journal of one account.
+    pub fn training_of(&self, account: &str) -> Result<Vec<LabRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "WITH {SURE_RUNS} SELECT {} FROM main.lab_games \
+             WHERE account = ?1 AND (run IN (SELECT run FROM sure) \
+               OR (SELECT count(DISTINCT account) FROM main.runs WHERE account <> '') = 1) ORDER BY started_at, game_id",
+            LabRow::COLUMNS
+        ))?;
+        let rows = stmt.query_map([account], LabRow::read)?;
+        rows.collect()
     }
 
     /// How many stored values were unreadable so far (a game record, picks or summary state that
@@ -107,15 +228,15 @@ impl Reader {
     /// at most `limit`. A page runs past `limit` while the next matching set starts at the same
     /// time as the last one, so sets that tie are never split across two pages.
     pub fn history_page(&self, before: Option<i64>, limit: u32, now: LogTime, filter: &HistoryFilter) -> Result<HistoryPage> {
-        let f = self.bind(filter)?;
-        let row = |r: &rusqlite::Row| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, bool>(2)?));
+        let (f, filter) = (self.bind(filter)?, filter_sql());
+        let row = |r: &Row| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, bool>(2)?));
         let mut stmt = self.conn.prepare(&format!(
             "SELECT series_id, started_at, closed_at IS NOT NULL FROM sets \
-             WHERE (:before IS NULL OR started_at < :before) AND {FILTER} ORDER BY started_at DESC, series_id LIMIT :limit"
+             WHERE (?6 IS NULL OR started_at < ?6) AND {filter} ORDER BY started_at DESC, series_id LIMIT ?7"
         ))?;
         let mut found = stmt
             .query_map(
-                named_params! {":before": before, ":limit": i64::from(limit), ":opp": f.opp, ":result": f.result, ":lobby": f.lobby, ":champ": f.champ, ":mine": f.mine},
+                params![f.opp, f.result, f.lobby, f.champ, f.mine, before, limit],
                 row,
             )?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -123,18 +244,18 @@ impl Reader {
         if let Some((last_id, last_at, _)) = found.last().cloned() {
             let mut ties = self.conn.prepare(&format!(
                 "SELECT series_id, started_at, closed_at IS NOT NULL FROM sets \
-                 WHERE started_at = :at AND series_id > :id AND {FILTER} ORDER BY series_id"
+                 WHERE started_at = ?6 AND series_id > ?7 AND {filter} ORDER BY series_id"
             ))?;
             let rest = ties
                 .query_map(
-                    named_params! {":at": last_at, ":id": last_id, ":opp": f.opp, ":result": f.result, ":lobby": f.lobby, ":champ": f.champ, ":mine": f.mine},
+                    params![f.opp, f.result, f.lobby, f.champ, f.mine, last_at, last_id],
                     row,
                 )?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             found.extend(rest);
             more = self.conn.query_row(
-                &format!("SELECT EXISTS(SELECT 1 FROM sets WHERE started_at < :at AND {FILTER})"),
-                named_params! {":at": last_at, ":opp": f.opp, ":result": f.result, ":lobby": f.lobby, ":champ": f.champ, ":mine": f.mine},
+                &format!("SELECT EXISTS(SELECT 1 FROM sets WHERE started_at < ?6 AND {filter})"),
+                params![f.opp, f.result, f.lobby, f.champ, f.mine, last_at],
                 |r| r.get(0),
             )?;
         }
@@ -157,16 +278,16 @@ impl Reader {
             }
             (None, None) => None,
             (None, Some(text)) => {
-                let needle = text.to_lowercase();
-                let mut stmt = self.conn.prepare_cached("SELECT puuid, name FROM names")?;
+                let needle = untagged(&text).to_lowercase();
+                let mut stmt = self.conn.prepare("SELECT puuid, name FROM names")?;
                 let mut ids = Vec::new();
-                let mut rows = stmt.query([])?;
-                while let Some(row) = rows.next()? {
+                stmt.for_each([], |row| {
                     let name: String = row.get(1)?;
-                    if name.to_lowercase().contains(&needle) {
+                    if untagged(&name).to_lowercase().contains(&needle) {
                         ids.push(row.get::<_, String>(0)?.to_lowercase());
                     }
-                }
+                    Ok(())
+                })?;
                 Some(serde_json::to_string(&ids).map_err(|e| StoreError::Other(e.to_string()))?)
             }
         };
@@ -184,7 +305,20 @@ impl Reader {
             self.conn.query_row("SELECT count(*), min(started_at) FROM sets", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
         let player = self.account_name(&self.account()?)?;
         let roster = self.roster.champions().into_iter().map(|(slug, name)| Face { slug, name }).collect();
-        Ok(ShellFacts { player, since_ms, sets: u32::try_from(sets).unwrap_or(u32::MAX), roster })
+        // Of a group, SQLite takes the other columns from the row that has the max.
+        let newest = "SELECT series_key, series_name, max(at) FROM set_tourney JOIN sets USING (series_id) GROUP BY series_key ORDER BY 3 DESC, 1";
+        let series: Vec<SeriesName> = self.conn.rows(newest, params![], |r| Ok(SeriesName { key: r.get(0)?, name: r.get(1)? }))?;
+        let all = "SELECT json_array(series_id, bracket_set, series_key, series_name, tourney, round, url) FROM set_tourney \
+                   JOIN sets USING (series_id) ORDER BY bracket_set";
+        let all: Vec<String> = self.conn.rows(all, params![], |r| r.get(0))?;
+        let marks = if all.is_empty() { 0 } else { hash_of(&all) };
+        Ok(ShellFacts { player, since_ms, sets: u32::try_from(sets).unwrap_or(u32::MAX), roster, series, marks })
+    }
+
+    /// What a `series:` mode is called: its newest edition's word for it.
+    pub(super) fn series_name(&self, mode: &str) -> Result<Option<String>> {
+        let newest = "SELECT series_name FROM set_tourney JOIN sets USING (series_id) WHERE 'series:' || series_key = ?1 ORDER BY at DESC LIMIT 1";
+        self.conn.query_row(newest, [mode], |r| r.get(0)).optional()
     }
 
     fn set_detail_here(&self, series_id: &str) -> Result<Option<SetDetail>> {
@@ -214,19 +348,44 @@ impl Reader {
     }
 
     pub(super) fn facts(&self, found: &[(String, i64, bool)]) -> Result<Vec<SetFacts>> {
-        let ids = serde_json::to_string(&found.iter().map(|f| &f.0).collect::<Vec<_>>())
-            .map_err(|e| StoreError::Other(e.to_string()))?;
+        let mut sets = self.unmarked_facts(found)?;
+        let mut marks: HashMap<String, Vec<SetTourney>> = HashMap::new();
+        let ids = serde_json::to_string(&found.iter().map(|f| &f.0).collect::<Vec<_>>())?;
         let mut stmt = self.conn.prepare(
-            "SELECT series_id, idx, summary, ended_at IS NOT NULL, swap, picks, record FROM games \
+            "SELECT series_id, bracket_set, tourney, series_name, series_key, round, url FROM set_tourney \
+             WHERE series_id IN (SELECT value FROM json_each(?1)) ORDER BY at, bracket_set",
+        )?;
+        stmt.for_each([ids], |r| {
+            let mark = SetTourney {
+                bracket_set: r.get(1)?,
+                name: r.get(2)?,
+                series: r.get(3)?,
+                series_key: r.get(4)?,
+                round: r.get(5)?,
+                url: r.get(6)?,
+            };
+            marks.entry(r.get(0)?).or_default().push(mark);
+            Ok(())
+        })?;
+        for set in &mut sets {
+            set.tourneys = marks.remove(&set.series_id).unwrap_or_default();
+        }
+        Ok(sets)
+    }
+
+    /// What anyone may see of a set: nothing here says it was a bracket set.
+    pub(super) fn unmarked_facts(&self, found: &[(String, i64, bool)]) -> Result<Vec<SetFacts>> {
+        let ids = serde_json::to_string(&found.iter().map(|f| &f.0).collect::<Vec<_>>())?;
+        let mut stmt = self.conn.prepare(
+            "SELECT series_id, summary, ended_at IS NOT NULL, swap, picks, record FROM games \
              WHERE series_id IN (SELECT value FROM json_each(?1)) ORDER BY series_id, idx, started_at",
         )?;
         let mut games: HashMap<String, Vec<GameFacts>> = HashMap::new();
-        let mut rows = stmt.query([ids])?;
-        while let Some(row) = rows.next()? {
+        stmt.for_each([ids], |row| {
             let series: String = row.get(0)?;
-            let state: String = row.get(2)?;
-            let picks: String = row.get(5)?;
-            let record: Option<String> = row.get(6)?;
+            let state: String = row.get(1)?;
+            let picks: String = row.get(4)?;
+            let record: Option<String> = row.get(5)?;
             // One bad stored value costs that game its stats, never the whole page.
             let mut bad = 0;
             let mut state = SummaryState::parse(&state).unwrap_or_else(|_| {
@@ -246,15 +405,18 @@ impl Reader {
                 }
             });
             self.bad_rows.set(self.bad_rows.get().saturating_add(bad));
-            games.entry(series).or_default().push(GameFacts {
-                idx: row.get(1)?,
+            let games = games.entry(series).or_default();
+            games.push(GameFacts {
+                // Its place among the games there are: one that never started leaves a gap in the stored numbers.
+                idx: games.len() as u32 + 1,
                 state,
-                ended: row.get(3)?,
-                swap: row.get(4)?,
+                ended: row.get(2)?,
+                swap: row.get(3)?,
                 picks,
                 record,
             });
-        }
+            Ok(())
+        })?;
         Ok(found
             .iter()
             .map(|(series_id, started_at_ms, closed)| SetFacts {
@@ -262,6 +424,7 @@ impl Reader {
                 started_at_ms: *started_at_ms,
                 closed: *closed,
                 games: games.remove(series_id).unwrap_or_default(),
+                tourneys: Vec::new(),
             })
             .collect())
     }
@@ -283,7 +446,7 @@ impl Reader {
         let names = stmt
             .query_map([ids], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
             .collect::<std::result::Result<Names, _>>()?;
-        Ok(names)
+        Ok(self.as_shown(names))
     }
 
     /// The face of a kept champion key: a roster slug, or `id:<hex>` for a champion the roster does
@@ -318,6 +481,211 @@ impl Reader {
 mod tests {
     use super::*;
     use crate::journal::Journal;
+    use crate::feed::put_tourneys;
+    use crate::testdata::{fresh, log_set, mark, play_set, private, rec, DAY};
+    use crate::views::LobbyKind;
+
+    #[test]
+    fn send_whose_the_sets_of_every_account_come_with_whether_their_run_says_whose_they_are() {
+        let (tmp, mut j) = fresh();
+        j.put_run("r", LogTime(1), false).unwrap();
+        log_set(&mut j, "s1", &["g1", "g2"], 1_000_000, true);
+        let read = || Reader::open(&tmp.path().join("journal.db")).unwrap().unwrap().grouped_sets().unwrap();
+        let all = read();
+        let ids = |set: &GroupedSet| set.games.iter().map(|game| game.id.clone()).collect::<Vec<_>>();
+        assert_eq!((all.len(), all[0].id.as_str(), all[0].sure, all[0].end.as_deref()), (1, "s1", false, Some("after_game")));
+        assert_eq!((ids(&all[0]), all[0].games[0].started_at, all[0].games[0].ended_at), (vec!["g1".into(), "g2".into()], 1_000_000, None));
+        play_set(&mut j, "s2", 90_000_000, &[rec("g3", "s2", ["lux", "vi"], ["akali", "ekko"], true, 100)], false);
+        let all = read();
+        assert_eq!(all.iter().map(|set| (set.id.as_str(), set.sure, set.closed_at.is_some())).collect::<Vec<_>>(), [("s2", true, false), ("s1", true, true)]);
+        assert!(!all.iter().any(|set| set.with_another));
+        // s1 was played on another account: someone in g3.
+        let someone = "UPDATE sets SET account = (SELECT puuid FROM game_opps WHERE game_id = 'g3') WHERE series_id = 's1'";
+        rusqlite::Connection::open(tmp.path().join("journal.db")).unwrap().execute(someone, []).unwrap();
+        assert_eq!(read().iter().map(|set| (set.id.as_str(), set.with_another)).collect::<Vec<_>>(), [("s2", true), ("s1", false)]);
+    }
+
+    /// LAB-whose: a run that does not say whose it is could be the other account's.
+    #[test]
+    fn lab_whose_training_whose_account_is_a_guess_counts_only_in_a_journal_of_one() {
+        let (tmp, mut j) = fresh();
+        j.put_run("r", LogTime(1), false).unwrap();
+        j.set_run_facts("r", None, Some("ana")).unwrap();
+        crate::testdata::lab(&mut j, "named", Some("lux"), None, None, 5_000, 1_000);
+        j.settle_accounts().unwrap();
+        let sql = |sql: &str| rusqlite::Connection::open(tmp.path().join("journal.db")).unwrap().execute_batch(sql).unwrap();
+        // After it, a run that does not say: the game is Ana's only by the run before it.
+        sql("INSERT INTO runs(run, opened_at, late, account) VALUES ('q', 2, 0, 'ana');
+             INSERT INTO lab_games SELECT 'guess', series_id, 6000, 7000, 1000, 1000, point, assist, fuse, team, 'q', 'ana' FROM lab_games");
+        let of = |account: &str| -> Vec<String> {
+            let reader = Reader::open(&tmp.path().join("journal.db")).unwrap().unwrap();
+            reader.training_of(account).unwrap().into_iter().map(|row| row.id).collect()
+        };
+        assert_eq!(of("ana"), ["named", "guess"]);
+        sql("INSERT INTO runs(run, opened_at, late, line_id, account) VALUES ('b', 3, 0, 'bo', 'bo');
+             INSERT INTO lab_games SELECT 'bos', series_id, 8000, 9000, 1000, 1000, point, assist, fuse, team, 'b', 'bo' FROM lab_games WHERE game_id = 'named'");
+        assert_eq!((of("ana"), of("bo")), (vec!["named".to_string()], vec!["bos".to_string()]));
+    }
+
+    /// Casual c, then private p1 (2-1), p2 (0-2) and p3 (2-0), a day apart. p1 and p2 are of two editions of `cup`, p2 and p3
+    /// of `open`.
+    fn four_sets() -> (tempfile::TempDir, Journal) {
+        let (tmp, mut j) = fresh();
+        let set = |id: &str, results: &[bool]| -> Vec<GameRecord> {
+            let game = |(i, won): (usize, &bool)| rec(&format!("{id}-{i}"), id, ["lux", "vi"], ["akali", "ekko"], *won, 100);
+            results.iter().enumerate().map(game).collect()
+        };
+        play_set(&mut j, "c", DAY, &set("c", &[true, true]), true);
+        play_set(&mut j, "p1", 2 * DAY, &private(set("p1", &[true, false, true])), true);
+        play_set(&mut j, "p2", 3 * DAY, &private(set("p2", &[false, false])), true);
+        play_set(&mut j, "p3", 4 * DAY, &private(set("p3", &[true, true])), true);
+        (tmp, j)
+    }
+
+    const P1: [&str; 3] = ["p1-0", "p1-1", "p1-2"];
+    const P2: [&str; 2] = ["p2-0", "p2-1"];
+
+    fn marks() -> Vec<crate::journal::TourneyRow> {
+        vec![
+            mark(11, "cup", "Cup #1", &P1, 20),
+            mark(22, "cup", "Cup #2", &P2, 30),
+            mark(21, "open", "Open #7", &P2, 31),
+            mark(31, "open", "Open #8", &["p3-1", "p3-0"], 40),
+        ]
+    }
+
+    fn over(tmp: &tempfile::TempDir) -> Reader {
+        Reader::open(&tmp.path().join("journal.db")).unwrap().unwrap()
+    }
+
+    fn page(r: &Reader, filter: serde_json::Value) -> HistoryPage {
+        r.history_page(None, 10, LogTime(9 * DAY), &serde_json::from_value(filter).unwrap()).unwrap()
+    }
+
+    fn ids(r: &Reader, filter: serde_json::Value) -> Vec<String> {
+        page(r, filter).rows.into_iter().map(|row| row.series_id).collect()
+    }
+
+    #[test]
+    fn trn_kind_a_bracket_set_says_tournament_and_which() {
+        let (tmp, mut j) = four_sets();
+        let before = serde_json::to_string(&page(&over(&tmp), serde_json::json!({}))).unwrap();
+        assert!(!before.contains("tourneys"), "nothing new without a mark");
+        assert!(put_tourneys(&mut j, &marks()).unwrap().is_empty());
+        let mut r = over(&tmp);
+        let rows = page(&r, serde_json::json!({})).rows;
+        let kinds: Vec<_> = rows.iter().map(|row| (row.lobby_kind.unwrap(), row.lobby.clone().unwrap(), row.tourneys.len())).collect();
+        let one = |kind, word: &str, marks| (kind, word.to_string(), marks);
+        use LobbyKind::{Casual, Tournament};
+        let tournament = |marks| one(Tournament, "Tournament", marks);
+        assert_eq!(kinds, [tournament(1), tournament(2), tournament(1), one(Casual, "Casual", 0)]);
+        let said: Vec<_> = rows[1].tourneys.iter().map(|t| (t.bracket_set, t.name.as_str(), t.series.as_str(), t.series_key.as_str(), t.round.as_str())).collect();
+        assert_eq!(said, [(22, "Cup #2", "CUP", "cup", "Losers Round 3"), (21, "Open #7", "OPEN", "open", "Losers Round 3")]);
+        let set = r.set_detail("p2").unwrap().unwrap();
+        assert_eq!(set.tourneys, rows[1].tourneys);
+        let board = set.boards[0].as_ref().unwrap();
+        assert_eq!((board.lobby_kind, board.meta.as_str()), (Some(Tournament), "Tournament · 2 games"));
+        r.use_lang(Lang::Es);
+        assert_eq!(page(&r, serde_json::json!({})).rows[0].lobby.as_deref(), Some("Torneo"));
+        assert!(put_tourneys(&mut j, &[]).unwrap().is_empty());
+        assert_eq!(serde_json::to_string(&page(&over(&tmp), serde_json::json!({}))).unwrap(), before, "the mark gone, private again");
+    }
+
+    #[test]
+    fn trn_filter_each_mode_and_with_the_other_filters() {
+        let (tmp, mut j) = four_sets();
+        let mode = |mode: &str| serde_json::json!({ "lobby": mode });
+        let all = || serde_json::json!({});
+        let r = over(&tmp);
+        assert_eq!(ids(&r, mode("private")), ["p3", "p2", "p1"]);
+        assert_eq!(ids(&r, mode("tournament")), Vec::<String>::new());
+        put_tourneys(&mut j, &marks()[..3]).unwrap();
+        assert_eq!(ids(&r, all()), ["p3", "p2", "p1", "c"]);
+        assert_eq!(ids(&r, mode("casual")), ["c"]);
+        assert_eq!(ids(&r, mode("private")), ["p3"], "without bracket sets");
+        assert_eq!(ids(&r, mode("tournament")), ["p2", "p1"], "a set with two marks once");
+        assert_eq!(ids(&r, mode("series:cup")), ["p2", "p1"]);
+        assert_eq!(ids(&r, mode("series:open")), ["p2"]);
+        for none in ["series:", "series:cup' OR '1'='1", "cup", "series:CUP"] {
+            assert_eq!(ids(&r, mode(none)), Vec::<String>::new(), "{none}");
+        }
+        let with = |more: serde_json::Value| {
+            let mut filter = mode("series:cup");
+            filter.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            ids(&r, filter)
+        };
+        assert_eq!(with(serde_json::json!({ "result": "loss" })), ["p2"]);
+        assert_eq!(with(serde_json::json!({ "opponentId": "opp1", "result": "win" })), ["p1"]);
+        assert_eq!(with(serde_json::json!({ "opponentId": "opp2" })), Vec::<String>::new());
+        assert_eq!(with(serde_json::json!({ "character": "lux", "mine": true })).len(), 2);
+        let small = r.history_page(None, 1, LogTime(9 * DAY), &HistoryFilter { lobby: Some("tournament".into()), ..Default::default() }).unwrap();
+        assert_eq!((small.rows.len(), small.next_before.is_some()), (1, true));
+        assert!(page(&r, mode("series:open")).next_before.is_none());
+    }
+
+    #[test]
+    fn trn_filter_the_shell_names_each_series_by_its_newest_edition() {
+        let (tmp, mut j) = four_sets();
+        let r = over(&tmp);
+        assert!(serde_json::to_value(r.shell_facts().unwrap()).unwrap().get("series").is_none());
+        let mut marks = marks();
+        marks[1].series_name = "The Cup".into();
+        put_tourneys(&mut j, &marks).unwrap();
+        let series: Vec<(String, String)> = r.shell_facts().unwrap().series.into_iter().map(|s| (s.key, s.name)).collect();
+        assert_eq!(series, [("open".into(), "OPEN".into()), ("cup".into(), "The Cup".into())]);
+    }
+
+    #[test]
+    fn wsg_live_the_number_moves_with_the_marks_and_with_nothing_else() {
+        let (tmp, mut j) = four_sets();
+        let r = over(&tmp);
+        let number = || r.shell_facts().unwrap().marks;
+        assert_eq!(number(), 0);
+        put_tourneys(&mut j, &marks()).unwrap();
+        let first = number();
+        play_set(&mut j, "c2", 5 * DAY, &[rec("c2-0", "c2", ["lux", "vi"], ["akali", "ekko"], true, 100)], false);
+        assert_eq!(number(), first, "a game was played");
+        let mut other = marks();
+        other[0].round = "Grand Final".into();
+        put_tourneys(&mut j, &other).unwrap();
+        assert!(![0, first].contains(&number()));
+        put_tourneys(&mut j, &[]).unwrap();
+        assert_eq!(number(), 0);
+    }
+
+    #[test]
+    fn wsg_live_the_series_are_of_the_account_read() {
+        let (tmp, mut j) = four_sets();
+        put_tourneys(&mut j, &marks()).unwrap();
+        let sql = |sql: &str| rusqlite::Connection::open(tmp.path().join("journal.db")).unwrap().execute_batch(sql).unwrap();
+        sql("UPDATE sets SET account = 'bo'; UPDATE games SET account = 'bo';
+             UPDATE sets SET account = 'ana' WHERE series_id = 'p1'; UPDATE games SET account = 'ana' WHERE series_id = 'p1'");
+        let of = |account: &str, mode: &str| {
+            let r = over(&tmp);
+            r.use_account(account).unwrap();
+            let shell = r.shell_facts().unwrap();
+            (shell.series.into_iter().map(|s| s.key).collect::<Vec<_>>(), shell.marks, r.series_name(mode).unwrap())
+        };
+        let (ana, bo) = (of("ana", "series:open"), of("bo", "series:open"));
+        assert_eq!((ana.0, ana.2), (vec!["cup".to_string()], None));
+        assert_eq!((bo.0, bo.2), (vec!["open".to_string(), "cup".to_string()], Some("OPEN".to_string())));
+        assert!(ana.1 != bo.1);
+    }
+
+    #[test]
+    fn sgg_again_a_mark_goes_only_to_the_set_with_exactly_its_games() {
+        let (tmp, mut j) = four_sets();
+        let homes = |j: &mut Journal, games: &[&str]| -> (Vec<i64>, Vec<String>) {
+            let homeless = put_tourneys(j, &[mark(11, "cup", "Cup #1", games, 20)]).unwrap();
+            (homeless, ids(&over(&tmp), serde_json::json!({ "lobby": "tournament" })))
+        };
+        assert_eq!(homes(&mut j, &["p1-2", "p1-0", "p1-1"]), (vec![], vec!["p1".into()]));
+        let nowhere = (vec![11], vec![]);
+        assert_eq!(homes(&mut j, &["p1-0", "p1-1"]), nowhere, "the set has one more");
+        assert_eq!(homes(&mut j, &["p1-0", "p1-1", "p1-2", "gone"]), nowhere, "the set has one less");
+        assert_eq!(homes(&mut j, &["p1-0", "p1-1", "p1-2", "p2-0", "p2-1"]), nowhere, "two sets have them");
+        assert_eq!(homes(&mut j, &[]), nowhere);
+    }
 
     #[test]
     fn a_reader_has_a_bounded_page_cache() {
@@ -325,7 +693,7 @@ mod tests {
         let path = tmp.path().join("journal.db");
         drop(Journal::create(&path).unwrap());
         let reader = Reader::open(&path).unwrap().unwrap();
-        let cache: i64 = reader.conn.pragma_query_value(None, "cache_size", |r| r.get(0)).unwrap();
+        let cache: i64 = reader.conn.query_row("PRAGMA cache_size", [], |r| r.get(0)).unwrap();
         assert_eq!(cache, -crate::PAGE_CACHE_KIB);
     }
 }

@@ -1028,6 +1028,64 @@ fn gvs_jobless_a_rebuild_while_running_queues_the_job_too() {
     assert_eq!(rig.jobs().len(), 1, "GVS-jobless: a rebuild left the pending game with no job");
 }
 
+/// A world with set A in it, and a mark in `state.db` for it.
+fn rig_with_a_mark() -> Rig {
+    let (_, rig) = uninterrupted(&fixture_lines(A));
+    let games: Vec<String> = summaries_of_series("a77ea608").into_keys().collect();
+    let sql = format!(
+        "INSERT INTO web_tourney VALUES (7, NULL, '{}', 'cup', 'Cup', 'Cup #1', 'Final', 'https://www.start.gg/x', 20); \
+         INSERT INTO settings(key, value) VALUES ('startgg_user', 'a1b2c3d4'), ('startgg_player', '77')",
+        serde_json::to_string(&games).unwrap()
+    );
+    open_state(&rig).db().execute_batch(&sql).unwrap();
+    rig
+}
+
+fn open_state(rig: &Rig) -> StateDb {
+    StateDb::open(&rig.places.data.state_db()).unwrap()
+}
+
+/// The sets with a mark in the journal.
+fn marked_sets(rig: &Rig) -> Vec<String> {
+    let journal = journal_store::views::Reader::open_whole(&rig.places.data.journal_db()).unwrap().unwrap();
+    journal.rows("SELECT substr(series_id, 1, 8) || ' ' || bracket_set FROM set_tourney", [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn wsg_again_the_marks_are_put_in_the_journal_when_told_and_at_every_start() {
+    let mut rig = rig_with_a_mark();
+    assert!(marked_sets(&rig).is_empty());
+    let turn = rig.rt().handle(Wake::Marks).unwrap();
+    assert!(turn.changed);
+    assert_eq!(marked_sets(&rig), ["a77ea608 7"]);
+    let turn = rig.rt().handle(Wake::Marks).unwrap();
+    assert!(!turn.changed, "nothing to write");
+    rig.kill();
+    std::fs::remove_file(rig.places.data.journal_db()).unwrap();
+    rig.restart();
+    assert_eq!(marked_sets(&rig), ["a77ea608 7"], "a journal made again");
+}
+
+#[test]
+fn wsg_again_a_rebuild_keeps_the_marks() {
+    let mut rig = rig_with_a_mark();
+    rig.restart();
+    rig.rt().handle(Wake::Rebuild).unwrap();
+    assert_eq!(marked_sets(&rig), ["a77ea608 7"]);
+}
+
+#[test]
+fn wsg_again_a_mark_whose_games_are_not_one_set_goes_and_is_looked_for_again() {
+    let mut rig = rig_with_a_mark();
+    let one_less = "UPDATE web_tourney SET games = json_remove(games, '$[0]')";
+    open_state(&rig).db().execute_batch(one_less).unwrap();
+    rig.rt().handle(Wake::Marks).unwrap();
+    assert!(marked_sets(&rig).is_empty());
+    let count = |sql: &str| -> i64 { open_state(&rig).db().query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(count("SELECT count(*) FROM web_tourney"), 0);
+    assert_eq!(count("SELECT json_array_length(value) FROM settings WHERE key = 'startgg_looks'"), 1);
+}
+
 #[test]
 fn gvs_old_a_jobless_game_ended_days_ago_settles_log_only_with_no_request() {
     let (mut rig, lost) = rig_with_a_jobless_pending_game();

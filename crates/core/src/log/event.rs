@@ -61,6 +61,21 @@ pub enum GameResult {
     Other(String),
 }
 
+impl GameResult {
+    /// The result the game and the Riot API call by this name.
+    pub fn named(name: &str) -> GameResult {
+        match name {
+            "complete" => GameResult::Complete,
+            "disconnect" => GameResult::Disconnect,
+            "end_requested" => GameResult::EndRequested,
+            "spectate_cleanup" => GameResult::SpectateCleanup,
+            "unhandled_tick_manager_shutdown" => GameResult::UnhandledTickManagerShutdown,
+            "gvs_failure" => GameResult::GvsFailure,
+            other => GameResult::Other(other.to_string()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum LogEventKind {
     SeriesStarted { kind: SeriesKind, series: SeriesId },

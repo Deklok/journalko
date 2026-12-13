@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/lang.svelte';
+  import type { Snippet } from 'svelte';
   import type { CharSort, RosterEntry } from '../lib/types';
   import Face from './Face.svelte';
 
@@ -10,12 +11,15 @@
     picked,
     onsort,
     onpick,
+    menu,
   }: {
     roster: RosterEntry[];
     sort: CharSort;
     picked: string | null;
     onsort: (s: CharSort) => void;
     onpick: (slug: string) => void;
+    // At the right of the title.
+    menu: Snippet;
   } = $props();
 
   const SORTS: CharSort[] = ['games', 'sets', 'winrate', 'time', 'recent'];
@@ -35,7 +39,7 @@
 </script>
 
 <section class="roster">
-  <div class="h">{t().yourRoster}</div>
+  <div class="h title">{t().yourRoster}{@render menu()}</div>
   <div class="sorts">
     <span class="lbl">{t().sort}</span>
     <div class="seg" role="group" aria-label={t().sortRoster}>
@@ -73,6 +77,12 @@
     font: italic 700 11px var(--disp);
     letter-spacing: 0.12em;
     text-transform: uppercase;
+  }
+  .title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: 3px;
   }
   .sorts {
     display: flex;
@@ -154,5 +164,8 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
     white-space: nowrap;
+  }
+  :global(html.phone) .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 </style>

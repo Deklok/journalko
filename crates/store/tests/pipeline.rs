@@ -369,3 +369,64 @@ fn player_lines_and_summaries_settle_the_same_live_and_rebuilt() {
     }
 }
 
+/// The matches that never started: the only game of one set, and the first of a set with more.
+fn never_started(data: &DataDir) -> Vec<GameId> {
+    drop(rebuild(data, &state_of(data)).unwrap());
+    let conn = Connection::open(data.journal_db()).unwrap();
+    let one = |and: &str| {
+        let sql = format!(
+            "SELECT game_id FROM games g WHERE {and} (SELECT count(*) FROM games o WHERE o.series_id = g.series_id) ORDER BY game_id LIMIT 1"
+        );
+        GameId(conn.query_row(&sql, [], |r| r.get(0)).unwrap())
+    };
+    let games = vec![one("summary = 'pending' AND 1 ="), one("summary = 'recorded' AND idx = 1 AND 1 <")];
+    for game in &games {
+        std::fs::write(data.summary(game), r#"{"Version":"2","Stats":{"GameDurationFrames":0}}"#).unwrap();
+    }
+    games
+}
+
+#[test]
+fn nvs_again_a_match_that_never_started_stays_away_live_rebuilt_and_after_a_restart() {
+    let (_tmp, data) = fixture_data_dir();
+    let before = rebuilt(&data);
+    let games = never_started(&data);
+    let derived = rebuilt(&data);
+    let rows = |snapshot: &Snapshot, table: &str| snapshot.tables.iter().find(|(name, _)| name == table).unwrap().1.len();
+    assert_eq!((rows(&derived, "games"), rows(&derived, "sets")), (rows(&before, "games") - 2, rows(&before, "sets") - 1));
+
+    for when in [Summaries::WhenFetched, Summaries::AtTheEnd, Summaries::AtTheEndReversed] {
+        drop(live(&data, when, None, None));
+        assert_eq!(snapshot(&data), derived, "live, summaries {when:?}");
+    }
+
+    // A restart feeds the run again, and then settles what was fetched before.
+    let mut state = state_of(&data);
+    for game in &games {
+        state.add_job(game, LogTime(0), &FetchState::Done, None).unwrap();
+    }
+    let mut journal = Journal::open(&data.journal_db()).unwrap().unwrap();
+    feed_again(&mut journal, &data);
+    assert_ne!(snapshot_rows(&data, "games"), rows(&derived, "games"), "the log shows them again");
+    settle_jobs(&mut journal, &data, &state.all_jobs().unwrap(), &identities(), &Roster::bundled()).unwrap();
+    drop(journal);
+    assert_eq!(snapshot(&data), derived, "after a restart");
+}
+
+fn snapshot_rows(data: &DataDir, table: &str) -> usize {
+    dump(&Connection::open(data.journal_db()).unwrap(), table, "1").len()
+}
+
+fn feed_again(journal: &mut Journal, data: &DataDir) {
+    for (index, path) in journal_store::runlog::run_files(&data.logs()).unwrap().iter().enumerate() {
+        let run = journal_store::runlog::RunReader::open(path).unwrap().name().to_string();
+        let lines = common::run_lines(index, &log_files()[index]);
+        let first = journal_core::log::line_time(&lines[0]).unwrap();
+        let last = journal_core::log::line_time(&lines[lines.len() - 1]).unwrap();
+        let mut pipeline = Pipeline::new(&run, &RunHeader { file_id: index as u64 + 1, start: 0, opened_at: first });
+        for (i, line) in lines.iter().enumerate() {
+            pipeline.line(journal, (i as u64 + 1) * 100, line).unwrap();
+        }
+        pipeline.closed(journal, LogTime(last.0 + 1)).unwrap();
+    }
+}

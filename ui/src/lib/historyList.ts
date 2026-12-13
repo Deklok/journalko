@@ -17,11 +17,14 @@ export function isFiltered(f: HistoryFilter): boolean {
 }
 
 // `lang`: the language the rows are worded in. A switch restarts the list at its first page, so no
-// row stays in the old words.
-export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang = 'en') {
+// row stays in the old words. `anyPage`: every change can be in a row of any page, not only other marks.
+export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang = 'en', anyPage = false) {
   let s: ListState = { rows: [], nextBefore: null, banner: null, rebuilding: false, loaded: false, failed: false };
   let filter: HistoryFilter = {};
   let loadingMore = false;
+  let marks: number | null = null;
+  // The bracket sets are others than when the rows were read: one can be in a row of any page.
+  let whole = false;
   // Answers can arrive out of order: only the newest first-page read counts, and a read of an
   // older page is dropped once a first page has been asked for after it (a filter change too).
   const firsts = latest();
@@ -40,6 +43,7 @@ export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang 
     try {
       const page = await fetch(undefined, filter);
       if (!wanted()) return;
+      whole = false;
       set({ rows: page.rows, nextBefore: page.nextBefore, banner: page.banner, rebuilding: page.rebuilding, loaded: true });
     } catch {
       if (wanted()) set({ failed: true });
@@ -52,8 +56,15 @@ export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang 
     mores.stop();
     loadingMore = false;
     try {
-      const page = await fetch(undefined, filter);
+      const page = { ...(await fetch(undefined, filter)) };
+      const oldest = s.rows.at(-1)?.startedAtMs;
+      while ((whole || anyPage) && wanted() && oldest !== undefined && page.nextBefore !== null && oldest < page.nextBefore) {
+        const next = await fetch(page.nextBefore, filter);
+        page.rows = [...page.rows, ...next.rows];
+        page.nextBefore = next.nextBefore;
+      }
       if (!wanted()) return;
+      whole = false;
       const limit = page.nextBefore;
       const older = limit === null ? [] : s.rows.filter((r) => r.startedAtMs < limit);
       set({
@@ -67,6 +78,15 @@ export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang 
     } catch {
       if (wanted() && !s.loaded) set({ failed: true });
     }
+  }
+
+  // What the journal's marks are now: with others, every page on screen is read again.
+  function marked(now: number) {
+    if (marks !== null && marks !== now) {
+      whole = true;
+      reload();
+    }
+    marks = now;
   }
 
   async function more() {
@@ -105,5 +125,5 @@ export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang 
     mores.stop();
   }
 
-  return { first, reload, more, setFilter, switched, stop, filter: () => filter };
+  return { first, reload, marked, more, setFilter, switched, stop, filter: () => filter };
 }

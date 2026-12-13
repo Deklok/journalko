@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/lang.svelte';
+  import type { Snippet } from 'svelte';
   import type { RivalEntry, RivalSort } from '../lib/types';
   import { dayLabel } from '../lib/when';
   import Face from './Face.svelte';
@@ -15,6 +16,9 @@
     onsearch,
     onpick,
     onall,
+    everyone,
+    emptyMode,
+    menu,
   }: {
     rivals: RivalEntry[];
     under: number;
@@ -25,6 +29,12 @@
     onsearch: (text: string) => void;
     onpick: (id: string) => void;
     onall: (on: boolean) => void;
+    // The 5-game cut doesn't apply.
+    everyone: boolean;
+    // Said when nobody is in the mode picked.
+    emptyMode: string | null;
+    // At the right of the title.
+    menu: Snippet;
   } = $props();
 
   const SORTS: RivalSort[] = ['games', 'sets', 'winrate', 'recent'];
@@ -37,7 +47,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let searching = $derived(text.trim() !== '');
   let rows = $derived(more ? rivals : rivals.slice(0, SHOWN));
-  let emptyText = $derived(searching ? t().noOpponentMatches : all ? t().noOpponentYet : t().noOpponentFive);
+  let emptyText = $derived(searching ? t().noOpponentMatches : emptyMode && (all || everyone || under === 0) ? emptyMode : all ? t().noOpponentYet : t().noOpponentFive);
 
   function typed() {
     clearTimeout(timer);
@@ -50,8 +60,9 @@
 
 <section class="rl">
   <div class="h">
-    {t().rivals} <small>{t().fivePlus}</small>
+    {t().rivals} <small>{everyone ? t().everyoneYouMet : t().fivePlus}</small>
     {#if rivals.length > SHOWN}<button class="all" onclick={() => (more = !more)}>{more ? t().fewer : t().allN(fmt.format(rivals.length))}</button>{/if}
+    <span class="menu">{@render menu()}</span>
   </div>
   <input class="search" type="search" placeholder={t().searchName} aria-label={t().searchNameLabel} bind:value={text} oninput={typed} />
   <div class="sorts">
@@ -81,7 +92,7 @@
   </div>
   {#if under > 0}
     <button class="under" onclick={() => onall(true)}>{t().showUnder(fmt.format(under))}</button>
-  {:else if all && !searching}
+  {:else if all && !searching && !everyone}
     <button class="under" onclick={() => onall(false)}>{t().onlyFivePlus}</button>
   {/if}
 </section>
@@ -105,8 +116,19 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
+    padding-right: 3px;
+  }
+  .menu {
+    flex: none;
+    margin-left: auto;
+  }
+  .all + .menu {
+    margin-left: 0;
   }
   .h small {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--faint);
     font: 400 10px var(--font);
     letter-spacing: 0;
@@ -114,6 +136,7 @@
   }
   .all {
     all: unset;
+    flex: none;
     cursor: pointer;
     margin-left: auto;
     color: var(--lime);
@@ -275,5 +298,15 @@
     .note {
       grid-column: 1 / -1;
     }
+  }
+  :global(html.phone) .search {
+    max-width: none;
+  }
+  :global(html.phone) .rows {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: none;
+  }
+  :global(html.phone) .under {
+    padding: 8px 0;
   }
 </style>

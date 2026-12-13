@@ -2,18 +2,16 @@
 
 mod common;
 
-use common::{fixture_data_dir, two_account_data_dir, FIXTURE_SECOND, FIXTURE_SELF};
+use common::{
+    fixture_data_dir, fixtures_home_window, fixtures_training_window, two_account_data_dir, DAY, FIXTURE_SECOND, FIXTURE_SELF, SUNDAY,
+};
 use journal_core::ids::LogTime;
 use journal_store::journal::Journal;
 use journal_store::paths::DataDir;
 use journal_store::rebuild::rebuild;
 use journal_store::state::StateDb;
-use journal_store::views::{CharSort, HistoryFilter, HomeWindow, Range, Reader, RivalSort, TrainingWindow};
+use journal_store::views::{CharSort, HistoryFilter, Range, Reader, RivalSort};
 use rusqlite::Connection;
-
-const DAY: i64 = 86_400_000;
-const SUNDAY: i64 = 1_794_096_000_000;
-const NOV1: i64 = 1_793_491_200_000;
 
 fn rebuilt(data: &DataDir) {
     let mut state = StateDb::open(&data.state_db()).unwrap();
@@ -40,14 +38,13 @@ fn count(data: &DataDir, sql: &str, account: &str) -> u32 {
 /// Every list view the reader has, as one JSON text, for whatever account it is on.
 fn everything(reader: &Reader) -> String {
     let now = LogTime(SUNDAY + DAY);
-    let window = HomeWindow { today: (SUNDAY, SUNDAY + DAY), week: (0..8).map(|i| SUNDAY - 6 * DAY + i * DAY).collect() };
-    let training_window = TrainingWindow { week: (NOV1 + DAY, NOV1 + 8 * DAY), month: (0..=30).map(|i| NOV1 + i * DAY).collect() };
+    let (window, training_window) = (fixtures_home_window(), fixtures_training_window());
     let history = reader.history_page(None, u32::MAX - 1, LogTime(i64::MAX / 2), &HistoryFilter::default()).unwrap();
-    let characters = reader.characters(CharSort::Games).unwrap();
+    let characters = reader.characters(CharSort::Games, None).unwrap();
     let details: Vec<_> =
-        characters.roster.iter().map(|c| reader.character_detail(&c.key, Range::All, now).unwrap()).collect();
-    let rivals = reader.rivals(RivalSort::Games, true, None).unwrap();
-    let rival_details: Vec<_> = rivals.rivals.iter().map(|r| reader.rival_detail(&r.id, Range::All, now).unwrap()).collect();
+        characters.roster.iter().map(|c| reader.character_detail(&c.key, Range::All, now, None).unwrap()).collect();
+    let rivals = reader.rivals(RivalSort::Games, true, None, None).unwrap();
+    let rival_details: Vec<_> = rivals.rivals.iter().map(|r| reader.rival_detail(&r.id, Range::All, now, None).unwrap()).collect();
     serde_json::to_string(&serde_json::json!({
         "history": history,
         "home": reader.home(&window, None, now).unwrap(),
@@ -56,7 +53,7 @@ fn everything(reader: &Reader) -> String {
         "details": details,
         "rivals": rivals,
         "rivalDetails": rival_details,
-        "training": reader.training(Range::All, &training_window, None, now).unwrap(),
+        "training": reader.training(Range::All, &training_window, None, now, LogTime(0)).unwrap(),
         "labSessions": reader.lab_sessions(None, u32::MAX - 1).unwrap(),
     }))
     .unwrap()
@@ -90,8 +87,26 @@ fn each_view_holds_only_its_account() {
             count(&data, "SELECT count(*) FROM (SELECT 1 FROM lab_games WHERE account = ?1 GROUP BY series_id, team)", mine),
             "{mine}: lab sessions"
         );
-        let played = reader.characters(CharSort::Games).unwrap().roster.iter().filter(|c| c.played).count() as u32;
+        let played = reader.characters(CharSort::Games, None).unwrap().roster.iter().filter(|c| c.played).count() as u32;
         assert_eq!(played, count(&data, "SELECT count(*) FROM char_totals WHERE account = ?1", mine), "{mine}: characters played");
+    }
+}
+
+#[test]
+fn trn_chars_a_mode_counts_one_account() {
+    let (_tmp, data) = two_account_data_dir();
+    rebuilt(&data);
+    let reader = reader(&data);
+    for account in [FIXTURE_SELF, FIXTURE_SECOND] {
+        reader.use_account(account).unwrap();
+        let rows = "SELECT count(*) FROM game_champs c JOIN sets s ON s.series_id = c.series_id \
+                    WHERE c.account = ?1 AND s.lobby IN ('casual', 'private')";
+        let listed = ["casual", "private"].map(|mode| {
+            let roster = reader.characters(CharSort::Games, Some(mode)).unwrap().roster;
+            roster.iter().filter_map(|c| c.badge.as_ref()).map(|games| games.parse::<u32>().unwrap()).sum::<u32>()
+        });
+        assert_eq!(listed.iter().sum::<u32>(), count(&data, rows, account), "{account}");
+        assert!(listed.iter().sum::<u32>() > 0, "{account} played something");
     }
 }
 

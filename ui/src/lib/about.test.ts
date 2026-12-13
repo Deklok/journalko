@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { en } from './i18n/en';
 import { es } from './i18n/es';
-import { PAGE_ADDRESS, SOURCE_ADDRESS, checkButton, checkResult } from './about';
-import type { AboutInfo } from './types';
+import { PAGE_ADDRESS, SOURCE_ADDRESS, checkButton, checkResult, showsLink } from './about';
+import type { AboutInfo, LinkInfo } from './types';
 import card from '../components/DialogCard.svelte?raw';
 import dialog from '../components/AboutDialog.svelte?raw';
 import topBar from '../components/TopBar.svelte?raw';
@@ -63,9 +63,23 @@ describe('About', () => {
 
   it('ABOUT-open: the top bar button and the tray request open the panel', () => {
     expect(topBar).toContain('onclick={onabout}><span>{t().about}</span>');
-    expect(app).toContain('onabout={() => (aboutOpen = true)}');
+    expect(app).toContain('onabout={() => openAbout()}');
     expect(app).toContain('onAboutRequested(trayAbout)');
     expect(app).toMatch(/\{:else if aboutOpen\}<AboutDialog/);
+  });
+
+  it('WSG-hidden: Link is there after five clicks on the version, and always once it was used', () => {
+    const link = (over: Partial<LinkInfo> = {}): LinkInfo => ({ canLink: true, state: 'none', riotId: null, address: null, failed: null, ...over });
+    expect([0, 4, 5, 6].map((clicks) => showsLink(link(), clicks))).toEqual([false, false, true, true]);
+    for (const state of ['asking', 'linking', 'waiting', 'linked', 'refused'] as const) expect(showsLink(link({ state }), 0), state).toBe(true);
+    expect(showsLink(link({ failed: 'late' }), 0), 'it says why').toBe(true);
+    expect(showsLink(link({ canLink: false }), 5), 'a copy with nowhere to send to').toBe(false);
+    expect(dialog).toContain('<p class="version" {@attach countClicks}>');
+  });
+
+  it('WSG-texts: what goes online for start.gg is said where the app is linked', () => {
+    expect(en.linkWhat).toContain('and your start.gg profile, if you connected it.');
+    expect(es.linkWhat).toContain('y tu perfil de start.gg, si lo conectaste.');
   });
 
   it('ABOUT-open: Escape in a dialog does not reach the screen behind it', () => {

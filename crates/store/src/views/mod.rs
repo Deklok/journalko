@@ -4,11 +4,13 @@
 mod account;
 mod board;
 pub mod characters;
+mod dispatch;
 pub mod home;
 pub mod rivals;
 pub mod text;
 pub mod training;
 pub mod build;
+pub mod public;
 mod read;
 pub mod words;
 
@@ -19,11 +21,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub use build::{history_row, set_detail};
+#[cfg(feature = "files")]
 pub(crate) use words::special_label;
+pub use dispatch::{dispatch, ViewCtx};
 pub use characters::{CharSort, CharacterDetail, CharactersView, PartnerRow, Range, RosterEntry, Stat, VersusRow};
 pub use home::{HomeView, HomeWindow, MainCard, SetChip, TeamRow, Today, Week, WeekDay};
 pub use account::AccountRow;
-pub use read::Reader;
+pub use read::{GroupedGame, GroupedSet, Reader};
 pub use rivals::{RivalDetail, RivalEntry, RivalSort, RivalStep, RivalsView, TeamVsRow, RIVAL_LINE_MAX, RIVAL_MIN_GAMES, RIVAL_SETS_SHOWN};
 pub use training::{CalendarDay, LabSession, LabSessionsPage, LabTeamCard, LabTeamRow, TrainingView, TrainingWindow, LAB_PAGE};
 
@@ -39,6 +43,8 @@ pub struct Face {
 pub enum LobbyKind {
     Casual,
     Private,
+    /// Private, and a bracket set on start.gg.
+    Tournament,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -81,7 +87,7 @@ pub struct HistoryRow {
     pub live: bool,
     pub games: u32,
     pub unscored: u32,
-    /// "Casual" or "Private", worded.
+    /// The kind of set, worded.
     pub lobby: Option<String>,
     /// The lobby itself, for what the UI decides by it (the private icon).
     pub lobby_kind: Option<LobbyKind>,
@@ -96,6 +102,28 @@ pub struct HistoryRow {
     /// One letter per game, in order: `w` won, `l` lost, `n` no known winner (pending, log only,
     /// unreadable, running).
     pub line: String,
+    /// The bracket sets it was, as they were reported.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tourneys: Vec<SetTourney>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetTourney {
+    pub bracket_set: i64,
+    /// The tournament's.
+    pub name: String,
+    pub series: String,
+    pub series_key: String,
+    pub round: String,
+    pub url: String,
+}
+
+/// A tournament series the player has sets of, by its newest edition's name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SeriesName {
+    pub key: String,
+    pub name: String,
 }
 
 /// What the history list is narrowed to. Every field is optional; an empty filter is no filter.
@@ -108,7 +136,7 @@ pub struct HistoryFilter {
     /// `opponentName` for its chip; it is not read here.
     pub opponent_id: Option<String>,
     pub result: Option<ResultFilter>,
-    /// `casual` or `private`, as stored in `sets.lobby`.
+    /// A mode, as `read::in_mode` takes it.
     pub lobby: Option<String>,
     pub character: Option<String>,
     /// With `character`: only sets where the player played it (set_tags kind `mine`).
@@ -132,6 +160,17 @@ pub struct ShellFacts {
     pub since_ms: Option<i64>,
     pub sets: u32,
     pub roster: Vec<Face>,
+    /// The series played, the newest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub series: Vec<SeriesName>,
+    /// Another number when the bracket sets are others, and 0 with none. One can land on a set of any day.
+    #[serde(skip_serializing_if = "is_none_marked")]
+    pub marks: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_none_marked(marks: &u32) -> bool {
+    *marks == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -193,6 +232,9 @@ pub struct Card {
     /// One per stat row, same order as `Board::rows`.
     pub cells: Vec<Cell>,
     pub special: Vec<(String, String)>,
+    /// Which of its side's players it is of, for what is worked out from the board here.
+    #[serde(skip)]
+    pub seat: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -234,6 +276,8 @@ pub struct SetDetail {
     pub boards: Vec<Option<Board>>,
     /// Same indexes: the message shown when the board is `None`.
     pub notes: Vec<Option<String>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tourneys: Vec<SetTourney>,
 }
 
 #[derive(Debug, Clone)]
@@ -252,9 +296,15 @@ pub struct SetFacts {
     pub started_at_ms: i64,
     pub closed: bool,
     pub games: Vec<GameFacts>,
+    pub tourneys: Vec<SetTourney>,
 }
 
 pub type Names = HashMap<String, String>;
+
+/// The `Name` of a `Name#TAG`, or of a typed `Name #TAG`. One without a tag stays as it is.
+fn untagged(name: &str) -> &str {
+    name.rsplit_once('#').map(|(before, _)| before.trim_end()).filter(|before| !before.is_empty()).unwrap_or(name)
+}
 
 #[cfg(test)]
 mod tests {
@@ -283,7 +333,7 @@ mod tests {
 
     #[test]
     fn the_shell_facts_reach_the_ui_in_camel_case() {
-        let facts = ShellFacts { player: None, since_ms: Some(3), sets: 2, roster: vec![] };
+        let facts = ShellFacts { player: None, since_ms: Some(3), sets: 2, roster: vec![], series: vec![], marks: 0 };
         let v = serde_json::to_value(&facts).unwrap();
         let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
@@ -309,6 +359,7 @@ mod tests {
             duo_partner: Some("B".into()),
             swap: true,
             line: "wlw".into(),
+            tourneys: vec![],
         };
         let v = serde_json::to_value(&row).unwrap();
         let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

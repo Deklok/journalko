@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DialogButton from './DialogButton.svelte';
   import DialogCard from './DialogCard.svelte';
   import { t } from '../lib/i18n/lang.svelte';
   import { onDestroy, onMount } from 'svelte';
@@ -49,11 +50,10 @@
     <ul>
       {#each t().feedbackAttached as item}<li>{item}</li>{/each}
     </ul>
-    <p class="never">{t().feedbackNever}</p>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="buttons">
-      <button class="quiet" onclick={onclose} disabled={sending}>{t().cancel}</button>
-      <button onclick={send} disabled={!canSend(message, sending)}>{sending ? t().sending : t().send}</button>
+      <DialogButton quiet onclick={onclose} disabled={sending}>{t().cancel}</DialogButton>
+      <DialogButton onclick={send} disabled={!canSend(message, sending)}>{sending ? t().sending : t().send}</DialogButton>
     </div>
   {/if}
 </DialogCard>
@@ -95,9 +95,6 @@
     margin: 0;
     color: var(--dim);
   }
-  .never {
-    color: var(--dim);
-  }
   .error {
     color: var(--them);
   }
@@ -113,37 +110,5 @@
     justify-content: flex-end;
     gap: 10px;
     margin-top: 14px;
-  }
-  button {
-    all: unset;
-    box-sizing: border-box;
-    padding: 5px 18px;
-    border: 1px solid var(--me);
-    color: var(--me);
-    cursor: pointer;
-    white-space: nowrap;
-    font: italic 700 12px var(--disp);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  button.quiet {
-    border-color: var(--line);
-    color: var(--dim);
-  }
-  button:hover:not(:disabled) {
-    background: var(--me);
-    color: var(--ink);
-  }
-  button.quiet:hover:not(:disabled) {
-    background: var(--line);
-    color: var(--txt);
-  }
-  button:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 1px solid var(--txt);
-    outline-offset: 2px;
   }
 </style>

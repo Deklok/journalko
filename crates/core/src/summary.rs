@@ -3,6 +3,7 @@ use crate::ids::{GameId, Guid, SeriesId};
 use crate::roster::{Named, Roster};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Lobby {
@@ -68,43 +69,65 @@ pub fn champ_key(named: &Named) -> String {
     }
 }
 
-/// A team: the two champion keys in sorted order, joined by `+`. The order played and the fuse
-/// do not matter.
+/// A team of two: the champion keys in sorted order, joined by `+`. The order played and the fuse do not matter.
+/// A Juggernaut player's team is the point's key alone.
 pub fn team_key(a: &str, b: &str) -> String {
     if a <= b { format!("{a}+{b}") } else { format!("{b}+{a}") }
 }
 
+/// On this fuse a player's first champion plays the whole game and the second never comes in.
+pub const JUGGERNAUT: &str = "juggernaut";
+
+impl TeamRecord {
+    fn is_juggernaut(&self) -> bool {
+        champ_key(&self.fuse) == JUGGERNAUT
+    }
+
+    /// The champions that played. Whatever counts, tags, shows or compares champions reads this, never `champs`.
+    pub fn played(&self) -> impl Iterator<Item = &ChampRecord> {
+        let point_only = self.is_juggernaut();
+        self.champs
+            .iter()
+            .enumerate()
+            .filter(move |(i, c)| !point_only || !self.champs[..*i].iter().any(|before| before.player == c.player))
+            .map(|(_, c)| c)
+    }
+
+    /// Two champions are a team; one is only when a Juggernaut player had no partner. A duo's single champion isn't.
+    fn team_of(&self, keys: &[String]) -> Option<String> {
+        match keys {
+            [a, b] => Some(team_key(a, b)),
+            [a] if self.is_juggernaut() && self.players.len() == 1 => Some(a.clone()),
+            _ => None,
+        }
+    }
+}
+
 impl GameRecord {
-    /// The player's champions: the `me` champs whose `player` is the `is_self` player.
+    /// The champions the player played: those of the `is_self` player.
     pub fn my_champs(&self) -> Vec<&ChampRecord> {
         self.me
-            .champs
-            .iter()
+            .played()
             .filter(|c| self.me.players.get(c.player).is_some_and(|p| p.is_self))
             .collect()
     }
 
-    /// `Some(team_key)` when the player controls exactly two champions, else `None` (a duo).
+    /// The player's team key; `None` in a duo.
     pub fn my_team(&self) -> Option<String> {
-        match self.my_champs().as_slice() {
-            [a, b] => Some(team_key(&champ_key(&a.champ), &champ_key(&b.champ))),
-            _ => None,
-        }
+        let keys: Vec<String> = self.my_champs().iter().map(|c| champ_key(&c.champ)).collect();
+        self.me.team_of(&keys)
     }
 
-    /// `Some(team_key)` of the whole opposing side when it holds exactly two distinct champion keys, else `None`.
+    /// The team key of the whole opposing side, from its distinct champion keys.
     pub fn their_team(&self) -> Option<String> {
         let mut keys: Vec<String> = Vec::new();
-        for c in &self.them.champs {
+        for c in self.them.played() {
             let key = champ_key(&c.champ);
             if !keys.contains(&key) {
                 keys.push(key);
             }
         }
-        match keys.as_slice() {
-            [a, b] => Some(team_key(a, b)),
-            _ => None,
-        }
+        self.them.team_of(&keys)
     }
 }
 
@@ -118,15 +141,17 @@ pub enum NormalizeError {
     MissingField(&'static str),
     #[error("this player is not in the game")]
     SelfNotInGame,
+    #[error("the game never started")]
+    NotAGame,
 }
 
-type Res<T> = Result<T, NormalizeError>;
+pub(crate) type Res<T> = Result<T, NormalizeError>;
 
-fn get<'a>(v: &'a Value, key: &str, name: &'static str) -> Res<&'a Value> {
+pub(crate) fn get<'a>(v: &'a Value, key: &str, name: &'static str) -> Res<&'a Value> {
     v.get(key).ok_or(NormalizeError::MissingField(name))
 }
 
-fn get_str<'a>(v: &'a Value, key: &str, name: &'static str) -> Res<&'a str> {
+pub(crate) fn get_str<'a>(v: &'a Value, key: &str, name: &'static str) -> Res<&'a str> {
     get(v, key, name)?
         .as_str()
         .ok_or(NormalizeError::MissingField(name))
@@ -144,13 +169,13 @@ fn get_bool(v: &Value, key: &str, name: &'static str) -> Res<bool> {
         .ok_or(NormalizeError::MissingField(name))
 }
 
-fn get_array<'a>(v: &'a Value, key: &str, name: &'static str) -> Res<&'a Vec<Value>> {
+pub(crate) fn get_array<'a>(v: &'a Value, key: &str, name: &'static str) -> Res<&'a Vec<Value>> {
     get(v, key, name)?
         .as_array()
         .ok_or(NormalizeError::MissingField(name))
 }
 
-fn get_u64(v: &Value, key: &str, name: &'static str) -> Res<u64> {
+pub(crate) fn get_u64(v: &Value, key: &str, name: &'static str) -> Res<u64> {
     let f = get_f64(v, key, name)?;
     if f >= 0.0 && f.fract() == 0.0 {
         Ok(f as u64)
@@ -169,7 +194,7 @@ fn counter(v: &Value, key: &str, name: &'static str) -> Res<u32> {
     Ok(round_u32(get_f64(v, key, name)?))
 }
 
-fn guid_field(v: &Value, key: &str, name: &'static str) -> Res<Guid> {
+pub(crate) fn guid_field(v: &Value, key: &str, name: &'static str) -> Res<Guid> {
     Guid::parse(get_str(v, key, name)?).ok_or(NormalizeError::MissingField(name))
 }
 
@@ -183,6 +208,43 @@ const COMBO_STEPS: [(u32, &str); 8] = [
     (21, "ComboLengthAtLeast21"),
     (34, "ComboLengthAtLeast34"),
 ];
+
+/// Who wrote the game's result: the game client, or the Riot API. The two hold the same fields under
+/// other names; the API has no series, and no mark on a duo partner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shape {
+    Client,
+    Api,
+}
+
+impl Shape {
+    /// The client's name of a field, as this shape spells it.
+    pub(crate) fn key(self, client: &'static str) -> Cow<'static, str> {
+        match (self, client) {
+            (Shape::Client, _) => client.into(),
+            (Shape::Api, "PUUID") => "puuid".into(),
+            (Shape::Api, _) => {
+                let (first, rest) = client.split_at(1);
+                (first.to_ascii_lowercase() + rest).into()
+            }
+        }
+    }
+
+    /// The API's player ids are case-sensitive; the client's are not.
+    pub(crate) fn same_player(self, a: &str, b: &str) -> bool {
+        match self {
+            Shape::Client => a.eq_ignore_ascii_case(b),
+            Shape::Api => a == b,
+        }
+    }
+
+    fn player_id(self, id: &str) -> String {
+        match self {
+            Shape::Client => id.to_string(),
+            Shape::Api => crate::api::coded_id(id),
+        }
+    }
+}
 
 struct RawPlayer<'a> {
     value: &'a Value,
@@ -247,25 +309,31 @@ fn normalize_team(
     teams: &[Value],
     self_puuid: &str,
     roster: &Roster,
+    shape: Shape,
 ) -> Res<TeamRecord> {
     let modifier = teams
         .get(index)
         .ok_or(NormalizeError::MissingField("GameInfo.Teams"))?;
-    let fuse = roster.fuse(&guid_field(modifier, "Modifier", "Modifier")?);
+    let fuse = roster.fuse(&guid_field(modifier, &shape.key("Modifier"), "Modifier")?);
     let members: Vec<&RawPlayer<'_>> = all.iter().filter(|p| p.team == index).collect();
     let first = members
         .first()
         .ok_or(NormalizeError::MissingField("Stats.PlayerData"))?;
-    let rounds_won = counter(first.value, "RoundsWon", "RoundsWon")?;
+    let rounds_won = counter(first.value, &shape.key("RoundsWon"), "RoundsWon")?;
+    let is_self = |p: &RawPlayer<'_>| shape.same_player(p.puuid, self_puuid);
+    let own_team = members.iter().any(|p| is_self(p));
     let mut players = Vec::new();
     let mut champs = Vec::new();
     for (pos, p) in members.iter().enumerate() {
         players.push(PlayerRecord {
-            puuid: p.puuid.to_string(),
-            is_self: p.puuid.eq_ignore_ascii_case(self_puuid),
-            is_duo_partner: get_bool(p.value, "IsLocalDuoPartner", "IsLocalDuoPartner")?,
+            puuid: shape.player_id(p.puuid),
+            is_self: is_self(p),
+            is_duo_partner: match shape {
+                Shape::Client => get_bool(p.value, "IsLocalDuoPartner", "IsLocalDuoPartner")?,
+                Shape::Api => own_team && !is_self(p),
+            },
         });
-        for entry in get_array(p.value, "ChampionData", "ChampionData")? {
+        for entry in get_array(p.value, &shape.key("ChampionData"), "ChampionData")? {
             champs.push(normalize_champ(entry, pos, roster)?);
         }
     }
@@ -284,7 +352,16 @@ pub fn normalize_summary(
 ) -> Result<GameRecord, NormalizeError> {
     let root: Value =
         serde_json::from_str(json).map_err(|e| NormalizeError::Json(e.to_string()))?;
-    match root.get("Version") {
+    normalize(&root, self_puuid, roster, Shape::Client)
+}
+
+/// The record of a result already parsed. `series` is empty in the API's shape.
+pub(crate) fn normalize(root: &Value, self_puuid: &str, roster: &Roster, shape: Shape) -> Res<GameRecord> {
+    let frames = root.get(shape.key("Stats").as_ref()).and_then(|stats| stats.get(shape.key("GameDurationFrames").as_ref()));
+    if frames.and_then(Value::as_f64) == Some(0.0) {
+        return Err(NormalizeError::NotAGame);
+    }
+    match root.get(shape.key("Version").as_ref()) {
         Some(Value::String(s)) if s == "2" => {}
         Some(Value::String(s)) => {
             return Err(NormalizeError::UnsupportedVersion(
@@ -298,21 +375,24 @@ pub fn normalize_summary(
         None => return Err(NormalizeError::UnsupportedVersion("missing".into())),
     }
 
-    let stats = get(&root, "Stats", "Stats")?;
-    let game_info = get(&root, "GameInfo", "GameInfo")?;
-    let game = get_str(game_info, "GameID", "GameInfo.GameID")?.to_lowercase();
-    let series = get_str(
-        get(&root, "SeriesInfo", "SeriesInfo")?,
-        "SeriesID",
-        "SeriesInfo.SeriesID",
-    )?
-    .to_lowercase();
-    let started_at = get_str(stats, "GameStartUtc", "Stats.GameStartUtc")?.to_string();
-    let frames = get_u64(stats, "GameDurationFrames", "Stats.GameDurationFrames")?;
+    let stats = get(root, &shape.key("Stats"), "Stats")?;
+    let game_info = get(root, &shape.key("GameInfo"), "GameInfo")?;
+    let game = get_str(game_info, &shape.key("GameID"), "GameInfo.GameID")?.to_lowercase();
+    let series = match shape {
+        Shape::Client => get_str(
+            get(root, "SeriesInfo", "SeriesInfo")?,
+            "SeriesID",
+            "SeriesInfo.SeriesID",
+        )?
+        .to_lowercase(),
+        Shape::Api => String::new(),
+    };
+    let started_at = get_str(stats, &shape.key("GameStartUtc"), "Stats.GameStartUtc")?.to_string();
+    let frames = get_u64(stats, &shape.key("GameDurationFrames"), "Stats.GameDurationFrames")?;
     let length_s = u32::try_from(frames / 60).unwrap_or(u32::MAX);
     let lobby = match get_str(
-        get(&root, "LobbyInfo", "LobbyInfo")?,
-        "LobbyType",
+        get(root, &shape.key("LobbyInfo"), "LobbyInfo")?,
+        &shape.key("LobbyType"),
         "LobbyInfo.LobbyType",
     )? {
         "casual" => Lobby::Casual,
@@ -321,35 +401,35 @@ pub fn normalize_summary(
     };
     // A missing, negative or fractional winner means the game is unreadable, not a loss.
     let winning = get_u64(
-        get(&root, "Outcome", "Outcome")?,
-        "WinningTeam",
+        get(root, &shape.key("Outcome"), "Outcome")?,
+        &shape.key("WinningTeam"),
         "Outcome.WinningTeam",
     )?;
-    let teams = get_array(game_info, "Teams", "GameInfo.Teams")?;
+    let teams = get_array(game_info, &shape.key("Teams"), "GameInfo.Teams")?;
     if teams.len() != 2 {
         return Err(NormalizeError::MissingField("GameInfo.Teams"));
     }
 
     let mut players = Vec::new();
-    for value in get_array(stats, "PlayerData", "Stats.PlayerData")? {
-        let team = get_u64(value, "TeamIndex", "Stats.PlayerData.TeamIndex")?;
+    for value in get_array(stats, &shape.key("PlayerData"), "Stats.PlayerData")? {
+        let team = get_u64(value, &shape.key("TeamIndex"), "Stats.PlayerData.TeamIndex")?;
         if team > 1 {
             return Err(NormalizeError::MissingField("Stats.PlayerData.TeamIndex"));
         }
         players.push(RawPlayer {
             value,
-            puuid: get_str(value, "PUUID", "Stats.PlayerData.PUUID")?,
+            puuid: get_str(value, &shape.key("PUUID"), "Stats.PlayerData.PUUID")?,
             team: team as usize,
         });
     }
 
     let mine = players
         .iter()
-        .find(|p| p.puuid.eq_ignore_ascii_case(self_puuid))
+        .find(|p| shape.same_player(p.puuid, self_puuid))
         .ok_or(NormalizeError::SelfNotInGame)?
         .team;
-    let me = normalize_team(mine, &players, teams, self_puuid, roster)?;
-    let them = normalize_team(1 - mine, &players, teams, self_puuid, roster)?;
+    let me = normalize_team(mine, &players, teams, self_puuid, roster, shape)?;
+    let them = normalize_team(1 - mine, &players, teams, self_puuid, roster, shape)?;
 
     Ok(GameRecord {
         game: GameId(game),
@@ -430,6 +510,51 @@ mod tests {
         assert_eq!(r.their_team(), None);
         r.them.champs = vec![champ("ahri", 0), champ("yasuo", 0), champ("lux", 1)];
         assert_eq!(r.their_team(), None);
+    }
+
+    fn named(slug: &str) -> Named {
+        Named::Known { slug: slug.into(), name: slug.into() }
+    }
+    fn keys(team: &TeamRecord) -> Vec<String> {
+        team.played().map(|c| champ_key(&c.champ)).collect()
+    }
+
+    /// JUG-count: the fuse decides, not the time played: on another fuse a champion with 0 seconds was on the team.
+    #[test]
+    fn jug_count_on_juggernaut_only_the_point_played() {
+        let mut r = record(vec![player("p1", true)], vec![champ("warwick", 0), champ("sett", 0)]);
+        (r.me.champs[0].seconds, r.me.champs[1].seconds) = (207, 0);
+        r.me.fuse = named("2x-assist");
+        assert_eq!(keys(&r.me), ["warwick", "sett"]);
+        assert_eq!(r.my_team().as_deref(), Some("sett+warwick"));
+        r.me.fuse = named("juggernaut");
+        assert_eq!(keys(&r.me), ["warwick"]);
+        assert_eq!(r.my_champs().len(), 1);
+        r.me.champs[1].seconds = 3;
+        assert_eq!(keys(&r.me), ["warwick"], "a second of play changes nothing");
+        assert_eq!(r.me.champs.len(), 2, "the record keeps both");
+    }
+
+    #[test]
+    fn jug_team_the_points_key_is_the_team_whoever_is_second() {
+        for second in ["sett", "ahri"] {
+            let mut r = record(vec![player("p1", true)], vec![champ("warwick", 0), champ(second, 0)]);
+            r.me.fuse = named("juggernaut");
+            r.them = TeamRecord { players: vec![player("p2", false)], ..r.me.clone() };
+            assert_eq!((r.my_team().as_deref(), r.their_team().as_deref()), (Some("warwick"), Some("warwick")), "{second}");
+        }
+    }
+
+    #[test]
+    fn jug_them_a_duo_on_juggernaut_keeps_both_and_has_no_team_of_one() {
+        let mut r = record(vec![player("p1", true), player("p2", false)], vec![champ("lux", 0), champ("thresh", 1)]);
+        r.me.fuse = named("juggernaut");
+        r.them = r.me.clone();
+        assert_eq!(keys(&r.me), ["lux", "thresh"]);
+        assert_eq!(r.my_team(), None, "the player's one champion of a duo");
+        assert_eq!(r.their_team().as_deref(), Some("lux+thresh"));
+        r.them.champs[1] = champ("lux", 1);
+        assert_eq!(r.their_team(), None, "two players on the same champion");
     }
 
     const FIXTURE_SELF: &str = "00000000-0000-5000-8000-000000000001";

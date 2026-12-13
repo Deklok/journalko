@@ -48,6 +48,10 @@ impl WatcherHandle {
     pub fn rebuild(&self) {
         let _ = self.tx.send(Msg::Wake(Wake::Rebuild));
     }
+
+    pub fn put_marks(&self) {
+        let _ = self.tx.send(Msg::Wake(Wake::Marks));
+    }
 }
 
 /// The real thing: `RiotHttp` against the Riot Client in `riot_dir`.
@@ -218,6 +222,7 @@ pub fn store_error_text(e: &StoreError) -> String {
     match e {
         StoreError::Io(e) => format!("io error ({:?})", e.kind()),
         StoreError::Db(e) => database_error_text(e),
+        StoreError::NoRow => database_error_text(&e.to_string()),
         StoreError::Other(e) => format!("store error: {}", e.chars().take(120).collect::<String>()),
     }
 }
@@ -382,7 +387,7 @@ fn accept(msg: Msg, generation: u64, data: &DataDir) -> Option<Wake> {
     }
 }
 
-/// Several queued plain wakes (a log, a lockfile, a timer) do the same work, so they become one.
+/// Several queued plain wakes (a log, a lockfile, a timer) do the same work, so they become one; so do several for the marks.
 /// Fetch results and rebuild requests are all kept, in order.
 fn collapse(first: Msg, rx: &Receiver<Msg>, generation: u64, data: &DataDir) -> Vec<Wake> {
     fn plain(wake: &Wake) -> bool {
@@ -391,7 +396,8 @@ fn collapse(first: Msg, rx: &Receiver<Msg>, generation: u64, data: &DataDir) -> 
     let mut wakes: Vec<Wake> = accept(first, generation, data).into_iter().collect();
     while let Ok(msg) = rx.try_recv() {
         if let Some(wake) = accept(msg, generation, data) {
-            if !(plain(&wake) && wakes.iter().any(plain)) {
+            let marks = |wake: &Wake| matches!(wake, Wake::Marks);
+            if !(plain(&wake) && wakes.iter().any(plain) || marks(&wake) && wakes.iter().any(marks)) {
                 wakes.push(wake);
             }
         }

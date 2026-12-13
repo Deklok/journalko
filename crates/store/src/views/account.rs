@@ -5,12 +5,13 @@
 //! The tables themselves are still reachable as `main.<table>`; only this file reads them that way.
 
 use journal_core::accounts::{account_label, region_tag};
-use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
 use super::Reader;
+use crate::db::{params, OptionalExtension};
 use crate::Result;
 
+#[cfg(any(feature = "files", test))]
 const SPLIT: [&str; 16] = [
     "sets",
     "games",
@@ -45,7 +46,8 @@ pub struct AccountRow {
 
 impl Reader {
     /// Puts the temporary views in place and puts the reader on the account that played last.
-    pub(super) fn scope(&self) -> Result<()> {
+    #[cfg(feature = "files")]
+    pub(super) fn scope(&mut self) -> Result<()> {
         let mut sql = String::from("CREATE TEMP TABLE current_account(account TEXT NOT NULL); INSERT INTO current_account VALUES ('');");
         for table in SPLIT {
             sql.push_str(&format!(
@@ -53,17 +55,23 @@ impl Reader {
             ));
         }
         self.conn.execute_batch(&sql)?;
+        self.scoped = true;
         let account = self.resolve_account(None)?;
         self.use_account(&account)
     }
 
     pub fn use_account(&self, account: &str) -> Result<()> {
-        self.conn.execute("UPDATE temp.current_account SET account = ?1", [account])?;
+        if self.scoped {
+            self.conn.execute("UPDATE temp.current_account SET account = ?1", [account])?;
+        }
         Ok(())
     }
 
     pub fn account(&self) -> Result<String> {
-        Ok(self.conn.query_row("SELECT account FROM temp.current_account", [], |r| r.get(0))?)
+        if !self.scoped {
+            return self.resolve_account(None);
+        }
+        self.conn.query_row("SELECT account FROM temp.current_account", [], |r| r.get(0))
     }
 
     /// The accounts that have at least one set or training game, the one that played last first.
@@ -74,7 +82,7 @@ impl Reader {
                UNION ALL SELECT account, max(started_at) FROM main.lab_games GROUP BY account) \
              GROUP BY account ORDER BY 2 DESC, 1",
         )?;
-        let played: Vec<(String, i64)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let played: Vec<(String, i64)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_>>()?;
         let mut rows = Vec::with_capacity(played.len());
         for (id, last_played_ms) in played {
             let name = self.account_name(&id)?;
@@ -105,19 +113,19 @@ impl Reader {
         if account.is_empty() {
             return Ok(None);
         }
-        Ok(self
+        self
             .conn
             .query_row(
                 "SELECT name FROM names WHERE puuid = ?1 OR puuid = ?2 ORDER BY at DESC LIMIT 1",
                 params![account, account.to_ascii_uppercase()],
                 |r| r.get(0),
             )
-            .optional()?)
+            .optional()
     }
 
     /// The account a set belongs to, whatever account the reader is on.
     pub(super) fn account_of_set(&self, series_id: &str) -> Result<Option<String>> {
-        Ok(self.conn.query_row("SELECT account FROM main.sets WHERE series_id = ?1", [series_id], |r| r.get(0)).optional()?)
+        self.conn.query_row("SELECT account FROM main.sets WHERE series_id = ?1", [series_id], |r| r.get(0)).optional()
     }
 }
 

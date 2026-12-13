@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JournalKO · Terms</title>
+    <meta name="theme-color" content="#cdf564" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpolygon points='56,22 200,22 218,40 218,172 160,234 38,234 38,40' fill='%231e1f21' stroke='%23cdf564' stroke-width='12'/%3E%3Cpolygon points='218,172 160,234 160,172' fill='%23cdf564'/%3E%3C/svg%3E" />
+    <script>
+      // Before the body is drawn, so the page never flashes in the other language.
+      const KEY = 'journalko-lang';
+      function show(lang) {
+        document.documentElement.lang = lang;
+        document.title = lang === 'es' ? 'JournalKO · Términos' : 'JournalKO · Terms';
+      }
+      let kept = null;
+      try {
+        kept = localStorage.getItem(KEY);
+      } catch {
+        // Storage refused: the browser's own language stands.
+      }
+      show((kept ?? navigator.language).startsWith('es') ? 'es' : 'en');
+    </script>
+    <style>
+      @font-face { font-family: 'Barlow Condensed'; src: url('/fonts/BarlowCondensed-BoldItalic.ttf') format('truetype'); font-style: italic; font-weight: 100 900; font-display: swap; }
+      :root { --body: #d9dce2; --dim: #a3a9b6; --lime: #cdf564; --disp: 'Bahnschrift', 'Barlow Condensed', system-ui, sans-serif; color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #08090b radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1.4px) 0 0 / 7px 7px;
+        color: #f4f5f7; font: 18px/1.6 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+      /* The front page's glows and streaks; still for anyone who asks for less motion. */
+      body::before, body::after { content: ''; position: fixed; z-index: -1; width: 70vmax; height: 70vmax; border-radius: 50%;
+        pointer-events: none; filter: blur(40px); will-change: transform; }
+      body::before { top: -30vmax; left: -20vmax; background: radial-gradient(circle, rgba(205, 245, 100, 0.13), transparent 62%);
+        animation: drift-a 26s ease-in-out infinite alternate; }
+      body::after { bottom: -35vmax; right: -25vmax; background: radial-gradient(circle, rgba(127, 214, 255, 0.11), transparent 62%);
+        animation: drift-b 32s ease-in-out infinite alternate; }
+      @keyframes drift-a { to { transform: translate(28vw, 22vh) scale(1.15); } }
+      @keyframes drift-b { to { transform: translate(-30vw, -18vh) scale(1.1); } }
+      .streaks { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.5;
+        background: repeating-linear-gradient(115deg, transparent 0 140px, rgba(205, 245, 100, 0.035) 140px 142px, transparent 142px 300px);
+        background-size: 600px 600px; animation: streak 18s linear infinite; }
+      @keyframes streak { to { background-position: 600px 0; } }
+      @media (prefers-reduced-motion: reduce) { body::before, body::after, .streaks { animation: none; } }
+      html[lang='en'] :is(main, footer span)[lang='es'], html[lang='es'] :is(main, footer span)[lang='en'] { display: none; }
+      a { color: var(--lime); }
+      .wrap { max-width: 820px; margin: 0 auto; padding: 0 24px; }
+      header { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+      .brand { display: flex; align-items: center; gap: 12px; color: inherit; font: italic 800 26px/1 var(--disp); letter-spacing: 0.02em; text-decoration: none; text-transform: uppercase; }
+      .brand svg { width: 40px; height: 40px; }
+      .brand b { color: var(--lime); }
+      .switch { color: var(--dim); font: italic 700 17px/1 var(--disp); letter-spacing: 0.08em; }
+      .switch button { padding: 8px 6px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+      html[lang='en'] button[data-lang='en'], html[lang='es'] button[data-lang='es'] { color: var(--lime); }
+      h1, h2, h3 { font: italic 800 22px/1.15 var(--disp); letter-spacing: 0.04em; text-transform: uppercase; }
+      h1 { margin: 18px 0 6px; font-size: clamp(34px, 5vw, 48px); letter-spacing: 0.01em; }
+      h2 { margin: 30px 0 8px; color: var(--lime); }
+      h3 { margin: 20px 0 6px; color: #7fd6ff; font-size: 18px; }
+      p, li { margin: 0 0 10px; color: var(--body); overflow-wrap: break-word; }
+      ul { margin: 0 0 10px; padding-left: 22px; }
+      .lead { font-size: 20px; }
+      .when, .riot p, footer { color: var(--dim); font-size: 16px; }
+      .riot { margin-top: 30px; padding-top: 16px; border-top: 1px solid #262a33; }
+      footer { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 18px 0 44px; }
+      footer a { color: var(--body); }
+      @media (max-width: 760px) { body { font-size: 17px; } }
+    </style>
+  </head>
+  <body>
+    <div class="streaks" aria-hidden="true"></div>
+    <div class="wrap">
+    <header>
+      <a class="brand" href="/">
+        <svg viewBox="0 0 256 256" aria-hidden="true"><polygon points="56,22 200,22 218,40 218,172 160,234 38,234 38,40" fill="#1e1f21" stroke="#1e1f21" stroke-width="30"/><polygon points="56,22 200,22 218,40 218,172 160,234 38,234 38,40" fill="#1e1f21" stroke="#cdf564" stroke-width="12"/><polygon points="60,76 70,66 78,74 96,54 106,64 78,94" fill="#cdf564"/><polygon points="126,58 190,58 182,78 118,78" fill="#cdf564"/><polygon points="60,122 70,112 78,120 96,100 106,110 78,140" fill="#cdf564"/><polygon points="126,104 190,104 182,124 118,124" fill="#cdf564"/><polygon points="64,148 74,148 84,160 94,148 104,148 90,166 104,184 94,184 84,172 74,184 64,184 78,166" fill="#7c9140"/><polygon points="126,150 190,150 182,170 118,170" fill="#7c9140"/><polygon points="218,172 160,234 160,172" fill="#cdf564" stroke="#1e1f21" stroke-width="6"/></svg>
+        <span>Journal<b>KO</b></span>
+      </a>
+      <span class="switch"><button data-lang="es">ES</button> · <button data-lang="en">EN</button></span>
+    </header>
+    <main lang="en">
+      <h1>Terms</h1>
+      <p class="when">Last updated: December 12, 2026</p>
+      <p class="lead">JournalKO is a free match journal for 2XKO that I, Deklok, make by myself. These terms are for the Windows app and this website. If you use either one, you agree to them.</p>
+      <h2>The Windows app</h2>
+      <p>The code is open source under GPL-3.0, and these terms don't limit what that license lets you do.</p>
+      <h2>The web version</h2>
+      <p>Only connect a Riot account that's yours. Don't try to get at data other players keep private, scrape the site or flood it with requests. I can remove your access if you do.</p>
+      <p>I'm still building this version, so expect things to change and sometimes break.</p>
+      <h2>Your games and your profile</h2>
+      <p>Your games come from Riot. You decide if you share a profile and what's on it, and while it's shared I can show it to other players. Your name and the score can also show on sets other players share. You can stop sharing whenever you want, or disconnect to delete your journal. The <a href="/privacy">Privacy</a> page explains what I keep.</p>
+      <h2>No guarantees</h2>
+      <p>JournalKO is free and you get it as it is. A game might be missing, a stat might be wrong, and I might have to change the site or close it. As far as the law allows, I'm not responsible for any loss that comes from using it.</p>
+      <h2>Riot Games</h2>
+      <p>JournalKO needs Riot's services, so if those go down or change, it can stop working. Riot's own terms still apply to you.</p>
+      <h2>Changes</h2>
+      <p>If I change these terms I'll update the date at the top. For anything important, I'll post a notice on this site before it applies.</p>
+      <h2>Contact</h2>
+      <p><!--email_off--><a href="mailto:support@journalko.com">support@journalko.com</a><!--/email_off--></p>
+      <section class="riot">
+        <p>JournalKO isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+        <p>JournalKO was created under Riot Games' 'Legal Jibber Jabber' policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+      </section>
+    </main>
+    <main lang="es">
+      <h1>Términos</h1>
+      <p class="when">Última actualización: 12 de diciembre de 2026</p>
+      <p class="lead">JournalKO es un diario de partidas de 2XKO, gratis, que yo, Deklok, hago por mi cuenta. Estos términos son para la app de Windows y este sitio. Si usas cualquiera de los dos, los aceptas.</p>
+      <h2>La app de Windows</h2>
+      <p>El código es abierto, con licencia GPL-3.0, y estos términos no limitan lo que esa licencia te deja hacer.</p>
+      <h2>La versión web</h2>
+      <p>Conecta solo una cuenta de Riot que sea tuya. No intentes llegar a datos que otros jugadores tienen en privado, extraer datos del sitio con bots ni saturarlo de peticiones. Si lo haces, puedo quitarte el acceso.</p>
+      <p>Todavía estoy haciendo esta versión, así que va a cambiar y a veces algo va a fallar.</p>
+      <h2>Tus partidas y tu perfil</h2>
+      <p>Tus partidas vienen de Riot. Tú decides si compartes un perfil y qué lleva, y mientras esté compartido puedo mostrárselo a otros jugadores. Tu nombre y el marcador también pueden salir en los sets que otros jugadores comparten. Puedes dejar de compartirlo cuando quieras, o desconectarte para borrar tu diario. La página de <a href="/privacy">Privacidad</a> explica qué guardo.</p>
+      <h2>Sin garantías</h2>
+      <p>JournalKO es gratis y lo recibes tal como está. Puede faltar una partida, una stat puede estar mal, y puede que tenga que cambiar el sitio o cerrarlo. Hasta donde la ley lo permite, no me hago responsable de ninguna pérdida por usarlo.</p>
+      <h2>Riot Games</h2>
+      <p>JournalKO necesita los servicios de Riot, así que si se caen o cambian, puede dejar de funcionar. Los términos de Riot también te aplican.</p>
+      <h2>Cambios</h2>
+      <p>Si cambio estos términos, actualizo la fecha de arriba. Si el cambio es importante, pongo un aviso en este sitio antes de que aplique.</p>
+      <h2>Contacto</h2>
+      <p><!--email_off--><a href="mailto:support@journalko.com">support@journalko.com</a><!--/email_off--></p>
+      <section class="riot">
+        <p>JournalKO no está respaldado por Riot Games y no refleja las opiniones de Riot Games ni de nadie involucrado oficialmente en producir o gestionar las propiedades de Riot Games. Riot Games y todas sus propiedades asociadas son marcas comerciales o marcas registradas de Riot Games, Inc.</p>
+        <p>JournalKO se creó bajo la política "Legal Jibber Jabber" de Riot Games usando recursos propiedad de Riot Games. Riot Games no respalda ni patrocina este proyecto.</p>
+        <p lang="en">JournalKO isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+        <p lang="en">JournalKO was created under Riot Games' 'Legal Jibber Jabber' policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+      </section>
+    </main>
+    <footer>
+      <a href="/privacy"><span lang="en">Privacy</span><span lang="es">Privacidad</span></a>
+      <a href="/terms"><span lang="en">Terms</span><span lang="es">Términos</span></a>
+      <a href="https://github.com/Deklok/journalko">GitHub</a>
+      GPL-3.0
+    </footer>
+    </div>
+    <script>
+      // The logo leads back to what opened these two pages: the demo, the web version, or else the front page.
+      // Going from one of them to the other keeps it.
+      const BACK = 'journalko-back';
+      const from = document.referrer.startsWith(location.origin + '/') ? document.referrer.slice(location.origin.length) : '/';
+      let back = from.startsWith('/demo/') ? '/demo/' : /^\/(app|u)\//.test(from) ? '/app/' : '/';
+      try {
+        if (/^\/(privacy|terms)\b/.test(from)) back = sessionStorage.getItem(BACK) ?? '/';
+        sessionStorage.setItem(BACK, back);
+      } catch {
+        // Storage refused: between the two pages the way back is lost, and the logo leads to the front page.
+      }
+      document.querySelector('.brand').href = back;
+      for (const button of document.querySelectorAll('[data-lang]')) {
+        button.onclick = () => {
+          show(button.dataset.lang);
+          try {
+            localStorage.setItem(KEY, button.dataset.lang);
+          } catch {
+            // Storage refused: only this page keeps the choice.
+          }
+        };
+      }
+    </script>
+  </body>
+</html>

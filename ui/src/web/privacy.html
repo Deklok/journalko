@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JournalKO · Privacy</title>
+    <meta name="theme-color" content="#cdf564" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpolygon points='56,22 200,22 218,40 218,172 160,234 38,234 38,40' fill='%231e1f21' stroke='%23cdf564' stroke-width='12'/%3E%3Cpolygon points='218,172 160,234 160,172' fill='%23cdf564'/%3E%3C/svg%3E" />
+    <script>
+      // Before the body is drawn, so the page never flashes in the other language.
+      const KEY = 'journalko-lang';
+      function show(lang) {
+        document.documentElement.lang = lang;
+        document.title = lang === 'es' ? 'JournalKO · Privacidad' : 'JournalKO · Privacy';
+      }
+      let kept = null;
+      try {
+        kept = localStorage.getItem(KEY);
+      } catch {
+        // Storage refused: the browser's own language stands.
+      }
+      show((kept ?? navigator.language).startsWith('es') ? 'es' : 'en');
+    </script>
+    <style>
+      @font-face { font-family: 'Barlow Condensed'; src: url('/fonts/BarlowCondensed-BoldItalic.ttf') format('truetype'); font-style: italic; font-weight: 100 900; font-display: swap; }
+      :root { --body: #d9dce2; --dim: #a3a9b6; --lime: #cdf564; --disp: 'Bahnschrift', 'Barlow Condensed', system-ui, sans-serif; color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #08090b radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1.4px) 0 0 / 7px 7px;
+        color: #f4f5f7; font: 18px/1.6 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+      /* The front page's glows and streaks; still for anyone who asks for less motion. */
+      body::before, body::after { content: ''; position: fixed; z-index: -1; width: 70vmax; height: 70vmax; border-radius: 50%;
+        pointer-events: none; filter: blur(40px); will-change: transform; }
+      body::before { top: -30vmax; left: -20vmax; background: radial-gradient(circle, rgba(205, 245, 100, 0.13), transparent 62%);
+        animation: drift-a 26s ease-in-out infinite alternate; }
+      body::after { bottom: -35vmax; right: -25vmax; background: radial-gradient(circle, rgba(127, 214, 255, 0.11), transparent 62%);
+        animation: drift-b 32s ease-in-out infinite alternate; }
+      @keyframes drift-a { to { transform: translate(28vw, 22vh) scale(1.15); } }
+      @keyframes drift-b { to { transform: translate(-30vw, -18vh) scale(1.1); } }
+      .streaks { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.5;
+        background: repeating-linear-gradient(115deg, transparent 0 140px, rgba(205, 245, 100, 0.035) 140px 142px, transparent 142px 300px);
+        background-size: 600px 600px; animation: streak 18s linear infinite; }
+      @keyframes streak { to { background-position: 600px 0; } }
+      @media (prefers-reduced-motion: reduce) { body::before, body::after, .streaks { animation: none; } }
+      html[lang='en'] :is(main, footer span)[lang='es'], html[lang='es'] :is(main, footer span)[lang='en'] { display: none; }
+      a { color: var(--lime); }
+      .wrap { max-width: 820px; margin: 0 auto; padding: 0 24px; }
+      header { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+      .brand { display: flex; align-items: center; gap: 12px; color: inherit; font: italic 800 26px/1 var(--disp); letter-spacing: 0.02em; text-decoration: none; text-transform: uppercase; }
+      .brand svg { width: 40px; height: 40px; }
+      .brand b { color: var(--lime); }
+      .switch { color: var(--dim); font: italic 700 17px/1 var(--disp); letter-spacing: 0.08em; }
+      .switch button { padding: 8px 6px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+      html[lang='en'] button[data-lang='en'], html[lang='es'] button[data-lang='es'] { color: var(--lime); }
+      h1, h2, h3 { font: italic 800 22px/1.15 var(--disp); letter-spacing: 0.04em; text-transform: uppercase; }
+      h1 { margin: 18px 0 6px; font-size: clamp(34px, 5vw, 48px); letter-spacing: 0.01em; }
+      h2 { margin: 30px 0 8px; color: var(--lime); }
+      h3 { margin: 20px 0 6px; color: #7fd6ff; font-size: 18px; }
+      p, li { margin: 0 0 10px; color: var(--body); overflow-wrap: break-word; }
+      ul { margin: 0 0 10px; padding-left: 22px; }
+      .lead { font-size: 20px; }
+      .when, .riot p, footer { color: var(--dim); font-size: 16px; }
+      .riot { margin-top: 30px; padding-top: 16px; border-top: 1px solid #262a33; }
+      footer { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 18px 0 44px; }
+      footer a { color: var(--body); }
+      @media (max-width: 760px) { body { font-size: 17px; } }
+    </style>
+  </head>
+  <body>
+    <div class="streaks" aria-hidden="true"></div>
+    <div class="wrap">
+    <header>
+      <a class="brand" href="/">
+        <svg viewBox="0 0 256 256" aria-hidden="true"><polygon points="56,22 200,22 218,40 218,172 160,234 38,234 38,40" fill="#1e1f21" stroke="#1e1f21" stroke-width="30"/><polygon points="56,22 200,22 218,40 218,172 160,234 38,234 38,40" fill="#1e1f21" stroke="#cdf564" stroke-width="12"/><polygon points="60,76 70,66 78,74 96,54 106,64 78,94" fill="#cdf564"/><polygon points="126,58 190,58 182,78 118,78" fill="#cdf564"/><polygon points="60,122 70,112 78,120 96,100 106,110 78,140" fill="#cdf564"/><polygon points="126,104 190,104 182,124 118,124" fill="#cdf564"/><polygon points="64,148 74,148 84,160 94,148 104,148 90,166 104,184 94,184 84,172 74,184 64,184 78,166" fill="#7c9140"/><polygon points="126,150 190,150 182,170 118,170" fill="#7c9140"/><polygon points="218,172 160,234 160,172" fill="#cdf564" stroke="#1e1f21" stroke-width="6"/></svg>
+        <span>Journal<b>KO</b></span>
+      </a>
+      <span class="switch"><button data-lang="es">ES</button> · <button data-lang="en">EN</button></span>
+    </header>
+    <main lang="en">
+      <h1>Privacy</h1>
+      <p class="when">Last updated: December 12, 2026</p>
+      <p class="lead">I'm Deklok, and I make JournalKO by myself. It has no ads or trackers, and I don't sell anyone's data.</p>
+      <h2>The Windows app</h2>
+      <p>Your journal is a folder on your PC and you don't need an account. The app goes online for this:</p>
+      <ul>
+        <li>To get the summary of each online game, it asks Riot with the sign-in from your own Riot Client. That goes straight from your PC to Riot, so I never see it.</li>
+        <li>To look for updates, when it starts and once a day. You can turn that off in the tray menu.</li>
+        <li>To send a bug report, if you press Send. I get your message, the app's log, your app and Windows versions, your total lab time, and a list of your sets with dates, scores and who won each game. There are no player names in it unless you type one. I keep reports so I can fix bugs. If you want yours deleted, tell me what day you sent it.</li>
+        <li>If you connect your start.gg profile, it sends that profile and the day to look from to journalko.com, which asks start.gg for your 2XKO tournament sets. The site doesn't keep any of it, unless the app is linked: then your web account has the profile too.</li>
+        <li>If you link it to your web account, it sends which games make up each of your sets, when they ended, your training sessions (when, how long, characters and fuse), this PC's name and, if you connected it, your start.gg profile with the sets you said don't match. You can unlink it any time.</li>
+      </ul>
+      <p>To delete your journal, quit the app from the tray and delete the folder %LOCALAPPDATA%\JournalKO.</p>
+      <h2>The web version</h2>
+      <p>I'm still building it, so you need an invite for now. Your invite holds your email and Riot ID. Once you connect, it also keeps:</p>
+      <ul>
+        <li>Your Riot player ID.</li>
+        <li>Your 2XKO games from that day on, plus older ones if you import them. Riot sends me the characters, fuses, results, stats and who played.</li>
+        <li>The names of the players in those games.</li>
+        <li>What you picked to share.</li>
+        <li>If you link the Windows app: your sets as it saw them and the names of your linked PCs. Those sets also fix how the same games are grouped for your opponents here.</li>
+        <li>Your training sessions, if you link the Windows app. Only you can see them.</li>
+        <li>If you connect start.gg, here or in a linked Windows app: a link to your profile there, the tournament, the round and the bracket's link for each set it matches, and the ones you said don't match. Only you can see them, and Disconnect deletes them.</li>
+      </ul>
+      <h3>Who can see it</h3>
+      <p>Other players can't open your journal or your profile unless you share it. If you do, they see the parts you picked. While you share, your stats also show on sets with you that other players share.</p>
+      <p>Your name, characters, fuse and the score can still show on someone else's shared profile, on a set you played with or against them, even if you never signed up. If you don't share your own profile, your stats from that set stay hidden and nobody can open anything from your name. If you want your name out of there, write to me and I'll remove it. If you're connected, that also disconnects you and deletes your journal.</p>
+      <h3>How to delete it</h3>
+      <p>Go to Profile and press Disconnect. Your journal and your shared profile are deleted right away. I keep your invite (your email and Riot ID) so you can come back, but I'll delete that too if you ask.</p>
+      <p>Games you played with or against someone who is also connected stay in their journal with your name on them. If you want your name out of those, write to me. I'll keep only a code made from your player ID, which can't be turned back into it, so your name doesn't come back with a new import.</p>
+      <p>If you ask Riot to delete your data, Riot tells me and I delete it here too.</p>
+      <h2>Cookies</h2>
+      <p>There are no tracking cookies. Your browser remembers the language you picked, and the web version needs a cookie to keep you signed in.</p>
+      <h2>Where your data is</h2>
+      <p>Bug reports and everything the web version keeps are stored at Cloudflare, which also runs this site. Cloudflare can see your IP address when you visit, download the app, check for updates, send a report, or use start.gg or a linked account in the app. If you email me, that email stays in my inbox. I don't give your data to anyone else.</p>
+      <h2>Contact</h2>
+      <p>Write to <!--email_off--><a href="mailto:support@journalko.com">support@journalko.com</a><!--/email_off--> if you have a question, or if you want to see, correct or delete what I have about you.</p>
+      <section class="riot">
+        <p>JournalKO isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+        <p>JournalKO was created under Riot Games' 'Legal Jibber Jabber' policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+      </section>
+    </main>
+    <main lang="es">
+      <h1>Privacidad</h1>
+      <p class="when">Última actualización: 12 de diciembre de 2026</p>
+      <p class="lead">Soy Deklok y hago JournalKO por mi cuenta. No tiene anuncios ni rastreadores, y no vendo los datos de nadie.</p>
+      <h2>La app de Windows</h2>
+      <p>Tu diario es una carpeta en tu PC y no necesitas una cuenta. La app se conecta a internet para esto:</p>
+      <ul>
+        <li>Para obtener el resumen de cada partida en línea, se lo pide a Riot con la sesión de tu propio Riot Client. Eso va directo de tu PC a Riot, así que yo nunca la veo.</li>
+        <li>Para buscar actualizaciones, al abrir y una vez al día. Puedes apagarlo en el menú de la bandeja.</li>
+        <li>Para enviar un reporte de error, si presionas Enviar. Me llega tu mensaje, el log de la app, tu versión de la app y de Windows, tu tiempo total de lab, y una lista de tus sets con fechas, marcadores y quién ganó cada partida. No lleva nombres de jugadores, a menos que tú escribas alguno. Guardo los reportes para poder arreglar errores. Si quieres que borre el tuyo, dime qué día lo enviaste.</li>
+        <li>Si conectas tu perfil de start.gg, manda ese perfil y desde qué día buscar a journalko.com, que le pide a start.gg tus sets de torneo de 2XKO. El sitio no guarda nada de eso, a menos que la app esté vinculada: entonces tu cuenta web también tiene el perfil.</li>
+        <li>Si la vinculas con tu cuenta web, envía qué partidas forman cada uno de tus sets, cuándo terminaron, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse), el nombre de esta PC y, si lo conectaste, tu perfil de start.gg con los sets que dijiste que no coinciden. Puedes desvincularla cuando quieras.</li>
+      </ul>
+      <p>Para borrar tu diario, cierra la app desde la bandeja y borra la carpeta %LOCALAPPDATA%\JournalKO.</p>
+      <h2>La versión web</h2>
+      <p>Todavía la estoy haciendo, así que por ahora necesitas invitación. Tu invitación guarda tu correo y tu Riot ID. Cuando te conectas, también guarda:</p>
+      <ul>
+        <li>Tu ID de jugador de Riot.</li>
+        <li>Tus partidas de 2XKO desde ese día, y las anteriores si las importas. Riot me manda los personajes, los fuses, los resultados, las stats y quiénes jugaron.</li>
+        <li>Los nombres de los jugadores de esas partidas.</li>
+        <li>Lo que elegiste compartir.</li>
+        <li>Si vinculas la app de Windows: tus sets como ella los vio y los nombres de tus PCs vinculadas. Esos sets también corrigen cómo se agrupan las mismas partidas para tus rivales aquí.</li>
+        <li>Tus sesiones de lab, si vinculas la app de Windows. Solo tú puedes verlas.</li>
+        <li>Si conectas start.gg, aquí o en una app de Windows vinculada: el link de tu perfil y, de cada set que coincide, el torneo, la ronda y el link del bracket, y los que dijiste que no coinciden. Solo tú puedes verlos, y Desconectar los borra.</li>
+      </ul>
+      <h3>Quién puede verlo</h3>
+      <p>Otros jugadores no pueden abrir tu diario ni tu perfil a menos que lo compartas. Si lo compartes, ven las partes que elegiste. Mientras compartes, tus stats también salen en los sets contigo que otros jugadores comparten.</p>
+      <p>Tu nombre, tus personajes, tu fuse y el marcador pueden salir en el perfil compartido de otra persona, en un set que jugaste con o contra ella, aunque nunca te hayas registrado. Si no compartes tu perfil, tus stats de ese set no se muestran y nadie puede abrir nada desde tu nombre. Si quieres que quite tu nombre de ahí, escríbeme y lo borro. Si estás conectado, eso también te desconecta y borra tu diario.</p>
+      <h3>Cómo borrarlo</h3>
+      <p>Entra a Perfil y presiona Desconectar. Tu diario y tu perfil compartido se borran al momento. Guardo tu invitación (tu correo y tu Riot ID) para que puedas volver, pero también la borro si me lo pides.</p>
+      <p>Las partidas que jugaste con o contra alguien que también está conectado se quedan en su diario, con tu nombre. Si quieres que quite tu nombre de ahí, escríbeme. Solo me quedo con un código hecho a partir de tu ID de jugador, que no se puede revertir, para que tu nombre no vuelva con una nueva importación.</p>
+      <p>Si le pides a Riot que borre tus datos, Riot me avisa y los borro aquí también.</p>
+      <h2>Cookies</h2>
+      <p>No hay cookies de rastreo. Tu navegador recuerda el idioma que elegiste, y la versión web necesita una cookie para mantener tu sesión.</p>
+      <h2>Dónde están tus datos</h2>
+      <p>Los reportes de error y todo lo que guarda la versión web están en Cloudflare, que también aloja este sitio. Cloudflare puede ver tu dirección IP cuando entras, descargas la app, buscas actualizaciones, envías un reporte, o usas start.gg o una cuenta vinculada en la app. Si me escribes, ese correo se queda en mi bandeja. No le doy tus datos a nadie más.</p>
+      <h2>Contacto</h2>
+      <p>Escribe a <!--email_off--><a href="mailto:support@journalko.com">support@journalko.com</a><!--/email_off--> si tienes una pregunta, o si quieres ver, corregir o borrar lo que tengo sobre ti.</p>
+      <section class="riot">
+        <p>JournalKO no está respaldado por Riot Games y no refleja las opiniones de Riot Games ni de nadie involucrado oficialmente en producir o gestionar las propiedades de Riot Games. Riot Games y todas sus propiedades asociadas son marcas comerciales o marcas registradas de Riot Games, Inc.</p>
+        <p>JournalKO se creó bajo la política "Legal Jibber Jabber" de Riot Games usando recursos propiedad de Riot Games. Riot Games no respalda ni patrocina este proyecto.</p>
+        <p lang="en">JournalKO isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+        <p lang="en">JournalKO was created under Riot Games' 'Legal Jibber Jabber' policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+      </section>
+    </main>
+    <footer>
+      <a href="/privacy"><span lang="en">Privacy</span><span lang="es">Privacidad</span></a>
+      <a href="/terms"><span lang="en">Terms</span><span lang="es">Términos</span></a>
+      <a href="https://github.com/Deklok/journalko">GitHub</a>
+      GPL-3.0
+    </footer>
+    </div>
+    <script>
+      // The logo leads back to what opened these two pages: the demo, the web version, or else the front page.
+      // Going from one of them to the other keeps it.
+      const BACK = 'journalko-back';
+      const from = document.referrer.startsWith(location.origin + '/') ? document.referrer.slice(location.origin.length) : '/';
+      let back = from.startsWith('/demo/') ? '/demo/' : /^\/(app|u)\//.test(from) ? '/app/' : '/';
+      try {
+        if (/^\/(privacy|terms)\b/.test(from)) back = sessionStorage.getItem(BACK) ?? '/';
+        sessionStorage.setItem(BACK, back);
+      } catch {
+        // Storage refused: between the two pages the way back is lost, and the logo leads to the front page.
+      }
+      document.querySelector('.brand').href = back;
+      for (const button of document.querySelectorAll('[data-lang]')) {
+        button.onclick = () => {
+          show(button.dataset.lang);
+          try {
+            localStorage.setItem(KEY, button.dataset.lang);
+          } catch {
+            // Storage refused: only this page keeps the choice.
+          }
+        };
+      }
+    </script>
+  </body>
+</html>

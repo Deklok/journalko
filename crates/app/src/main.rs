@@ -6,10 +6,13 @@ mod commands;
 mod feedback;
 mod first_start;
 mod folders;
+mod handover;
 mod lang;
+mod link;
 mod report;
 mod runtime;
 mod settings;
+mod startgg;
 mod startup;
 #[cfg(test)]
 mod testkit;
@@ -20,7 +23,7 @@ mod watcher;
 mod window;
 
 use journal_store::paths::DataDir;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 
 use runtime::Status;
 
@@ -83,23 +86,14 @@ fn main() {
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
-            commands::history_page,
-            commands::set_detail,
+            commands::view,
             commands::shell_view,
             commands::ui_ready,
             commands::startup_view,
             commands::set_startup,
             commands::dismiss_startup_notice,
             commands::dismiss_first_start_notice,
-            commands::home_view,
-            commands::team_list,
             commands::set_main_team,
-            commands::characters_view,
-            commands::character_detail,
-            commands::training_view,
-            commands::lab_sessions_page,
-            commands::rivals_view,
-            commands::rival_detail,
             commands::send_feedback,
             commands::take_feedback_request,
             commands::dismiss_trouble,
@@ -108,8 +102,17 @@ fn main() {
             commands::dismiss_update,
             commands::check_for_updates,
             commands::about_info,
-            commands::take_about_request
+            commands::take_about_request,
+            commands::link_info,
+            commands::link_pc,
+            commands::cancel_link,
+            commands::unlink_pc,
+            commands::startgg_info,
+            commands::connect_startgg,
+            commands::leave_startgg,
+            commands::mark_startgg
         ])
+        .manage(handover::Handover::default())
         .setup(move |app| {
             // No copy was running: nothing to close, and nothing may start.
             if launch == Launch::Quit {
@@ -160,6 +163,12 @@ fn main() {
                     }
                     // The commands read it; managed before the watcher can signal a change.
                     app.manage(places.data.clone());
+                    let (data, site) = (places.data.clone(), link::target(can_update));
+                    if let Some(url) = site.clone() {
+                        let (linked, sent) = (app.handle().clone(), app.handle().clone());
+                        let (on_change, on_sent) = (move || commands::tell(&linked, "link-changed"), move || commands::poke_startgg(&sent));
+                        app.manage(link::spawn(data.clone(), link::Site(url), on_change, on_sent));
+                    }
                     let handle = app.handle().clone();
                     let changed = app.handle().clone();
                     let watcher = watcher::spawn(
@@ -173,13 +182,26 @@ fn main() {
                             }
                         },
                         move || {
-                            // With no window open nothing listens, and that is fine.
-                            if changed.emit("journal-changed", ()).is_err() {
-                                applog::error("change event failed");
+                            commands::tell(&changed, "journal-changed");
+                            if let Some(link) = changed.try_state::<link::LinkHandle>() {
+                                link.poke(link::Wake::Changed);
+                            }
+                            if let Some(startgg) = changed.try_state::<startgg::StartggHandle>() {
+                                startgg.poke(startgg::Wake::Changed);
                             }
                         },
                     );
                     app.manage(watcher);
+                    // After the watcher, which it tells of the marks.
+                    if let Some(url) = site {
+                        let (marks, shown) = (app.handle().clone(), app.handle().clone());
+                        let look = move || commands::put_marks(&marks);
+                        app.manage(startgg::spawn(data, link::Site(url), look, move || {
+                            commands::tell(&shown, "startgg-changed");
+                            // The site may have refused the link.
+                            commands::tell(&shown, "link-changed");
+                        }));
+                    }
                     if can_start_with_windows {
                         // After the watcher: a slow or failing registry must not hold up tracking.
                         let handle = app.handle().clone();

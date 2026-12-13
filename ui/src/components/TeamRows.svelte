@@ -163,4 +163,18 @@
   .rec b {
     font-size: 17px;
   }
+  :global(html.phone) .row {
+    gap: 8px;
+    grid-template-columns: 22px auto minmax(0, 1fr) auto auto;
+  }
+  /* The record says how many. */
+  :global(html.phone) .num:has(.g) {
+    display: none;
+  }
+  :global(html.phone) .fuse :global(.known) {
+    font-size: 0;
+  }
+  :global(html.phone) .list.open {
+    max-height: none;
+  }
 </style>

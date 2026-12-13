@@ -1,0 +1,265 @@
+//! What is asked of start.gg, and what its answers mean.
+
+use journal_core::tourney::{folded, series_of, BracketSet, Theirs};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::host::Host;
+use crate::pace::{GateAsk, Kind};
+
+/// 2XKO, as start.gg numbers games.
+const GAME: i64 = 64423;
+
+/// How long to leave it alone once it says "too many calls".
+const BUSY_MS: i64 = 60_000;
+
+/// Why there is no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Said {
+    /// Too many calls: how long until asking again.
+    Busy(i64),
+    Down(String),
+}
+
+/// Nothing to be read in an answer. Never the same as an answer with no sets.
+fn no_answer() -> Said {
+    Said::Down("an answer that is none".into())
+}
+
+async fn ask(host: &impl Host, kind: Kind, query: &str, variables: Value) -> Result<Value, Said> {
+    let gate = host.gate(GateAsk::Startgg { kind }).await.map_err(|e| Said::Down(e.to_string()))?;
+    if gate.granted == 0 {
+        return Err(Said::Busy(gate.wait_ms));
+    }
+    match host.startgg(query, variables).await {
+        Ok((200, body)) => data(&body),
+        Ok((429, _)) => Err(Said::Busy(BUSY_MS)),
+        Ok((status, _)) => Err(Said::Down(format!("it answered {status}"))),
+        Err(e) => Err(Said::Down(e.to_string())),
+    }
+}
+
+/// The player of a profile; `None` when there is no such profile.
+pub async fn player_of(host: &impl Host, kind: Kind, code: &str) -> Result<Option<i64>, Said> {
+    let query = "query($slug: String) { user(slug: $slug) { player { id } } }";
+    let data = ask(host, kind, query, json!({ "slug": format!("user/{code}") })).await?;
+    Ok(data["user"]["player"]["id"].as_i64())
+}
+
+/// One page of `player`'s sets reported after `since_s`, newest first, and how many pages there are. More sets a page
+/// would pass what start.gg gives in one answer.
+pub async fn sets_since(host: &impl Host, kind: Kind, player: i64, since_s: i64, page: i64) -> Result<(Vec<BracketSet>, i64), Said> {
+    let query = "query($player: ID!, $since: Timestamp, $page: Int) { player(id: $player) { \
+        sets(page: $page, perPage: 12, filters: { updatedAfter: $since, state: [3] }) { pageInfo { totalPages } \
+        nodes { id startedAt completedAt fullRoundText \
+        slots { entrant { participants { player { id } connectedAccounts } } standing { stats { score { value } } } } \
+        event { slug videogame { id } tournament { id name } } } } } }";
+    let data = ask(host, kind, query, json!({ "player": player, "since": since_s, "page": page })).await?;
+    read_sets(&data, player)
+}
+
+/// An answer's `data`, when it is one.
+pub fn data(body: &str) -> Result<Value, Said> {
+    let mut answer: Value = serde_json::from_str(body).map_err(|_| no_answer())?;
+    let data = answer["data"].take();
+    if answer.get("errors").is_some() || !data.is_object() { Err(no_answer()) } else { Ok(data) }
+}
+
+/// One page of `player`'s sets: those that can be a set of 2XKO played to a score, and how many pages there are.
+pub fn read_sets(data: &Value, player: i64) -> Result<(Vec<BracketSet>, i64), Said> {
+    let page = Page::deserialize(&data["player"]["sets"]).map_err(|_| no_answer())?;
+    // One of another game, or with someone who left start.gg, can lack what a set of 2XKO has.
+    let nodes: Vec<Node> = page.nodes.iter().filter_map(|node| Node::deserialize(node).ok()).collect();
+    if nodes.is_empty() && !page.nodes.is_empty() {
+        return Err(no_answer());
+    }
+    Ok((nodes.into_iter().filter_map(|node| bracket_set(node, player)).collect(), page.page_info.total_pages))
+}
+
+fn bracket_set(node: Node, player: i64) -> Option<BracketSet> {
+    let id = node.id.as_i64()?;
+    let event = node.event.filter(|event| event.videogame.id == GAME)?;
+    let is_own = |slot: &Slot| slot.people().any(|person| person.player.as_ref().is_some_and(|p| p.id == player));
+    let (own, others): (Vec<&Slot>, Vec<&Slot>) = node.slots.iter().partition(|slot| is_own(slot));
+    let ([own], [other]) = (&own[..], &others[..]) else { return None };
+    let opponents = other.people().filter_map(|person| person.connected_accounts.as_ref()?["riot"]["value"].as_str());
+    let opponents: std::collections::BTreeSet<String> = opponents.map(folded).filter(|name| !name.is_empty()).collect();
+    if opponents.is_empty() {
+        return None;
+    }
+    let set = Theirs {
+        id,
+        called: node.started_at,
+        reported: node.completed_at?,
+        won: own.score()?,
+        lost: other.score()?,
+        opponents,
+        tourney: event.tournament.id,
+    };
+    Some(BracketSet {
+        set,
+        series: series_of(&event.tournament.name),
+        tourney: event.tournament.name,
+        round: node.full_round_text.unwrap_or_default(),
+        url: format!("https://www.start.gg/{}/set/{}", event.slug, id),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Page {
+    page_info: PageInfo,
+    nodes: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PageInfo {
+    total_pages: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Node {
+    /// A number once the bracket is published.
+    id: Value,
+    started_at: Option<i64>,
+    completed_at: Option<i64>,
+    full_round_text: Option<String>,
+    slots: Vec<Slot>,
+    event: Option<Event>,
+}
+
+#[derive(Deserialize)]
+struct Event {
+    slug: String,
+    videogame: Numbered,
+    tournament: Tournament,
+}
+
+#[derive(Deserialize)]
+struct Numbered {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+struct Tournament {
+    id: i64,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct Slot {
+    entrant: Option<Entrant>,
+    standing: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct Entrant {
+    participants: Vec<Person>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Person {
+    player: Option<Numbered>,
+    connected_accounts: Option<Value>,
+}
+
+impl Slot {
+    fn people(&self) -> impl Iterator<Item = &Person> {
+        self.entrant.iter().flat_map(|entrant| &entrant.participants)
+    }
+
+    /// The games this side won. Below 0 is how start.gg writes a disqualification.
+    fn score(&self) -> Option<i64> {
+        self.standing.as_ref()?["stats"]["score"]["value"].as_i64().filter(|score| *score >= 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const ANA: i64 = 11;
+
+    fn side(player: Value, riot_id: Value, score: Value) -> Value {
+        let accounts = if riot_id.is_null() { Value::Null } else { json!({ "riot": { "value": riot_id } }) };
+        json!({
+            "entrant": { "participants": [{ "player": { "id": player }, "connectedAccounts": accounts }] },
+            "standing": { "stats": { "score": { "value": score } } },
+        })
+    }
+
+    fn node(change: impl FnOnce(&mut Value)) -> Value {
+        let mut node = json!({
+            "id": 900, "startedAt": 1_000, "completedAt": 2_000, "fullRoundText": "Losers Round 3",
+            "slots": [side(json!(22), json!("Bo Bo#LAN"), json!(1)), side(json!(ANA), json!("Ana#LAN"), json!(2))],
+            "event": {
+                "slug": "tournament/made-up-cup-7/event/main", "videogame": { "id": GAME },
+                "tournament": { "id": 70, "name": "Made Up Cup #7" },
+            },
+        });
+        change(&mut node);
+        node
+    }
+
+    fn read(nodes: Vec<Value>) -> Vec<BracketSet> {
+        let body = json!({ "data": { "player": { "sets": { "pageInfo": { "totalPages": 3 }, "nodes": nodes } } } }).to_string();
+        let (sets, pages) = read_sets(&data(&body).unwrap(), ANA).unwrap();
+        assert_eq!(pages, 3);
+        sets
+    }
+
+    #[test]
+    fn sgg_rule_a_bracket_set_is_read_from_the_players_side() {
+        let set = read(vec![node(|_| ())]).pop().unwrap();
+        let opponents = ["bobo".to_string()].into();
+        assert_eq!(set.set, Theirs { id: 900, called: Some(1_000), reported: 2_000, won: 2, lost: 1, opponents, tourney: 70 });
+        assert_eq!((set.tourney.as_str(), set.series.name.as_str(), set.round.as_str()), ("Made Up Cup #7", "Made Up Cup", "Losers Round 3"));
+        assert_eq!(set.url, "https://www.start.gg/tournament/made-up-cup-7/event/main/set/900");
+        assert_eq!(read(vec![node(|n| n["startedAt"] = Value::Null)])[0].set.called, None);
+    }
+
+    #[test]
+    fn sgg_none_what_is_no_set_of_2xko_played_to_a_score_is_left_out() {
+        let score = |side: usize, score: Value| move |n: &mut Value| n["slots"][side]["standing"]["stats"]["score"]["value"] = score;
+        let left_out = [
+            ("a DQ of the opponent", node(score(0, json!(-1)))),
+            ("a DQ of the player", node(score(1, json!(-1)))),
+            ("no score", node(score(0, Value::Null))),
+            ("no standing", node(|n| n["slots"][0]["standing"] = Value::Null)),
+            ("another game", node(|n| n["event"]["videogame"]["id"] = json!(1))),
+            ("no time", node(|n| n["completedAt"] = Value::Null)),
+            ("no Riot ID", node(|n| n["slots"][0] = side(json!(22), Value::Null, json!(1)))),
+            ("nobody there", node(|n| n["slots"][0]["entrant"] = Value::Null)),
+            ("the player on no side", node(|n| n["slots"][1] = side(json!(33), json!("Cy#LAN"), json!(2)))),
+            ("the player on both sides", node(|n| n["slots"][0] = side(json!(ANA), json!("Ana#LAN"), json!(1)))),
+        ];
+        for (what, node) in left_out {
+            assert_eq!(read(vec![node]), [], "{what}");
+        }
+    }
+
+    #[test]
+    fn sgg_none_a_set_that_cannot_be_read_does_not_hide_the_others() {
+        let nobody = || node(|n| n["slots"][0]["entrant"]["participants"] = Value::Null);
+        assert_eq!(read(vec![nobody(), node(|_| ())]).len(), 1);
+        let only = json!({ "player": { "sets": { "pageInfo": { "totalPages": 1 }, "nodes": [nobody()] } } });
+        assert_eq!(read_sets(&only, ANA), Err(no_answer()));
+    }
+
+    #[test]
+    fn sgg_down_an_error_is_never_an_empty_list() {
+        let no_sets = json!({ "player": { "sets": { "pageInfo": { "totalPages": 0 }, "nodes": [] } } });
+        assert_eq!(read_sets(&data(&json!({ "data": no_sets }).to_string()).unwrap(), ANA), Ok((Vec::new(), 0)));
+        for body in [json!({ "data": no_sets, "errors": [{ "message": "too complex" }] }), json!({ "data": null }), json!({ "success": false })] {
+            assert_eq!(data(&body.to_string()), Err(no_answer()), "{body}");
+        }
+        assert_eq!(data("<html>"), Err(no_answer()));
+        for data in [json!({ "player": null }), json!({ "player": { "sets": null } })] {
+            assert_eq!(read_sets(&data, ANA), Err(no_answer()), "{data}");
+        }
+    }
+}

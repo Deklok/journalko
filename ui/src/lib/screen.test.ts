@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { initial, step, TABS, type Screen, type Tab } from './screen';
+import { caps } from './transport';
+import { initial, isStep, scrollAfter, step, tabs, tabsFor, undone, type Screen, type Tab } from './screen';
 
 const history: Screen = { tab: 'history', set: null, preset: null, rival: null };
 const set = (seriesId: string, scope: number): Screen => ({ tab: 'history', set: { seriesId, scope }, preset: null, rival: null });
+// Opened from History's list.
+const opened = (seriesId: string): Screen => ({ ...history, set: { seriesId, scope: 0, fromList: true } });
 const home: Screen = { tab: 'home', set: null, preset: null, rival: null };
 
 describe('screen machine', () => {
@@ -13,7 +16,7 @@ describe('screen machine', () => {
   });
 
   it('history: open goes to the whole set', () => {
-    expect(step(history, { t: 'open', seriesId: 'a' })).toEqual(set('a', 0));
+    expect(step(history, { t: 'open', seriesId: 'a' })).toEqual(opened('a'));
   });
 
   it('history: every other event leaves it unchanged', () => {
@@ -66,7 +69,7 @@ describe('screen machine', () => {
   });
 
   it('set: open another set starts at its whole set', () => {
-    expect(step(set('a', 2), { t: 'open', seriesId: 'b' })).toEqual(set('b', 0));
+    expect(step(set('a', 2), { t: 'open', seriesId: 'b' })).toEqual(opened('b'));
   });
 
   it('a_refresh_keeps_the_scope', () => {
@@ -74,12 +77,12 @@ describe('screen machine', () => {
     expect(step(s, { t: 'scope', scope: 2, tiles: 7 })).toEqual(s);
   });
 
-  it('tab: a tab in TABS switches and clears the set', () => {
-    expect(TABS).toContain('history');
+  it('tab: a tab there is switches and clears the set', () => {
+    expect(tabs()).toContain('history');
     expect(step(set('a', 2), { t: 'tab', tab: 'history' })).toEqual(history);
   });
 
-  it('tab: a tab not in TABS changes nothing', () => {
+  it('tab: a tab that isn’t there changes nothing', () => {
     const unknown = 'lab' as Tab;
     expect(step(set('a', 2), { t: 'tab', tab: unknown })).toEqual(set('a', 2));
     expect(step(history, { t: 'tab', tab: unknown })).toEqual(history);
@@ -92,7 +95,14 @@ describe('screen machine', () => {
 
   it('the app starts on home', () => {
     expect(initial).toEqual(home);
-    expect(TABS).toEqual(['home', 'history', 'characters', 'training', 'rivals']);
+    expect(tabs()).toEqual(['home', 'history', 'characters', 'training', 'rivals']);
+  });
+
+  it('WEB-caps: the web has Profile, and Training only when told; the app is as it was', () => {
+    expect(tabsFor(caps(true))).toEqual(['home', 'history', 'characters', 'rivals', 'profile']);
+    expect(tabsFor(caps(true, true))).toEqual(['home', 'history', 'characters', 'training', 'rivals', 'profile']);
+    expect(tabsFor(caps(false))).toEqual(['home', 'history', 'characters', 'training', 'rivals']);
+    expect(caps(true)).toEqual({ training: false, updater: false, profile: true, desktop: false });
   });
 
   it('history: goes to History with that set picked and the filter preset', () => {
@@ -142,5 +152,53 @@ describe('screen machine', () => {
       rival: 'r',
     });
     expect(step(home, { t: 'history', filter: { opponentId: 'x' } }).rival).toBeNull();
+  });
+
+  it('SCROLL-rule: the list is put back only when a set closes onto the list it was opened from', () => {
+    const fromList = step(history, { t: 'open', seriesId: 'a' });
+    const closed = (s: Screen) => scrollAfter(s, step(s, { t: 'back' }));
+    expect(closed(fromList)).toBe('list');
+    expect(closed(step(fromList, { t: 'scope', scope: 2, tiles: 5 }))).toBe('list');
+    expect(scrollAfter(fromList, step(fromList, { t: 'gone' }))).toBe('list');
+    expect(scrollAfter(fromList, step(fromList, { t: 'tab', tab: 'history' }))).toBe('list');
+
+    const fromHome = step(home, { t: 'history', seriesId: 'a' });
+    const fromRivals = step({ ...home, tab: 'rivals', rival: 'r' }, { t: 'history', seriesId: 'a' });
+    expect(closed(fromHome)).toBe('top');
+    expect(closed(fromRivals)).toBe('top');
+    for (const e of [{ t: 'tab', tab: 'home' }, { t: 'rival', id: 'r' }] as const) {
+      expect(scrollAfter(fromList, step(fromList, e))).toBe('top');
+    }
+    // Its list had been narrowed to what another tab sent: without that it is another list.
+    const narrowed = step(step(home, { t: 'history', filter: { result: 'win' } }), { t: 'open', seriesId: 'a' });
+    expect(scrollAfter(narrowed, step(narrowed, { t: 'tab', tab: 'history' }))).toBe('top');
+  });
+
+  it('SCROLL-rule: opening a set or picking a rival beside the list moves nothing', () => {
+    expect(scrollAfter(history, step(history, { t: 'open', seriesId: 'a' }))).toBe('stay');
+    const rivals: Screen = { ...home, tab: 'rivals', rival: 'r' };
+    expect(scrollAfter(rivals, step(rivals, { t: 'rival', id: 'other' }))).toBe('stay');
+  });
+
+  it('BACK-steps: another tab is a step; a set is one where it takes the whole page', () => {
+    const fromList = step(history, { t: 'open', seriesId: 'a' });
+    expect(isStep(home, step(home, { t: 'tab', tab: 'characters' }), true)).toBe(true);
+    expect(isStep(home, step(home, { t: 'rival', id: 'r' }), true)).toBe(true);
+    expect(isStep(home, step(home, { t: 'history', seriesId: 'a' }), true)).toBe(true);
+    expect(isStep(history, fromList, false)).toBe(true);
+    expect(isStep(history, fromList, true)).toBe(false);
+    const rivals: Screen = { ...home, tab: 'rivals', rival: null };
+    expect(isStep(rivals, step(rivals, { t: 'rival', id: 'first' }), true)).toBe(false);
+    expect(isStep(fromList, step(fromList, { t: 'scope', scope: 1, tiles: 3 }), false)).toBe(false);
+    expect(isStep(home, step(home, { t: 'tab', tab: 'home' }), false)).toBe(false);
+  });
+
+  it('BACK-undo: a set reopened after its list was left does not put the new list where the old one was', () => {
+    const fromList = step(history, { t: 'open', seriesId: 'a' });
+    const back = undone(step(fromList, { t: 'tab', tab: 'characters' }), fromList);
+    expect(back).toEqual(set('a', 0));
+    expect(scrollAfter(back, step(back, { t: 'back' }))).toBe('top');
+    expect(undone(fromList, history)).toEqual(history);
+    expect(undone(history, fromList)).toEqual(fromList);
   });
 });

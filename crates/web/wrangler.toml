@@ -1,0 +1,41 @@
+# The web version's Worker. It holds no secret and no account's ids: RIOT_KEY, ACCESS_TEAM, ACCESS_AUD and
+# the database's id are given when it is deployed.
+name = "journalko-web"
+main = "build/index.js"
+# From 2026-02-24 on, a Durable Object's deleteAll drops its alarm too.
+compatibility_date = "2026-11-01"
+# Only on its own domain, behind the login: no other address may reach it.
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "../../target/web-site"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/u/*", "/pc/*"]
+
+[triggers]
+crons = ["*/30 * * * *"]
+
+[durable_objects]
+bindings = [
+  { name = "JOURNALS", class_name = "PlayerJournal" },
+  { name = "RIOT_GATE", class_name = "RiotGate" },
+  { name = "TRIES", class_name = "AddressTries" },
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PlayerJournal", "RiotGate"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["AddressTries"]
+
+[[d1_databases]]
+binding = "INDEX"
+database_name = "journalko-index"
+database_id = "given-at-deploy"
+
+[[r2_buckets]]
+binding = "MATCHES"
+bucket_name = "journalko-matches"

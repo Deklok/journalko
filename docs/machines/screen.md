@@ -3,7 +3,7 @@
 Which tab and which set the window shows. Code: `ui/src/lib/screen.ts`, one test per row in `ui/src/lib/screen.test.ts`.
 Written by hand (the generated tables under this folder come from `journal-core`; this one lives in the UI).
 Scope 0 is the whole set; scope `n` is game `n`. `tiles` is how many game tiles the set has.
-`TABS` is the list of tabs that exist: `home`, `history`, `characters`, `training` and `rivals`. The app starts on `home`, with no set, no preset and no rival. `rival` is the picked
+`tabs()` is the list of tabs there are: `home`, `history`, `characters`, `training` and `rivals` in the app; on the web `profile` too, and `training` only while the journal has some. When the tab on screen goes, the screen goes to `home`, and so does a step back to it. The app starts on `home`, with no set, no preset and no rival. `rival` is the picked
 rival's player id (lower case); it stays through tab switches and `history`, and only a `rival` event replaces it. `preset` is a filter another tab sends to History
 (Home's "All N sets", a character's "All N"); its counter `n` goes up with every one, so the same filter sent twice
 still reaches the list.
@@ -12,9 +12,13 @@ The layout is not part of the machine: at 1,100 px and wider the list and the pi
 with nothing picked on the History tab the app sends `open` for the newest set; below that the list opens a set full width and
 Escape or Backspace send `back`.
 
+A set opened from the list is marked `fromList`. When it closes onto that same list, the list is put back where it was;
+every other screen that takes the place of another starts at its top (`scrollAfter`). On the web, what `isStep` says is a
+step is one press of the browser's Back (`ui/src/web/back.ts`); `undone` is the screen it returns to.
+
 | From | Event | To |
 |---|---|---|
-| no set | open `a` | set `a`, scope 0 |
+| no set | open `a` | set `a`, scope 0, from the list |
 | no set | back, prev, next, scope, gone | unchanged |
 | set `a` scope 0 | scope 3 of 5 tiles | scope 3 |
 | set `a` scope 0 | scope 6 of 5 tiles | scope 5 (the last tile) |
@@ -26,13 +30,13 @@ Escape or Backspace send `back`.
 | set `a` scope 2 | prev | scope 1 |
 | set `a` scope 2 | back | no set |
 | set `a` scope 2 | gone | no set |
-| set `a` scope 2 | open `b` | set `b`, scope 0 |
-| any | tab `t`, `t` in `TABS` | tab `t`, no set, no preset (rival kept) |
-| any | tab `t`, `t` not in `TABS` | unchanged |
+| set `a` scope 2 | open `b` | set `b`, scope 0, from the list |
+| any | tab `t`, `t` in `tabs()` | tab `t`, no set, no preset (rival kept) |
+| any | tab `t`, `t` not in `tabs()` | unchanged |
 | any | history, filter `f`, set `a` | tab `history`, set `a` scope 0, preset `f` (n + 1) |
 | any | history, nothing named | tab `history`, no set, preset `{}` (n + 1) |
 | any | rival `r` | tab `rivals`, rival `r`, no set, no preset |
-| rival `r` | tab `t`, `t` in `TABS` | tab `t`, rival `r` kept, no set, no preset |
+| rival `r` | tab `t`, `t` in `tabs()` | tab `t`, rival `r` kept, no set, no preset |
 | any | history with filter `{ opponentId: r }` | tab `history`, preset with that filter, rival unchanged |
 | any | account | same tab, no set, no preset, no rival |
 

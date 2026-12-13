@@ -65,6 +65,8 @@ pub enum Wake {
     Timer,
     FetchDone { game: GameId, result: FetchResult },
     Rebuild,
+    /// The bracket sets in `state.db` are others.
+    Marks,
 }
 
 /// `FetchResult` carries a player id and a whole response body, so it is never printed.
@@ -76,6 +78,7 @@ impl fmt::Debug for Wake {
             Wake::Timer => f.write_str("Timer"),
             Wake::FetchDone { game, result } => write!(f, "FetchDone({}, {:?})", game.0, result.outcome),
             Wake::Rebuild => f.write_str("Rebuild"),
+            Wake::Marks => f.write_str("Marks"),
         }
     }
 }
@@ -344,6 +347,7 @@ impl Runtime {
         rt.queue_jobless()?;
         rt.restart_jobs(now)?;
         rt.reapply_recent_names();
+        rt.put_marks(now)?;
         let turn = rt.handle(Wake::Timer)?;
         Ok((rt, turn))
     }
@@ -363,8 +367,10 @@ impl Runtime {
                 let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                 self.events.push(Event::Rebuilt { runs, ms });
                 self.mark_changed();
+                self.put_marks(now)?;
                 self.queue_jobless()?;
             }
+            Wake::Marks => self.put_marks(now)?,
             Wake::Log | Wake::Lockfile | Wake::Timer => {}
         }
         self.read_log(now)?;
@@ -379,6 +385,14 @@ impl Runtime {
             events: std::mem::take(&mut self.events),
             changed: std::mem::take(&mut self.changed),
         })
+    }
+
+    /// Puts the bracket sets in the journal, if they are not there. A mark whose games are not one set any more goes.
+    fn put_marks(&mut self, now: LogTime) -> Result<()> {
+        if crate::startgg::put_in(&self.state, journal_of(&mut self.journal)?, now.0)? {
+            self.mark_changed();
+        }
+        Ok(())
     }
 
     fn mark_changed(&mut self) {

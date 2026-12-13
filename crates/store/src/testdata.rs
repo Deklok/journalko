@@ -10,7 +10,7 @@ use journal_core::roster::Named;
 use journal_core::summary::{ChampRecord, GameRecord, Lobby, PlayerRecord, Stats, TeamRecord};
 use tempfile::TempDir;
 
-use crate::journal::{AnomalyClass, Journal};
+use crate::journal::{AnomalyClass, Journal, TourneyRow};
 use crate::totals::put_set_totals;
 
 pub(crate) const DAY: i64 = 86_400_000;
@@ -49,6 +49,16 @@ pub(crate) fn rec(game: &str, series: &str, mine: [&str; 2], theirs: [&str; 2], 
         me: team("2x-assist", vec![me_player()], vec![champ(mine[0], 0, 5), champ(mine[1], 0, 8)]),
         them: team("freestyle", vec![opp_player(1)], vec![champ(theirs[0], 0, 3), champ(theirs[1], 0, 3)]),
     }
+}
+
+/// `rec` with both sides on Juggernaut, where the second champion never played.
+pub(crate) fn juggernaut(game: &str, series: &str, mine: [&str; 2], theirs: [&str; 2], won: bool) -> GameRecord {
+    let mut r = rec(game, series, mine, theirs, won, 100);
+    for team in [&mut r.me, &mut r.them] {
+        team.fuse = named("juggernaut");
+        team.champs[1].seconds = 0;
+    }
+    r
 }
 
 /// A duo game: the player plays `mine`, a partner plays another champion.
@@ -112,8 +122,29 @@ pub(crate) fn play_set(j: &mut Journal, series: &str, start: i64, records: &[Gam
         j.put_tags(&sid, r).unwrap();
     }
     let (w, l) = journal_core::derive::score(records);
-    j.set_score(&sid, w, l, Some("casual")).unwrap();
+    let lobby = if records[0].lobby == Lobby::Private { "private" } else { "casual" };
+    j.set_score(&sid, w, l, Some(lobby)).unwrap();
     put(j, series, start, records);
+}
+
+/// `records`, played in a private lobby.
+pub(crate) fn private(mut records: Vec<GameRecord>) -> Vec<GameRecord> {
+    records.iter_mut().for_each(|r| r.lobby = Lobby::Private);
+    records
+}
+
+/// Bracket set `bracket_set` of `tourney`, of the series `key`, over `games`.
+pub(crate) fn mark(bracket_set: i64, key: &str, tourney: &str, games: &[&str], at: i64) -> TourneyRow {
+    TourneyRow {
+        bracket_set,
+        games: games.iter().map(|g| g.to_string()).collect(),
+        series_key: key.into(),
+        series_name: key.to_uppercase(),
+        tourney: tourney.into(),
+        round: "Losers Round 3".into(),
+        url: format!("https://www.start.gg/{bracket_set}"),
+        at,
+    }
 }
 
 /// The roster guid of a champion or fuse slug (`champions` or `fuses`).
@@ -156,3 +187,53 @@ pub(crate) fn lab_in(j: &mut Journal, series: &str, game: &str, picks: [Option<&
     };
     j.apply("r", start, 2, &story, AnomalyClass::Tracking).unwrap();
 }
+
+/// Days 60 to 99 of sets in every mode, against `foe` in all of them and `once` in a single casual set, with lab
+/// time beside them. `only`: the sets of that mode alone, and no lab time.
+pub(crate) fn every_mode(only: Option<&str>) -> (TempDir, Journal) {
+    const LT: [&str; 2] = ["lux", "thresh"];
+    const LS: [&str; 2] = ["sett", "lux"];
+    const AY: [&str; 2] = ["akali", "yasuo"];
+    const EV: [&str; 2] = ["ekko", "vi"];
+    let cup = ("cup", "Cup #1");
+    let sets = [
+        ("c1", 60, LT, AY, "foe", [true, true, true].as_slice(), None),
+        ("p1", 62, LS, AY, "foe", &[false, true, false], Some(&[] as &[(&str, &str)])),
+        ("t1", 64, LT, EV, "foe", &[true, false, true], Some(&[cup])),
+        ("t2", 80, LS, EV, "foe", &[false, false], Some(&[("cup", "Cup #2"), ("open", "Open #7")])),
+        ("c2", 82, ["ahri", "lux"], EV, "once", &[true, true, false, true, true], None),
+        ("p2", 84, LT, EV, "other", &[true, false, false, true, true, true], Some(&[])),
+        ("t3", 97, ["lux", "vi"], AY, "other", &[true, true], Some(&[("open", "Open #8")])),
+        ("c3", 98, LS, AY, "foe", &[false, true], None),
+    ];
+    let (tmp, mut j) = fresh();
+    let mut marks = Vec::new();
+    for (n, (id, day, mine, theirs, opp, results, marked)) in (0i64..).zip(sets) {
+        let modes: Vec<String> = match marked {
+            None => vec!["casual".into()],
+            Some([]) => vec!["private".into()],
+            Some(marked) => std::iter::once("tournament".into()).chain(marked.iter().map(|(key, _)| format!("series:{key}"))).collect(),
+        };
+        if only.is_some_and(|mode| !modes.iter().any(|m| m == mode)) {
+            continue;
+        }
+        let mut records: Vec<GameRecord> =
+            results.iter().enumerate().map(|(i, won)| rec(&format!("{id}-{i}"), id, mine, theirs, *won, 100)).collect();
+        for r in &mut records {
+            r.them.players[0].puuid = opp.into();
+        }
+        let games: Vec<String> = records.iter().map(|r| r.game.0.clone()).collect();
+        let games: Vec<&str> = games.iter().map(String::as_str).collect();
+        for ((key, tourney), i) in marked.unwrap_or_default().iter().zip(0i64..) {
+            marks.push(mark(n * 10 + i, key, tourney, &games, n * 10 + i));
+        }
+        play_set(&mut j, id, day * DAY, &if marked.is_some() { private(records) } else { records }, true);
+    }
+    assert!(crate::feed::put_tourneys(&mut j, &marks).unwrap().is_empty());
+    if only.is_none() {
+        lab(&mut j, "l1", Some("lux"), Some("thresh"), None, 99 * DAY, 30 * 60_000);
+    }
+    (tmp, j)
+}
+
+pub(crate) const EVERY_MODE: [&str; 5] = ["casual", "private", "tournament", "series:cup", "series:open"];

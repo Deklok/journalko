@@ -124,8 +124,10 @@ pub enum ViewWord {
     UnknownFighter,
     UnknownFuse,
     Unknown,
+    DeletedPlayer,
     Casual,
     Private,
+    Tournament,
     NoStatsYet,
     TilePending,
     TileLogOnly,
@@ -148,9 +150,13 @@ pub fn view_word(word: ViewWord, lang: Lang) -> &'static str {
         (UnknownFuse, Lang::Es) => "Fuse desconocido",
         (Unknown, Lang::En) => "Unknown",
         (Unknown, Lang::Es) => "Desconocido",
+        (DeletedPlayer, Lang::En) => "Deleted player",
+        (DeletedPlayer, Lang::Es) => "Jugador eliminado",
         (Casual, _) => "Casual",
         (Private, Lang::En) => "Private",
         (Private, Lang::Es) => "Privada",
+        (Tournament, Lang::En) => "Tournament",
+        (Tournament, Lang::Es) => "Torneo",
         (NoStatsYet, Lang::En) => "No stats yet for this set.",
         (NoStatsYet, Lang::Es) => "Aún no hay stats de este set.",
         (TilePending, Lang::En) => "Stats are still downloading.",
@@ -212,6 +218,21 @@ pub fn played_in(games: Option<&str>, of: &str, lang: Lang) -> String {
         (None, Lang::Es) => format!("En ninguna de tus {of} partidas"),
         (Some(games), Lang::En) => format!("Played in {games} of your {of} games"),
         (Some(games), Lang::Es) => format!("En {games} de tus {of} partidas"),
+    }
+}
+
+/// The same over the games of one mode. `series` is the tournament series' name when the mode is one.
+pub fn played_in_mode(games: Option<&str>, of: &str, mode: &str, series: &str, lang: Lang) -> String {
+    let games = games.unwrap_or(if lang == Lang::En { "none" } else { "ninguna" });
+    match (mode, lang) {
+        ("casual", Lang::En) => format!("Played in {games} of your {of} casual games"),
+        ("casual", Lang::Es) => format!("Jugado en {games} de tus {of} partidas casuales"),
+        ("private", Lang::En) => format!("Played in {games} of your {of} private games"),
+        ("private", Lang::Es) => format!("Jugado en {games} de tus {of} partidas privadas"),
+        ("tournament", Lang::En) => format!("Played in {games} of your {of} tournament games"),
+        ("tournament", Lang::Es) => format!("Jugado en {games} de tus {of} partidas de torneo"),
+        (_, Lang::En) => format!("Played in {games} of your {of} games at {series}"),
+        (_, Lang::Es) => format!("Jugado en {games} de tus {of} partidas en {series}"),
     }
 }
 

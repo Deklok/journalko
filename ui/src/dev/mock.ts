@@ -4,6 +4,7 @@ import samples from './samples.json';
 import recorded from './views.json';
 import recordedEs from './views.es.json';
 import { language } from '../lib/i18n/lang.svelte';
+import { matches } from '../demo/rows';
 import type {
   AboutInfo,
   AccountRow,
@@ -16,6 +17,7 @@ import type {
   HistoryRow,
   HomeView,
   LabSessionsPage,
+  LinkInfo,
   Range,
   RivalDetail,
   RivalEntry,
@@ -24,6 +26,7 @@ import type {
   RivalStep,
   SetDetail,
   ShellView,
+  StartggInfo,
   StartupView,
   TeamRow,
   TeamVsRow,
@@ -54,29 +57,8 @@ function detailOf(seriesId: string): SetDetail | null {
   return own.sets[seriesId] ?? fx().sets[seriesId] ?? null;
 }
 
-function champions(row: HistoryRow): Set<string> {
-  const slugs = new Set([...row.myFaces, ...row.theirFaces].map((f) => f.slug));
-  for (const t of detailOf(row.seriesId)?.tiles ?? []) for (const f of [...t.myFaces, ...t.theirFaces]) slugs.add(f.slug);
-  return slugs;
-}
-
-// The same rules as the store: plain text, any case; a blank field is no filter.
-function matches(row: HistoryRow, f: HistoryFilter): boolean {
-  const id = f.opponentId?.trim().toLowerCase();
-  if (id) {
-    if (!row.theirIds.includes(id)) return false;
-  }
-  const text = id ? undefined : f.opponent?.trim().toLowerCase();
-  if (text && !row.theirNames.some((n) => n.toLowerCase().includes(text))) return false;
-  if (f.result && row.outcome !== f.result) return false;
-  if (f.lobby && row.lobby?.toLowerCase() !== f.lobby) return false;
-  if (f.character && f.mine && !row.myFaces.some((face) => face.slug === f.character)) return false;
-  if (f.character && !champions(row).has(f.character)) return false;
-  return true;
-}
-
 export async function historyPage(before?: number, filter: HistoryFilter = {}): Promise<HistoryPage> {
-  const pool = allRows().filter((r) => matches(r, filter));
+  const pool = allRows().filter((r) => matches(r, filter, detailOf(r.seriesId)));
   // The two lists are each newest first, so a cut by start time keeps their order.
   const rows = (before === undefined ? pool : pool.filter((r) => r.startedAtMs < before)).slice(0, PAGE);
   const more = rows.length === PAGE && pool.some((r) => r.startedAtMs < rows[rows.length - 1].startedAtMs);
@@ -110,6 +92,7 @@ export async function shellView(account?: string | null): Promise<ShellView> {
     roster: fx().shell?.roster ?? [],
     status: language.current === 'es' ? 'Esperando' : 'Watching',
     statusKind: 'watching',
+    startggToConnect: startggInfo().startgg === null,
     // The preview is not a placed copy; `#notice=1` shows the first-start notice anyway.
     firstStartNotice: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('notice') === '1' && !noticeGone,
     // The preview has no feedback address either; `#feedback=1` shows the button anyway.
@@ -166,6 +149,51 @@ export function aboutInfo(): AboutInfo {
   if (pick === 'checking') return { ...base, checking: true };
   if (pick === 'found') return { ...base, found: '1.0.0' };
   return { ...base, lastResult: pick === 'failed' ? 'failed' : 'newest' };
+}
+
+// `#link=asking|linking|late|failed|waiting|linked|refused|off` picks the link About shows.
+let link: LinkInfo | null = null;
+const linkAs = (state: LinkInfo['state'], failed: LinkInfo['failed'] = null): LinkInfo => ({
+  canLink: true,
+  state,
+  riotId: state === 'waiting' || state === 'linked' ? 'YourName#MX1' : null,
+  address: state === 'asking' ? `https://journalko.com/app/?port=51734&proof=${'8f3a5c0e'.repeat(8)}&until=1800000000000` : null,
+  failed,
+});
+export function linkInfo(): LinkInfo {
+  const pick = typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('link');
+  const picked = pick === 'late' || pick === 'failed' ? linkAs('none', pick) : linkAs((pick ?? 'none') as LinkInfo['state']);
+  return link ?? (pick === 'off' ? { ...linkAs('none'), canLink: false } : picked);
+}
+
+export async function linkPc(): Promise<LinkInfo> {
+  return (link = linkAs('asking'));
+}
+
+export const cancelLink = unlinkPc;
+
+export async function unlinkPc(): Promise<LinkInfo> {
+  return (link = linkAs('none'));
+}
+
+// `#startgg=on|looking|trouble` starts it connected.
+let startgg: StartggInfo | null = null;
+const startggAs = (of: string | null): StartggInfo => ({
+  canConnect: true,
+  shared: of === 'on' && linkInfo().state === 'linked',
+  startgg: of ? { profile: 'start.gg/user/a1b2c3d4', sets: of === 'on' ? 38 : 0, tourneys: of === 'on' ? 9 : 0, looking: of === 'looking', trouble: of === 'trouble' } : null,
+});
+export function startggInfo(): StartggInfo {
+  return startgg ?? startggAs(typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('startgg'));
+}
+
+export async function connectStartgg(link: string): Promise<StartggInfo> {
+  if (!link.includes('/user/')) throw 'not a profile';
+  return (startgg = startggAs('on'));
+}
+
+export async function leaveStartgg(): Promise<StartggInfo> {
+  return (startgg = startggAs(null));
 }
 
 export function checkForUpdates(): void {
@@ -413,4 +441,35 @@ export async function rivalDetail(id: string, range: Range): Promise<RivalDetail
     setsRows: steps.slice(-6).reverse().map((s) => setRow(s, seed)),
     empty: false,
   };
+}
+
+// A view by name, as the app's `view` command answers it.
+export async function view<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  // The arguments come from the typed functions in `lib/api.ts`.
+  const a = args as any;
+  const before = a.before ?? undefined;
+  switch (name) {
+    case 'history_page':
+      return (await historyPage(before, a.filter ?? undefined)) as T;
+    case 'set_detail':
+      return (await setDetail(a.seriesId)) as T;
+    case 'home_view':
+      return (await homeView()) as T;
+    case 'team_list':
+      return (await teamList()) as T;
+    case 'characters_view':
+      return (await charactersView(a.sort)) as T;
+    case 'character_detail':
+      return (await characterDetail(a.slug, a.range)) as T;
+    case 'training_view':
+      return (await trainingView(a.range, a.window)) as T;
+    case 'lab_sessions_page':
+      return (await labSessionsPage(before)) as T;
+    case 'rivals_view':
+      return (await rivalsView(a.sort, a.all, a.search ?? undefined)) as T;
+    case 'rival_detail':
+      return (await rivalDetail(a.id, a.range)) as T;
+    default:
+      throw new Error(`unknown view ${name}`);
+  }
 }

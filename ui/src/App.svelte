@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import {
     dismissFirstStartNotice,
@@ -9,6 +9,7 @@
     onAboutRequested,
     onFeedbackRequested,
     onJournalChanged,
+    onStartggChanged,
     onStatusChanged,
     onUpdateChanged,
     setDetail,
@@ -21,7 +22,10 @@
   import { dismissFirstStart } from './lib/firstStart';
   import { t } from './lib/i18n/lang.svelte';
   import { latest } from './lib/latest';
-  import { initial, step, type Screen, type ScreenEvent } from './lib/screen';
+  import { initial, isStep, scrollAfter, step, tabs, undone, type Screen, type ScreenEvent, type Tab } from './lib/screen';
+  import { oneAtATime } from './lib/oneAtATime.svelte';
+  import { phone } from './lib/phone.svelte';
+  import { caps } from './lib/transport';
   import type { ShellView } from './lib/types';
   import History from './screens/History.svelte';
   import Home from './screens/Home.svelte';
@@ -39,10 +43,40 @@
   import Tooltip from './components/Tooltip.svelte';
   import { contextMenuAllowed } from './lib/tip';
 
+  // What the web puts around the screens; the app has none of it.
+  let {
+    web,
+  }: {
+    web?: {
+      // The tab it opens on, Home if none.
+      start?: Tab;
+      // In the top bar, where the app shows its account and status.
+      note: Snippet;
+      profile: Snippet<[onabout: () => void]>;
+      // A phone's own way between the tabs.
+      menu: Snippet<[tab: Tab | null, ontab: (tab: Tab) => void]>;
+      // Why nothing can be read right now: the screen behind it is dimmed.
+      strip: Snippet | null;
+      // Stands in for the journal's own screens while they have nothing whole to show.
+      cover: Snippet | null;
+      // Over every screen, and of no tab.
+      page: Snippet | null;
+      onleave: () => void;
+      onfind: () => void;
+      finding: boolean;
+      // The browser's Back: every step is told to it, with how to undo it. `over`: what is behind it stays.
+      steps: { add: (undo: () => void, over?: boolean) => void; back: (otherwise: () => void) => void; clear: () => void };
+    };
+  } = $props();
+
   // Wide: list and picked set side by side. Narrower: a set opens full width, with Back.
   const WIDE = 1100;
 
-  let screen: Screen = $state(initial);
+  // svelte-ignore state_referenced_locally
+  let screen: Screen = $state(web?.start ? step(initial, { t: 'tab', tab: web.start }) : initial);
+  // Something of no tab's is over the screens.
+  let covered = $derived(Boolean(web?.page));
+  let lit = $derived(covered ? null : screen.tab);
   let width = $state(window.innerWidth);
   let wide = $derived(width >= WIDE);
   let shell: ShellView | null = $state(null);
@@ -50,7 +84,6 @@
   let account: AccountState = $state(initialAccount);
   let newest: string | null = $state(null);
   let listScroll = 0;
-  let openedId = '';
   let tiles = 0;
   let pendingScope: number | null = null;
   let history: ReturnType<typeof History> | undefined = $state();
@@ -67,10 +100,12 @@
 
   // The first-start notice and Report a bug show before it.
   let aboutOpen = $state(false);
+  // About opens on the start.gg field.
+  let connecting = $state(false);
 
   async function trayAbout() {
     try {
-      if (await takeAboutRequest()) aboutOpen = true;
+      if (await takeAboutRequest()) openAbout();
     } catch {
       // The tray item can be clicked again.
     }
@@ -113,35 +148,92 @@
     loadShell();
   }
 
-  async function send(e: ScreenEvent) {
-    const before = screen.set;
-    if (!wide && before === null) listScroll = window.scrollY;
-    if (e.t === 'open') {
-      openedId = e.seriesId;
-      tiles = 0;
-    }
+  // On a phone, Rivals and Characters show one of theirs or the list.
+  const rivalPage = oneAtATime();
+  const characterPage = oneAtATime();
+  let character: string | null = $state(null);
+  let openedCharacter = $derived(characterPage.opened ? character : null);
+
+  // What a step of Back returns to.
+  function place() {
+    return { screen, rival: rivalPage.opened, character: openedCharacter };
+  }
+
+  function undo(was: ReturnType<typeof place>) {
+    const left = was.screen.tab !== screen.tab;
+    if (left) newest = null;
+    rivalPage.undo(was.rival, left);
+    if (was.character) character = was.character;
+    characterPage.undo(was.character !== null, left);
+    show(undone(screen, was.screen));
+  }
+
+  // The page's own Back, and Escape: the same as the browser's where there is one.
+  function goBack(close: () => void) {
+    if (web) web.steps.back(close);
+    else close();
+  }
+
+  function openCharacter(key: string) {
+    const was = place();
+    character = key;
+    characterPage.open();
+    web?.steps.add(() => undo(was));
+  }
+
+  function openAbout(startgg = false) {
+    aboutOpen = true;
+    connecting = startgg;
+    web?.steps.add(() => (aboutOpen = false), true);
+  }
+
+  let onconnect = $derived.by(() => (shell?.startggToConnect ? () => openAbout(true) : undefined));
+
+  async function show(next: Screen) {
+    const was = screen;
+    if (next.set?.seriesId !== was.set?.seriesId) tiles = 0;
+    if (!wide && was.set === null && next.set !== null) listScroll = window.scrollY;
+    screen = next;
+    const scroll = scrollAfter(was, next);
+    if (wide || scroll === 'stay') return;
+    await tick();
+    if (scroll === 'list' && was.set) history?.focusRow(was.set.seriesId);
+    window.scrollTo(0, scroll === 'list' ? listScroll : 0);
+  }
+
+  // `byItself`: nobody asked for it, so Back doesn't undo it.
+  function send(e: ScreenEvent, byItself = false) {
+    const was = place();
+    if (phone.current && e.t === 'rival') rivalPage.open(screen.tab === 'rivals');
+    if (phone.current && (e.t === 'tab' || e.t === 'history')) rivalPage.leave();
+    if (characterPage.opened && (e.t === 'tab' || e.t === 'history' || e.t === 'rival')) characterPage.leave();
     if (e.t === 'scope') tiles = e.tiles;
     if (e.t === 'history' || e.t === 'tab' || e.t === 'account') {
-      // A new list: its newest set is learned again; a named set opens as soon as it is shown.
+      // A new list: its newest set is learned again.
       newest = null;
-      if (e.t === 'history' && e.seriesId) {
-        openedId = e.seriesId;
-        tiles = 0;
-      }
     }
     const next = step(screen, e);
-    screen = next;
-    // Narrow: the list stays mounted (hidden) while a set is open; put the scroll back when it returns.
-    if (!wide && before !== null && next.set === null) {
-      await tick();
-      history?.focusRow(openedId);
-      window.scrollTo(0, listScroll);
-    }
+    const asked = !byItself && (e.t === 'open' || e.t === 'tab' || e.t === 'history' || e.t === 'rival');
+    const turned = was.rival !== rivalPage.opened || was.character !== openedCharacter;
+    if (asked && (covered || turned || isStep(was.screen, next, wide))) web?.steps.add(() => undo(was));
+    if (e.t === 'gone') web?.steps.clear();
+    show(next);
   }
 
   // History, wide, with nothing picked: the newest set opens beside the list.
   $effect(() => {
-    if (screen.tab === 'history' && wide && screen.set === null && newest !== null) send({ t: 'open', seriesId: newest });
+    if (screen.tab === 'history' && wide && screen.set === null && newest !== null) send({ t: 'open', seriesId: newest }, true);
+  });
+
+  // The last of the training was taken back.
+  $effect(() => {
+    if (!tabs().includes(screen.tab)) send({ t: 'tab', tab: 'home' }, true);
+  });
+
+  // The window may be scrolled down for what was there before.
+  $effect(() => {
+    covered;
+    untrack(() => web && window.scrollTo(0, 0));
   });
 
   // Keys typed into the search box or a menu stay there.
@@ -151,10 +243,15 @@
 
   function onkeydown(ev: KeyboardEvent) {
     // A dialog is open: the keys are its own, not the list's behind it.
-    if (feedbackOpen || aboutOpen || shell?.firstStartNotice || typing(ev.target) || screen.tab !== 'history') return;
+    if (feedbackOpen || aboutOpen || shell?.firstStartNotice || typing(ev.target)) return;
+    if (covered) {
+      if (ev.key === 'Escape') web?.onleave();
+      return;
+    }
+    if (screen.tab !== 'history') return;
     if (ev.key === 'Escape' || ev.key === 'Backspace') {
       // Wide: the set stays beside the list; there is nothing to go back to.
-      if (!wide) send({ t: 'back' });
+      if (!wide && screen.set !== null) goBack(() => send({ t: 'back' }));
     } else if (ev.key === 'ArrowLeft') send({ t: 'prev' });
     else if (ev.key === 'ArrowRight') send({ t: 'next', tiles });
   }
@@ -195,7 +292,7 @@
   // The release build has no WebView menu on right click (Back, Refresh, Inspect...), except in text
   // fields for copy and paste. Dev builds keep it for Inspect.
   function oncontextmenu(ev: MouseEvent) {
-    if (import.meta.env.PROD && !contextMenuAllowed(ev.target)) ev.preventDefault();
+    if (caps().desktop && import.meta.env.PROD && !contextMenuAllowed(ev.target)) ev.preventDefault();
   }
 
   onMount(() => {
@@ -203,6 +300,7 @@
     const offJournal = onJournalChanged(loadShell);
     const offStatus = onStatusChanged(loadShell);
     const offUpdate = onUpdateChanged(loadShell);
+    const offStartgg = onStartggChanged(loadShell);
     const offFeedback = onFeedbackRequested(trayFeedback);
     const offAbout = onAboutRequested(trayAbout);
     if (!('__TAURI_INTERNALS__' in window)) loadShell();
@@ -210,12 +308,12 @@
     if (import.meta.env.DEV) {
       const hash = new URLSearchParams(window.location.hash.slice(1));
       const tab = hash.get('tab');
-      if (tab === 'characters' || tab === 'history' || tab === 'training' || tab === 'rivals') send({ t: 'tab', tab });
+      if (tab) send({ t: 'tab', tab: tab as Tab }, true);
       // `rival=<id>` opens that rival's page; `opponent=<id>&name=<name>` opens History with the opponent chip.
       const rival = hash.get('rival');
-      if (rival) send({ t: 'rival', id: rival });
+      if (rival) send({ t: 'rival', id: rival }, true);
       const opponentId = hash.get('opponent');
-      if (opponentId) send({ t: 'history', filter: { opponentId, opponentName: hash.get('name') ?? opponentId } });
+      if (opponentId) send({ t: 'history', filter: { opponentId, opponentName: hash.get('name') ?? opponentId } }, true);
       const link = parseDeepLink(window.location.hash);
       if (link) {
         pendingScope = link.scope;
@@ -225,7 +323,7 @@
             if (detail) pickAccount(detail.account);
           })
           .catch(() => {})
-          .finally(() => send({ t: 'history', seriesId: link.seriesId }));
+          .finally(() => send({ t: 'history', seriesId: link.seriesId }, true));
       }
     }
     return () => {
@@ -233,6 +331,7 @@
       offJournal();
       offStatus();
       offUpdate();
+      offStartgg();
       offFeedback();
       offAbout();
     };
@@ -258,7 +357,7 @@
 <svelte:window bind:innerWidth={width} {onkeydown} {oncontextmenu} />
 
 <div class="app" class:wide>
-  <TopBar {shell} tab={screen.tab} ontab={(tab) => send({ t: 'tab', tab })} onaccount={pickAccount} onfeedback={() => (feedbackOpen = true)} onabout={() => (aboutOpen = true)} />
+  <TopBar {shell} tab={lit} ontab={(tab) => send({ t: 'tab', tab })} onaccount={pickAccount} onfeedback={() => (feedbackOpen = true)} onabout={() => openAbout()} note={web?.note} onfind={web?.onfind} finding={web?.finding} />
   {#if shell?.trouble}
     {@const trouble = shell.trouble}
     <TroubleStrip reason={trouble.text} onreport={() => (feedbackOpen = true)} ondismiss={() => hideTrouble(trouble.id)} />
@@ -267,15 +366,23 @@
     {@const offer = shell.update}
     <UpdateStrip version={offer.version} notes={offer.notes} installing={offer.installing} oninstall={startUpdate} ondismiss={hideUpdate} />
   {/if}
+  {@render web?.strip?.()}
+  <div class="screen" class:dimmed={web?.strip}>
   <!-- Rebuilt on a switch of account, so no filter, search or place in a list carries over. -->
   {#key account.switches}
-  {#if screen.tab === 'home'}
+  {#if web?.page}
+    <main class="full">{@render web.page()}</main>
+  {:else if web && screen.tab === 'profile'}
+    <main class="full">{@render web.profile(() => openAbout())}</main>
+  {:else if web?.cover}
+    <main class="full">{@render web.cover()}</main>
+  {:else if screen.tab === 'home'}
     <main class="full">
       <Home onrival={(id) => send({ t: 'rival', id })} onhistory={(to) => send({ t: 'history', ...to })} onready={ready} />
     </main>
   {:else if screen.tab === 'characters'}
     <main class="full">
-      <Characters onrival={(id) => send({ t: 'rival', id })} onhistory={(to) => send({ t: 'history', ...to })} onready={ready} />
+      <Characters opened={openedCharacter} onopen={openCharacter} onback={() => goBack(characterPage.back)} onrival={(id) => send({ t: 'rival', id })} onhistory={(to) => send({ t: 'history', ...to })} onready={ready} {onconnect} {shell} />
     </main>
   {:else if screen.tab === 'training'}
     <main class="full">
@@ -285,9 +392,13 @@
     <main class="full">
       <Rivals
         rival={screen.rival}
-        onrival={(id) => send({ t: 'rival', id })}
+        opened={rivalPage.opened}
+        onback={() => goBack(rivalPage.back)}
+        onrival={(id, byItself) => send({ t: 'rival', id }, byItself)}
         onhistory={(to) => send({ t: 'history', ...to })}
         onready={ready}
+        {onconnect}
+        {shell}
       />
     </main>
   {:else}
@@ -300,13 +411,14 @@
         <History
           bind:this={history}
           {shell}
-          compact={wide}
+          compact={wide || phone.current}
           picked={wide ? (screen.set?.seriesId ?? null) : null}
           preset={screen.preset}
           onopen={(seriesId) => send({ t: 'open', seriesId })}
           onrival={(id) => send({ t: 'rival', id })}
           onnewest={(id) => (newest = id)}
           onready={ready}
+          {onconnect}
         />
       {/key}
     </div>
@@ -317,7 +429,7 @@
             seriesId={screen.set.seriesId}
             scope={screen.set.scope}
             {onscope}
-            onback={() => send({ t: 'back' })}
+            onback={() => goBack(() => send({ t: 'back' }))}
             ongone={() => send({ t: 'gone' })}
             onrival={(id) => send({ t: 'rival', id })}
             showBack={!wide}
@@ -328,10 +440,12 @@
   </main>
   {/if}
   {/key}
+  </div>
 </div>
 {#if shell?.firstStartNotice}<FirstStartNotice ondismiss={gotIt} />
 {:else if feedbackOpen && shell}<FeedbackDialog prefill={shell.trouble ? t().appSaid(shell.trouble.text) : ''} onclose={() => (feedbackOpen = false)} />
-{:else if aboutOpen}<AboutDialog onclose={() => (aboutOpen = false)} />{/if}
+{:else if aboutOpen}<AboutDialog {connecting} onclose={() => goBack(() => (aboutOpen = false))} />{/if}
+{#if phone.current}{@render web?.menu(lit, (tab) => send({ t: 'tab', tab }))}{/if}
 <Tooltip />
 
 <style>
@@ -339,6 +453,12 @@
     display: flex;
     flex-direction: column;
     height: 100vh;
+  }
+  .screen {
+    display: contents;
+  }
+  .screen.dimmed > :global(*) {
+    opacity: 0.35;
   }
   .wide main.full {
     flex: 1 1 auto;

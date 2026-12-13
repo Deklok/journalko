@@ -6,7 +6,7 @@ const row = (id: string, startedAtMs: number) => ({ seriesId: id, startedAtMs })
 const page = (rows: HistoryRow[], nextBefore: number | null): HistoryPage => ({ rows, nextBefore, banner: null, rebuilding: false });
 
 // Every fetch waits until the test answers it, so answers can be given in any order.
-function rig() {
+function rig(anyPage = false) {
   const calls: { before: number | undefined; filter: HistoryFilter; answer: (p: HistoryPage) => Promise<void> }[] = [];
   let state: ListState | null = null;
   const list = historyList(
@@ -15,6 +15,8 @@ function rig() {
         calls.push({ before, filter, answer: async (p) => { resolve(p); await new Promise((r) => setTimeout(r, 0)); } });
       }),
     (s) => (state = s),
+    'en',
+    anyPage,
   );
   return { list, calls, state: () => state! };
 }
@@ -63,6 +65,71 @@ describe('historyList', () => {
     expect(r.calls[2].filter).toEqual({ result: 'loss' });
     await r.calls[2].answer(page([row('new', 40), row('a', 30)], 30));
     expect(r.state().rows.map((x) => x.seriesId)).toEqual(['new', 'a', 'b']);
+  });
+
+  it('WSG-live: other marks read every page on screen again, and no more', async () => {
+    const r = rig();
+    r.list.marked(1);
+    r.list.setFilter({ lobby: 'private' });
+    await r.calls[0].answer(page([row('a', 40), row('b', 30)], 30));
+    r.list.more();
+    await r.calls[1].answer(page([row('c', 20), row('d', 10)], 10));
+    r.list.marked(2);
+    // c is a tournament's now, so each page ends at another row.
+    await r.calls[2].answer(page([row('new', 50), row('a', 40)], 40));
+    await r.calls[3].answer(page([row('b', 30), row('d', 10)], 10));
+    expect(r.state().rows.map((x) => x.seriesId)).toEqual(['new', 'a', 'b', 'd']);
+    expect(r.state().nextBefore).toBe(10);
+    expect(r.calls.map((c) => c.before)).toEqual([undefined, 30, undefined, 40]);
+    r.list.more();
+    expect(r.calls[4]).toMatchObject({ before: 10, filter: { lobby: 'private' } });
+  });
+
+  it('WSG-live: where names come in after their sets, every change reads every page on screen', async () => {
+    const r = rig(true);
+    r.list.first();
+    await r.calls[0].answer(page([row('a', 40)], 40));
+    r.list.more();
+    await r.calls[1].answer(page([row('b', 30)], 30));
+    r.list.reload();
+    await r.calls[2].answer(page([row('a', 40)], 40));
+    expect(r.calls.map((c) => c.before)).toEqual([undefined, 40, undefined, 40]);
+  });
+
+  it('WSG-live: a game that ends meanwhile does not leave the older pages with the old marks', async () => {
+    const r = rig();
+    r.list.marked(0);
+    r.list.first();
+    await r.calls[0].answer(page([row('a', 40)], 40));
+    r.list.more();
+    await r.calls[1].answer(page([row('b', 30)], null));
+    r.list.marked(7);
+    r.list.reload();
+    await r.calls[2].answer(page([row('a', 40)], 40));
+    await r.calls[3].answer(page([row('new', 50), row('a', 40)], 40));
+    expect(r.calls.map((c) => c.before)).toEqual([undefined, 40, undefined, undefined, 40]);
+    await r.calls[4].answer(page([row('b', 30)], null));
+    // Read whole, so the next game reads one page.
+    r.list.marked(7);
+    r.list.reload();
+    await r.calls[5].answer(page([row('newer', 60), row('new', 50)], 50));
+    expect(r.calls.length).toBe(6);
+    expect(r.state().rows.map((x) => x.seriesId)).toEqual(['newer', 'new', 'a', 'b']);
+  });
+
+  it('TRN-live: a filter picked while the pages are read again wins', async () => {
+    const r = rig();
+    r.list.marked(1);
+    r.list.first();
+    await r.calls[0].answer(page([row('a', 40)], 40));
+    r.list.more();
+    await r.calls[1].answer(page([row('b', 30)], null));
+    r.list.marked(2);
+    r.list.setFilter({ lobby: 'casual' });
+    await r.calls[3].answer(page([row('z', 5)], null));
+    await r.calls[2].answer(page([row('a', 40)], 40));
+    expect(r.calls.length, 'nothing more is asked under the old one').toBe(4);
+    expect(r.state().rows.map((x) => x.seriesId)).toEqual(['z']);
   });
 
   it('a filter that matches nothing is loaded and empty', async () => {

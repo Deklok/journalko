@@ -33,10 +33,15 @@ pub(crate) fn take_request() -> bool {
     REQUESTED.swap(false, Ordering::SeqCst)
 }
 
-/// Where this copy sends a report, if anywhere. A release build never reads the test variable.
+/// Where this copy sends a report, if anywhere.
 pub(crate) fn target(placed: bool) -> Option<String> {
-    let test_url = if cfg!(debug_assertions) && !placed { std::env::var(TEST_URL_VAR).ok() } else { None };
-    feedback_target(placed, test_url)
+    target_of(FEEDBACK_URL, TEST_URL_VAR, placed)
+}
+
+/// Where this copy may send what is meant for `url`. A release build never reads the test variable.
+pub(crate) fn target_of(url: &str, test_var: &str, placed: bool) -> Option<String> {
+    let test_url = if cfg!(debug_assertions) && !placed { std::env::var(test_var).ok() } else { None };
+    allowed_target(url, placed, test_url)
 }
 
 /// Whether this copy has somewhere to send a report: what shows Report a bug in the tray and the top bar.
@@ -44,11 +49,11 @@ pub(crate) fn can_send(placed: bool) -> bool {
     target(placed).is_some()
 }
 
-/// Where a report may go: the server for a placed copy; else, in a debug or test build only, the
-/// test address; else nowhere.
-pub(crate) fn feedback_target(placed: bool, test_url: Option<String>) -> Option<String> {
+/// The real address for a placed copy; else, in a debug or test build only, the test address; else
+/// nowhere.
+pub(crate) fn allowed_target(url: &str, placed: bool, test_url: Option<String>) -> Option<String> {
     if placed {
-        return Some(FEEDBACK_URL.to_string());
+        return Some(url.to_string());
     }
     if cfg!(debug_assertions) {
         test_url
@@ -303,6 +308,7 @@ mod tests {
 
     #[test]
     fn fb_nosend_only_a_placed_copy_or_a_test_build_has_a_target() {
+        let feedback_target = |placed, test_url| allowed_target(FEEDBACK_URL, placed, test_url);
         assert_eq!(feedback_target(true, None).as_deref(), Some(FEEDBACK_URL));
         assert_eq!(feedback_target(true, Some("http://127.0.0.1:1/".into())).as_deref(), Some(FEEDBACK_URL));
         assert!(FEEDBACK_URL.starts_with("https://"));

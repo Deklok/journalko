@@ -36,8 +36,8 @@
     {#each me as p}
       <div class="pl">
         <div class="faces">{#each p.faces as face}<Face {face} size="lg" side="me" />{/each}</div>
-        {#if p.name}<div class="who">
-            <div class="nm">{p.name}</div>
+        {#if p.name || p.fuse}<div class="who">
+            {#if p.name}<div class="nm">{p.name}</div>{/if}
             {#if p.fuse}<Fuse name={p.fuse} />{/if}
           </div>{/if}
       </div>
@@ -55,8 +55,8 @@
     {#each them as p}
       <div class="pl">
         <div class="faces">{#each p.faces as face}<Face {face} size="lg" side="them" />{/each}</div>
-        {#if p.name}<div class="who">
-            <div class="nm"><RivalName name={p.name} id={p.id} {onrival} /></div>
+        {#if p.name || p.fuse}<div class="who">
+            {#if p.name}<div class="nm"><RivalName name={p.name} id={p.id} {onrival} /></div>{/if}
             {#if p.fuse}<Fuse name={p.fuse} />{/if}
           </div>{/if}
       </div>
@@ -180,5 +180,44 @@
       grid-template-columns: minmax(0, 1fr);
       gap: 10px;
     }
+  }
+  :global(html.phone) .vh {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 14px 10px;
+  }
+  :global(html.phone) .tm .pl {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  :global(html.phone) .tm.r2 .pl {
+    align-items: flex-end;
+  }
+  :global(html.phone) .faces {
+    gap: 4px;
+  }
+  :global(html.phone) .faces :global(.face) {
+    --px: 42px !important;
+  }
+  :global(html.phone) .who {
+    max-width: 100%;
+  }
+  :global(html.phone) .nm {
+    font-size: 18px;
+  }
+  :global(html.phone) .mid {
+    max-width: 112px;
+    padding: 0;
+  }
+  :global(html.phone) .meta :global(.txt) {
+    white-space: normal;
+  }
+  :global(html.phone) .big b {
+    font-size: 40px;
+  }
+  :global(html.phone) .big .c {
+    margin: 0 4px;
+    font-size: 24px;
   }
 </style>

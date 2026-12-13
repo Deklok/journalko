@@ -17,19 +17,24 @@
     onrange,
     onopen,
     onall,
+    mode,
+    modeName,
   }: {
     detail: RivalDetail;
     range: Range;
     onrange: (r: Range) => void;
     onopen: (seriesId: string) => void;
     onall: () => void;
+    mode?: string;
+    modeName: string;
   } = $props();
 
   const fmt = new Intl.NumberFormat('en-US');
   const now = Date.now();
   let emptyText = $derived(
-    t().noSetsAgainst(detail.name, range),
+    mode && range === 'all' ? t().noSetsInMode : t().noSetsAgainst(detail.name, range),
   );
+  let met = $derived([dayLabel(detail.firstAtMs, now), dayLabel(detail.lastAtMs, now)]);
   const half = (record: string, i: number) => record.split('-')[i] ?? '';
 </script>
 
@@ -39,7 +44,7 @@
       <span class="faces">{#each detail.faces as face, i (i)}<Face {face} size="xl" side="them" />{/each}</span>
     {/if}
     <div class="info">
-      <small class="kick">{t().rivalKick(dayLabel(detail.firstAtMs, now), dayLabel(detail.lastAtMs, now))}</small>
+      <small class="kick">{mode ? t().rivalKickIn(modeName, met[0], met[1]) : t().rivalKick(met[0], met[1])}</small>
       <h2>{detail.name}</h2>
       <div class="nums">
         <div>
@@ -87,7 +92,7 @@
             {#if detail.setsTotal > 0}<button class="all" onclick={onall}>{t().allNArrow(fmt.format(detail.setsTotal))}</button>{/if}
           </div>
           {#each detail.setsRows as row (row.seriesId)}
-            <HistoryRow {row} showMine={false} {onopen} compact dated />
+            <HistoryRow {row} showMine={false} {onopen} {mode} compact dated />
           {/each}
         </div>
       </div>
@@ -247,5 +252,46 @@
     .blocks .sets {
       grid-column: 1 / -1;
     }
+  }
+  :global(html.phone) .head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 14px;
+    padding: 12px 14px;
+  }
+  :global(html.phone) .faces :global(.face) {
+    --px: 64px !important;
+  }
+  :global(html.phone) .info {
+    display: contents;
+  }
+  :global(html.phone) .faces {
+    grid-row: 1 / span 2;
+  }
+  :global(html.phone) .kick,
+  :global(html.phone) h2 {
+    grid-column: 2;
+  }
+  :global(html.phone) .nums {
+    grid-column: 1 / -1;
+  }
+  :global(html.phone) .seg {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin: 12px 3px 0;
+  }
+  :global(html.phone) .kick {
+    white-space: normal;
+  }
+  :global(html.phone) h2 {
+    font-size: 28px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :global(html.phone) .seg button {
+    padding: 7px 9px;
+  }
+  :global(html.phone) .blocks {
+    grid-template-columns: minmax(0, 1fr);
   }
 </style>

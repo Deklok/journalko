@@ -107,7 +107,7 @@ fn parse_stamp(s: &str) -> Option<LogTime> {
     Some(LogTime(((days * 24 + hour) * 60 + min) * 60_000 + sec * 1000 + ms))
 }
 
-fn days_in_month(year: i64, month: i64) -> i64 {
+pub(crate) fn days_in_month(year: i64, month: i64) -> i64 {
     let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
     match month {
         2 if leap => 29,
@@ -118,7 +118,7 @@ fn days_in_month(year: i64, month: i64) -> i64 {
 }
 
 /// Days since 1970-01-01 for a proleptic Gregorian date (Hinnant's days-from-civil).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -230,17 +230,10 @@ fn parse_game_started(msg: &str) -> Option<LogEventKind> {
 fn parse_game_ended(msg: &str) -> Option<LogEventKind> {
     let id = dashed_uuid(after(msg, "ProcessEndOfGame for ", &[':'])?)?;
     let name = after(msg, "Result:ELionMegaPacketOutcomeResult::", &[' ', ',', ']'])?;
-    let result = match name {
-        "" => return None,
-        "complete" => GameResult::Complete,
-        "disconnect" => GameResult::Disconnect,
-        "end_requested" => GameResult::EndRequested,
-        "spectate_cleanup" => GameResult::SpectateCleanup,
-        "unhandled_tick_manager_shutdown" => GameResult::UnhandledTickManagerShutdown,
-        "gvs_failure" => GameResult::GvsFailure,
-        other => GameResult::Other(other.to_string()),
-    };
-    Some(LogEventKind::GameEnded { game: GameId(id), result })
+    if name.is_empty() {
+        return None;
+    }
+    Some(LogEventKind::GameEnded { game: GameId(id), result: GameResult::named(name) })
 }
 
 fn parse_champion(msg: &str) -> Option<LogEventKind> {

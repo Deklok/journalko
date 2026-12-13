@@ -5,17 +5,17 @@ use std::collections::BTreeMap;
 use std::io::Read;
 
 use flate2::read::GzDecoder;
-use journal_core::derive::{score, swaps};
 use journal_core::ids::{GameId, LogTime};
 use journal_core::log::{parse_line, run_fact, LogEventKind};
 use journal_core::machine::fetch::FetchState;
 use journal_core::machine::run::{self, RunFacts};
 use journal_core::machine::tracker::{Story, Tracker};
 use journal_core::roster::Roster;
-use journal_core::summary::{normalize_summary, GameRecord, Lobby, NormalizeError};
+use journal_core::summary::{normalize_summary, GameRecord, NormalizeError};
 
 use crate::journal::{AnomalyClass, Journal, SummaryState};
 use crate::paths::DataDir;
+use crate::record::record_game;
 use crate::runlog::RunHeader;
 use crate::state::Job;
 use crate::Result;
@@ -125,14 +125,14 @@ impl Pipeline {
 }
 
 /// Decodes one raw summary: gunzips it when it starts with `1f 8b`, then normalizes it as each
-/// identity in turn. Returns the record and the identity it was read as. The error is text for the
-/// anomaly row.
+/// identity in turn. Returns the record and the identity it was read as, `None` for a game that never
+/// started. The error is text for the anomaly row.
 fn decode(
     bytes: &[u8],
     game: &GameId,
     identities: &[String],
     roster: &Roster,
-) -> std::result::Result<(GameRecord, String), String> {
+) -> std::result::Result<Option<(GameRecord, String)>, String> {
     let mut plain = Vec::new();
     let json: &[u8] = if bytes.starts_with(&[0x1f, 0x8b]) {
         GzDecoder::new(bytes).read_to_end(&mut plain).map_err(|e| format!("summary does not gunzip: {e}"))?;
@@ -145,8 +145,9 @@ fn decode(
     let mut seen_real_error = false;
     for identity in identities {
         match normalize_summary(json, identity, roster) {
-            Ok(record) if record.game == *game => return Ok((record, identity.clone())),
+            Ok(record) if record.game == *game => return Ok(Some((record, identity.clone()))),
             Ok(_) => return Err("summary names another game".to_string()),
+            Err(NormalizeError::NotAGame) => return Ok(None),
             Err(NormalizeError::SelfNotInGame) => {
                 if !seen_real_error {
                     error = NormalizeError::SelfNotInGame.to_string();
@@ -161,17 +162,9 @@ fn decode(
     Err(error)
 }
 
-fn lobby_text(lobby: &Lobby) -> String {
-    match lobby {
-        Lobby::Casual => "casual".to_string(),
-        Lobby::Private => "private".to_string(),
-        Lobby::Other(text) => format!("other:{text}"),
-    }
-}
-
-/// Reads `raw/summaries/<game>.summary`, records the game and refreshes its set.
-/// Returns the state it left the game in. A missing file, or a game the log never showed,
-/// changes nothing.
+/// Reads `raw/summaries/<game>.summary`, records the game and refreshes its set. A game that
+/// never started leaves the journal. Returns the state it left the game in. A missing file, or a game
+/// the log never showed, changes nothing.
 pub fn apply_summary(
     journal: &mut Journal,
     data: &DataDir,
@@ -201,15 +194,14 @@ pub fn apply_summary(
                 )?;
                 j.set_summary_state(game, SummaryState::Unreadable)?;
             }
-            Ok((record, self_id)) => {
-                j.mark_recorded(game, &record, &self_id)?;
-                // A summary read as another player than the run's account changes whose run it is.
-                // Checked first, so the settling runs once per run and not once per game.
-                if j.game_run_account(game)? != self_id.to_ascii_lowercase() {
-                    j.settle_accounts()?;
-                }
-                j.put_tags(&row.series, &record)?;
-                refresh_set(j, data, &row.series, identities, roster)?;
+            Ok(None) => j.remove_game(game, &row.series)?,
+            Ok(Some((record, self_id))) => {
+                // Every recorded game of the set is read again from its raw file.
+                let load = |_: &Journal, id: &GameId| {
+                    let bytes = std::fs::read(data.summary(id)).ok();
+                    Ok(bytes.and_then(|b| decode(&b, id, identities, roster).ok().flatten()).map(|(record, _self_id)| record))
+                };
+                record_game(j, game, &row.series, &record, &self_id, &load)?;
             }
         }
         Ok(j.game_row(game)?.map_or(SummaryState::None, |r| r.state))
@@ -229,56 +221,6 @@ pub fn apply_names(journal: &mut Journal, data: &DataDir, game: &GameId) -> Resu
         }
         Ok(())
     })
-}
-
-/// Re-reads every recorded game of the set from `raw/` and rewrites the score, the swaps and the lobby.
-fn refresh_set(
-    journal: &mut Journal,
-    data: &DataDir,
-    series: &journal_core::ids::SeriesId,
-    identities: &[String],
-    roster: &Roster,
-) -> Result<()> {
-    let mut records = Vec::new();
-    for id in journal.recorded_games(series)? {
-        // A file that read once reads again; one that no longer does simply drops out of the set.
-        if let Ok(bytes) = std::fs::read(data.summary(&id)) {
-            if let Ok((record, _self_id)) = decode(&bytes, &id, identities, roster) {
-                records.push(record);
-            }
-        }
-    }
-    let (wins, losses) = score(&records);
-    let lobby = records.first().map(|r| lobby_text(&r.lobby));
-    journal.set_score(series, wins, losses, lobby.as_deref())?;
-    for (record, swap) in records.iter().zip(swaps(&records)) {
-        journal.set_swap(&record.game, swap)?;
-    }
-    let started_at = journal.set_started_at(series)?.unwrap_or(LogTime(0));
-    crate::totals::put_set_totals(journal, series, started_at, &records)?;
-    // A set is against one opponent: flag one whose opponent changes (once, however often it is applied).
-    let opponents = |r: &journal_core::summary::GameRecord| {
-        let mut ids: Vec<String> = r.them.players.iter().map(|p| p.puuid.to_lowercase()).collect();
-        ids.sort();
-        ids.dedup();
-        ids
-    };
-    if let Some(first) = records.first() {
-        let first = opponents(first);
-        if records.iter().any(|r| opponents(r) != first) {
-            journal.add_anomaly(
-                &format!("opponents:{}", series.0),
-                0,
-                0,
-                started_at,
-                AnomalyClass::Summary,
-                "rivals",
-                &series.0,
-                "opponent changed within the set",
-            )?;
-        }
-    }
-    Ok(())
 }
 
 /// Brings every game's summary state in line with its fetch job, the way a restart or a rebuild
@@ -323,7 +265,8 @@ mod tests {
     use std::io::Write;
     use std::path::Path;
 
-    use rusqlite::{Connection, OptionalExtension};
+    use crate::db::OptionalExtension;
+    use rusqlite::Connection;
     use tempfile::TempDir;
 
     const SELF_ID: &str = "00000000-0000-5000-8000-000000000001";
@@ -460,6 +403,76 @@ mod tests {
 
     fn ids(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// The fixture summary of `game`, over after `frames` by a disconnect with no round won.
+    fn disconnected(game: &str, frames: u32) -> Vec<u8> {
+        let mut summary: serde_json::Value = serde_json::from_slice(&fixture_summary(game)).unwrap();
+        summary["Stats"]["GameDurationFrames"] = frames.into();
+        summary["Outcome"]["Result"] = "disconnect".into();
+        for player in summary["Stats"]["PlayerData"].as_array_mut().unwrap() {
+            player["RoundsWon"] = 0.into();
+            player["RoundsLost"] = 0.into();
+        }
+        serde_json::to_vec(&summary).unwrap()
+    }
+
+    #[test]
+    fn nvs_alone_a_set_whose_only_game_never_started_is_not_there() {
+        for summary_first in [true, false] {
+            let (_tmp, data, mut journal) = fresh();
+            let mut pipeline = Pipeline::new(RUN, &header(0));
+            for (i, line) in SET_LINES[..7].iter().enumerate() {
+                pipeline.line(&mut journal, (i as u64 + 1) * 100, line).unwrap();
+            }
+            put_summary(&data, G1, &disconnected(G1, 0));
+            let apply = |j: &mut Journal| apply_summary(j, &data, &game(G1), &ids(&[SELF_ID]), &Roster::bundled()).unwrap();
+            if summary_first {
+                assert_eq!(apply(&mut journal), SummaryState::None);
+            }
+            pipeline.closed(&mut journal, LogTime(42)).unwrap();
+            if !summary_first {
+                assert_eq!(apply(&mut journal), SummaryState::None);
+            }
+            for table in ["sets", "games", "anomalies", "set_summary", "set_tags", "team_totals"] {
+                assert_eq!(query::<i64>(&data, &format!("SELECT count(*) FROM {table}")), 0, "{table}, summary first: {summary_first}");
+            }
+            assert!(data.summary(&game(G1)).exists());
+        }
+    }
+
+    #[test]
+    fn nvs_inside_only_the_game_that_never_started_goes() {
+        for (gone, stays) in [(G1, G2), (G2, G1)] {
+            let (_tmp, data, mut journal) = fresh();
+            feed(&mut journal, &SET_LINES, 0);
+            put_summary(&data, gone, &disconnected(gone, 0));
+            put_summary(&data, stays, &fixture_summary(stays));
+            for g in [stays, gone] {
+                apply_summary(&mut journal, &data, &game(g), &ids(&[SELF_ID]), &Roster::bundled()).unwrap();
+            }
+            assert_eq!(query::<String>(&data, "SELECT group_concat(game_id) FROM games"), stays);
+            assert_eq!(query::<i64>(&data, "SELECT wins + losses FROM sets"), 1);
+            assert_eq!(query::<i64>(&data, "SELECT sum(games_won + games_lost) FROM team_totals"), 1);
+            for table in ["sets", "set_summary"] {
+                let late = format!("SELECT count(*) FROM {table} WHERE started_at <> (SELECT started_at FROM games)");
+                assert_eq!(query::<i64>(&data, &late), 0, "{table} starts with the game that is left");
+            }
+            drop(journal);
+            let reader = crate::views::Reader::open(&data.journal_db()).unwrap().unwrap();
+            let shown = reader.set_detail(SERIES).unwrap().unwrap();
+            let meta = &shown.boards[1].as_ref().unwrap().meta;
+            assert!(shown.tiles.len() == 1 && meta.starts_with("Game 1 of 1"), "{meta}");
+        }
+    }
+
+    #[test]
+    fn nvs_began_a_disconnect_in_the_fight_counts_as_riot_counts_it() {
+        let (_tmp, data, mut journal) = fresh();
+        feed(&mut journal, &SET_LINES, 0);
+        put_summary(&data, G1, &disconnected(G1, 4200));
+        let state = apply_summary(&mut journal, &data, &game(G1), &ids(&[SELF_ID]), &Roster::bundled()).unwrap();
+        assert_eq!((state, query::<i64>(&data, "SELECT wins + losses FROM sets")), (SummaryState::Recorded, 1));
     }
 
     fn two_game_set(second_opponent: &str) -> (TempDir, DataDir, Journal) {
@@ -675,7 +688,7 @@ mod tests {
             put_summary(&data, g, &fixture_summary(g));
             apply_summary(&mut journal, &data, &game(g), &ids(&[SELF_ID]), &roster).unwrap();
             let record = normalize_summary(std::str::from_utf8(&fixture_summary(g)).unwrap(), SELF_ID, &roster).unwrap();
-            for c in record.me.champs.iter().chain(&record.them.champs) {
+            for c in record.me.played().chain(record.them.played()) {
                 if let journal_core::roster::Named::Known { slug, .. } = &c.champ {
                     expected.insert((SERIES.to_string(), "champ".to_string(), slug.clone()));
                 }

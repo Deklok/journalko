@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use journal_core::ids::LogTime;
 use journal_core::log::line_time;
+use journal_store::views::{HomeWindow, TrainingWindow};
 use journal_store::paths::DataDir;
 use journal_store::runlog::{RunHeader, RunLog, RunSink};
 use tempfile::TempDir;
@@ -106,4 +107,19 @@ pub fn two_account_data_dir() -> (TempDir, DataDir) {
     }
     assert!(rewritten > 0, "the last fixture log has summaries");
     (tmp, data)
+}
+
+pub const DAY: i64 = 86_400_000;
+/// The fixtures' last day (Sunday 2026-11-08) and the first of its month, in UTC.
+pub const SUNDAY: i64 = 1_794_096_000_000;
+pub const NOV_1: i64 = 1_793_491_200_000;
+
+/// The fixtures' last day and its week, as the UI would send them at UTC.
+pub fn fixtures_home_window() -> HomeWindow {
+    HomeWindow { today: (SUNDAY, SUNDAY + DAY), week: (0..8).map(|i| SUNDAY - 6 * DAY + i * DAY).collect() }
+}
+
+/// The fixtures' last week (from Monday Nov 2) and November, as the UI would send them at UTC.
+pub fn fixtures_training_window() -> TrainingWindow {
+    TrainingWindow { week: (NOV_1 + DAY, NOV_1 + 8 * DAY), month: (0..=30).map(|i| NOV_1 + i * DAY).collect() }
 }

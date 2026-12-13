@@ -17,7 +17,7 @@ struct Total {
     special: Vec<(String, i64)>,
 }
 
-pub(super) fn board(scope: &Scope, whole: bool, set_games: usize, names: &Names, lang: Lang) -> Board {
+pub(super) fn board(scope: &Scope, whole: bool, set_games: usize, marked: bool, names: &Names, lang: Lang) -> Board {
     let (_, last) = scope[scope.len() - 1];
     let mine = totals(scope, |r| &r.me);
     let theirs = totals(scope, |r| &r.them);
@@ -27,10 +27,11 @@ pub(super) fn board(scope: &Scope, whole: bool, set_games: usize, names: &Names,
     } else {
         (last.me.rounds_won, last.them.rounds_won)
     };
+    let kind = lobby_kind(last, marked);
     let meta = if whole {
         let n = scope.len();
         let count = words::games(n as u64, &n.to_string(), lang);
-        match lobby_text(last, lang) {
+        match lobby_text(kind, lang) {
             Some(lobby) => format!("{lobby} · {count}"),
             None => count,
         }
@@ -67,7 +68,7 @@ pub(super) fn board(scope: &Scope, whole: bool, set_games: usize, names: &Names,
     Board {
         score,
         meta,
-        lobby_kind: lobby_kind(last),
+        lobby_kind: kind,
         me: header(&last.me, names, false, lang),
         them: header(&last.them, names, true, lang),
         my_total_label: total_label(&last.me, lang),
@@ -99,7 +100,7 @@ fn header(team: &TeamRecord, names: &Names, opposing: bool, lang: Lang) -> Vec<H
 fn totals(scope: &Scope, team: fn(&GameRecord) -> &TeamRecord) -> Vec<Total> {
     let mut out: Vec<Total> = Vec::new();
     for (game, record) in scope {
-        for c in &team(record).champs {
+        for c in team(record).played() {
             let at = match out.iter().position(|t| t.player == c.player && t.champ == c.champ) {
                 Some(at) => at,
                 None => {
@@ -158,6 +159,7 @@ fn cards(side: &[Total], team: &TeamRecord, games_in_scope: usize, whole: bool, 
                 .iter()
                 .filter_map(|(k, v)| special_label(k, lang).map(|label| (label.to_string(), v.to_string())))
                 .collect(),
+            seat: t.player,
         })
         .collect()
 }

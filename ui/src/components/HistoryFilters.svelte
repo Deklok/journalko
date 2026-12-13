@@ -1,7 +1,10 @@
 <script lang="ts">
   import { t } from '../lib/i18n/lang.svelte';
   import { untrack } from 'svelte';
-  import type { Face, HistoryFilter } from '../lib/types';
+  import { phone } from '../lib/phone.svelte';
+  import type { Face, HistoryFilter, SeriesName } from '../lib/types';
+  import Menu from './Menu.svelte';
+  import ModeMenu from './ModeMenu.svelte';
 
   let {
     filter,
@@ -9,6 +12,8 @@
     showMine,
     onshowmine,
     roster,
+    series,
+    onconnect,
     total,
   }: {
     filter: HistoryFilter;
@@ -16,6 +21,8 @@
     showMine: boolean;
     onshowmine: (on: boolean) => void;
     roster: Face[];
+    series?: SeriesName[];
+    onconnect?: () => void;
     total: number | null;
   } = $props();
 
@@ -39,6 +46,17 @@
   }
   const fmt = new Intl.NumberFormat('en-US');
 </script>
+
+{#snippet modes()}<ModeMenu mode={filter.lobby} {series} {onconnect} onmode={(lobby) => set({ lobby })} />{/snippet}
+
+{#snippet characters()}
+  <Menu label={t().character} value={filter.character ?? ''} onpick={(value) => set({ character: value || undefined, mine: undefined })}>
+    <option value="">{t().character}</option>
+    {#each roster as face (face.slug)}<option value={face.slug}
+        >{filter.mine && filter.character === face.slug ? t().playedByMe(face.name) : face.name}</option
+      >{/each}
+  </Menu>
+{/snippet}
 
 <div class="filters">
   <div class="line">
@@ -64,6 +82,8 @@
       <button class:on={!showMine} aria-pressed={!showMine} onclick={() => onshowmine(false)}><span>{t().opponent}</span></button>
       <button class:on={showMine} aria-pressed={showMine} onclick={() => onshowmine(true)}><span>{t().myTeam}</span></button>
     </div>
+    <!-- The other one has no room here, or under. -->
+    {#if phone.current}{@render modes()}{:else}{@render characters()}{/if}
   </div>
   <div class="line">
     <div class="seg" role="group" aria-label={t().result}>
@@ -77,29 +97,7 @@
         ><span>{t().losses}</span></button
       >
     </div>
-    <label class="menu" class:on={filter.lobby}>
-      <select
-        aria-label={t().mode}
-        value={filter.lobby ?? ''}
-        onchange={(e) => set({ lobby: (e.currentTarget.value || undefined) as HistoryFilter['lobby'] })}
-      >
-        <option value="">{t().mode}</option>
-        <option value="casual">{t().casual}</option>
-        <option value="private">{t().private}</option>
-      </select>
-    </label>
-    <label class="menu" class:on={filter.character}>
-      <select
-        aria-label={t().character}
-        value={filter.character ?? ''}
-        onchange={(e) => set({ character: e.currentTarget.value || undefined, mine: undefined })}
-      >
-        <option value="">{t().character}</option>
-        {#each roster as face (face.slug)}<option value={face.slug}
-            >{filter.mine && filter.character === face.slug ? t().playedByMe(face.name) : face.name}</option
-          >{/each}
-      </select>
-    </label>
+    {#if phone.current}{@render characters()}{:else}{@render modes()}{/if}
   </div>
 </div>
 
@@ -128,6 +126,7 @@
     border: 1px solid var(--line);
     color: var(--txt);
     font: 400 12px var(--font);
+    text-overflow: ellipsis;
   }
   .search::placeholder {
     color: var(--faint);
@@ -211,43 +210,12 @@
     background: var(--lime);
     color: var(--ink);
   }
-  .menu {
-    flex: none;
-    transform: skewX(-10deg);
-    border: 1px solid var(--line);
-    background: var(--panel);
+  /* Smaller than 16 px, a phone zooms into the box being typed in. */
+  :global(html.phone) .seg button {
+    padding-block: 9px;
+    font-size: 12px;
   }
-  .menu.on {
-    border-color: var(--lime);
-  }
-  .menu select {
-    all: unset;
-    display: block;
-    transform: skewX(10deg);
-    max-width: 130px;
-    padding: 5px 22px 5px 11px;
-    cursor: pointer;
-    font: italic 700 11px var(--disp);
-    font-stretch: 75%;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--dim);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    background: linear-gradient(45deg, transparent 50%, var(--dim) 50%) right 11px center / 5px 5px no-repeat,
-      linear-gradient(135deg, var(--dim) 50%, transparent 50%) right 7px center / 5px 5px no-repeat;
-  }
-  .menu.on select {
-    color: var(--lime);
-  }
-  .menu select:focus-visible {
-    outline: 1px solid var(--txt);
-  }
-  .menu option {
-    background: var(--panel2);
-    color: var(--txt);
-    font-style: normal;
-    text-transform: none;
+  :global(html.phone) .search {
+    flex-basis: 100%;
   }
 </style>

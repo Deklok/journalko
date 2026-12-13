@@ -8,11 +8,11 @@ Download it from [journalko.pages.dev](https://journalko.pages.dev).
 
 ## What is JournalKO?
 
-JournalKO sits in your tray while you play. When an online set ends, it writes it into your journal: every game, both teams, the score. Open the window whenever you want to look back.
+JournalKO sits in your tray while you play. When you finish an online set, it saves every game with both teams and the score. Open the window whenever you want to look back.
 
 There's no overlay, and it never shows another player's rank.
 
-Your journal stays on your PC, in `%LOCALAPPDATA%\JournalKO`, and goes nowhere else.
+JournalKO saves your journal on your PC, in `%LOCALAPPDATA%\JournalKO`. Your games are only ever sent to me when you send a bug report, which includes a list of your sets, and if you're invited to the web version and link the app.
 
 ## The screens
 
@@ -26,15 +26,17 @@ Training shows how long you've spent in the lab.
 
 Rivals is your own record against people you've played. The ones with 5 games or more come first.
 
-## What does it do?
+## What does JournalKO do?
 
-On your PC it reads three things: the game's log, the player names in the game's last replay file, and the Riot Client's sign-in for your own account.
+On your PC, it reads the game's log, the player names in the last replay file and the Riot Client's sign-in for your own account.
 
-Over the internet it does three things:
+It goes online for this:
 
-- After each online game, it asks Riot's match-history service for that game's summary, with your own sign-in, and downloads it from the address Riot answers with. If the summary isn't ready yet or the request fails, it tries again, at most 5 times in all, then gives up. It never imports your older matches.
-- It checks for updates when it starts and once a day. You can turn that off in the tray menu (Check for updates daily).
-- When you press Send in Report a bug, it sends what you wrote, a diagnostic report and the app's log. No player names, no journal.
+- After each online game, it asks Riot's match-history service for the summary, using your own sign-in, and downloads it from the address Riot answers with. If that fails or the summary isn't ready, it tries again, up to 5 times in all. It never imports your older matches.
+- It looks for updates when it starts and once a day. You can turn that off in the tray menu (Check for updates daily).
+- If you send a bug report, I get what you wrote, the app's log, and a list of your sets with dates, scores and who won each game. It doesn't include player names.
+- If you connect your start.gg profile, it sends that profile and the day to look from to journalko.com, which asks start.gg for your 2XKO tournament sets. The site doesn't keep any of it, unless the app is linked: then your web account has the profile too.
+- If you link it to your web account, it sends which games make up each set, when they ended, your training sessions, this PC's name and your start.gg profile, if you connected it.
 
 The Riot Client answers on your own PC (`127.0.0.1`). JournalKO does not check its certificate on that one local connection. It checks the certificate of every connection that goes over the internet.
 
@@ -90,11 +92,11 @@ Descárgala en [journalko.pages.dev](https://journalko.pages.dev).
 
 ## ¿Qué es JournalKO?
 
-JournalKO espera en la bandeja mientras juegas. Cuando termina un set en línea, lo anota en tu diario: cada partida, los dos equipos, el marcador. Abre la ventana cuando quieras repasar.
+JournalKO se queda en la bandeja mientras juegas. Cuando terminas un set en línea, guarda cada partida con los dos equipos y el marcador. Abre la ventana cuando quieras repasar.
 
 No tiene overlay y nunca muestra el rango de otro jugador.
 
-Tu diario se queda en tu PC, en `%LOCALAPPDATA%\JournalKO`, y no se envía a ningún lado.
+JournalKO guarda tu diario en tu PC, en `%LOCALAPPDATA%\JournalKO`. Tus partidas solo me llegan en dos casos: cuando mandas un reporte de error, que incluye una lista de tus sets, y si tienes invitación a la versión web y vinculas la app.
 
 ## Las pantallas
 
@@ -108,15 +110,17 @@ Lab muestra cuánto tiempo has pasado en el lab.
 
 Rivales es tu propio récord contra la gente con la que has jugado. Primero los que llevan 5 partidas o más.
 
-## ¿Qué hace?
+## ¿Qué hace JournalKO?
 
-En tu PC lee tres cosas: el log del juego, los nombres de jugadores del último replay del juego y la sesión del Riot Client de tu propia cuenta.
+En tu PC lee el log del juego, los nombres de jugadores del último replay y la sesión del Riot Client de tu propia cuenta.
 
-En línea hace tres cosas:
+Se conecta a internet para esto:
 
-- Después de cada partida en línea, le pide al servicio de historial de partidas de Riot el resumen de esa partida, con tu propia sesión, y lo descarga de la dirección que Riot responde. Si el resumen todavía no está listo o la petición falla, lo vuelve a intentar, 5 veces como máximo en total, y luego se rinde. Nunca importa tus partidas anteriores.
+- Después de cada partida en línea, le pide el resumen al servicio de historial de partidas de Riot, con tu propia sesión, y lo descarga de la dirección que Riot responde. Si falla o el resumen no está listo, lo intenta otra vez, hasta 5 veces en total. Nunca importa tus partidas anteriores.
 - Busca actualizaciones al abrir y una vez al día. Puedes apagarlo en el menú de la bandeja (Buscar actualizaciones a diario).
-- Cuando presionas Enviar en Reportar un error, manda lo que escribiste, un reporte de diagnóstico y el log de la app. Sin nombres de jugadores y sin tu diario.
+- Si envías un reporte de error, me llega lo que escribiste, el log de la app y una lista de tus sets con fechas, marcadores y quién ganó cada partida. No incluye nombres de jugadores.
+- Si conectas tu perfil de start.gg, manda ese perfil y desde qué día buscar a journalko.com, que le pide a start.gg tus sets de torneo de 2XKO. El sitio no guarda nada de eso, a menos que la app esté vinculada: entonces tu cuenta web también tiene el perfil.
+- Si la vinculas con tu cuenta web, manda qué partidas forman cada set, cuándo terminaron, tus sesiones de entrenamiento, el nombre de esta PC y tu perfil de start.gg, si lo conectaste.
 
 El Riot Client responde en tu propia PC (`127.0.0.1`). JournalKO no revisa su certificado en esa única conexión local. Sí revisa el certificado de toda conexión que sale a internet.
 

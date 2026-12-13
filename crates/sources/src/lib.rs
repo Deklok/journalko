@@ -5,3 +5,4 @@ pub mod fsx;
 pub mod tail;
 pub mod names;
 pub mod riot;
+pub mod server;

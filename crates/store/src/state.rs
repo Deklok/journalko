@@ -1,15 +1,17 @@
 //! `state.db`: fetch jobs with their attempt counts, the player's own ids, and a few settings.
 //! The attempt count lives here and nowhere else. This file is never deleted by a rebuild.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use journal_core::ids::{GameId, LogTime};
 use journal_core::machine::fetch::{FetchState, GiveUp};
 use journal_core::region::RegionKey;
-use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
-use crate::{Result, StoreError};
+use crate::db::Db;
+use crate::{marks, Result, StoreError};
 
 const SCHEMA_VERSION: i64 = 1;
 
@@ -27,6 +29,34 @@ CREATE TABLE identity(puuid TEXT PRIMARY KEY, first_seen INTEGER NOT NULL);
 
 /// Created at every open, so a `state.db` from an earlier version gains it without a version change (an older build ignores the table).
 const SETTINGS: &str = "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);";
+
+/// Created at every open as well. `pc_link`: what the server said of each account in the journal. `sent_sets` and
+/// `sent_lab`: each set and each training game as the server has it. All hold only for the setting `LINK`.
+const LINK_TABLES: &str = "
+CREATE TABLE IF NOT EXISTS pc_link(account TEXT PRIMARY KEY, whose TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sent_sets(series_id TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sent_lab(game_id TEXT PRIMARY KEY, body TEXT NOT NULL);
+";
+
+/// What a linked PC sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    Sets,
+    Lab,
+}
+
+impl Sent {
+    /// Its table in `LINK_TABLES`, and that table's key.
+    fn table(self) -> (&'static str, &'static str) {
+        match self {
+            Sent::Sets => ("sent_sets", "series_id"),
+            Sent::Lab => ("sent_lab", "game_id"),
+        }
+    }
+}
+
+/// The setting that holds the link to a web account, as its user writes it.
+const LINK: &str = "link";
 
 /// Added at open when missing, without a version change: an older build names its six columns in every statement and never sees this one, so it can still open the file after a roll-back. The region key of the run the game was played in, or NULL.
 const REGION_COLUMN_EXISTS: &str = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('fetch_jobs') WHERE name = 'region')";
@@ -160,6 +190,10 @@ fn add_region_column(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+fn link_in(conn: &Connection) -> Result<Option<String>> {
+    Ok(conn.query_row("SELECT value FROM settings WHERE key = ?1", [LINK], |r| r.get(0)).optional()?)
+}
+
 impl StateDb {
     pub fn open(path: &Path) -> Result<StateDb> {
         let mut conn = Connection::open(path)?;
@@ -186,6 +220,8 @@ impl StateDb {
             )));
         }
         conn.execute_batch(SETTINGS)?;
+        conn.execute_batch(LINK_TABLES)?;
+        conn.execute_batch(marks::TABLE)?;
         add_region_column(&mut conn)?;
         Ok(StateDb { conn })
     }
@@ -276,12 +312,89 @@ impl StateDb {
         Ok(value)
     }
 
-    pub fn set_setting(&mut self, key: &str, value: &str) -> Result<()> {
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO settings(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![key, value],
         )?;
         Ok(())
+    }
+
+    pub fn unset_setting(&self, key: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
+    /// For the bracket sets of `marks`.
+    pub fn db(&self) -> &dyn Db {
+        &self.conn
+    }
+
+    /// Runs `work` whole or not at all, with no other writer in between what it reads and what it writes.
+    pub fn alone<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let done = work()?;
+        tx.commit()?;
+        Ok(done)
+    }
+
+    pub fn link(&self) -> Result<Option<String>> {
+        self.setting(LINK)
+    }
+
+    /// Takes `link`, or none, in place of the one there is: nothing is sent yet, and no account is known. `instead_of`:
+    /// only while that one still is the link. Answers whether it was taken.
+    pub fn set_link(&mut self, link: Option<&str>, instead_of: Option<&str>) -> Result<bool> {
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if instead_of.is_some() && link_in(&tx)?.as_deref() != instead_of {
+            return Ok(false);
+        }
+        tx.execute_batch("DELETE FROM pc_link; DELETE FROM sent_sets; DELETE FROM sent_lab;")?;
+        tx.execute("DELETE FROM settings WHERE key = ?1", [LINK])?;
+        if let Some(link) = link {
+            tx.execute("INSERT INTO settings(key, value) VALUES (?1, ?2)", [LINK, link])?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// What the server said of each account, by account.
+    pub fn whose(&self) -> Result<HashMap<String, String>> {
+        self.pairs("SELECT account, whose FROM pc_link")
+    }
+
+    /// What the server has of `what`, by id.
+    pub fn sent(&self, what: Sent) -> Result<HashMap<String, String>> {
+        let (table, key) = what.table();
+        self.pairs(&format!("SELECT {key}, body FROM {table}"))
+    }
+
+    fn pairs(&self, sql: &str) -> Result<HashMap<String, String>> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Keeps what the server answered: the link as it is now, whose an account is, and what it took of `what` (no body:
+    /// taken back). Keeps nothing and answers false when `link` is not the link anymore.
+    pub fn put_sent(&mut self, (link, now): (&str, &str), whose: Option<(&str, &str)>, what: Sent, sent: &[(String, Option<String>)]) -> Result<bool> {
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if link_in(&tx)?.as_deref() != Some(link) {
+            return Ok(false);
+        }
+        tx.execute("UPDATE settings SET value = ?2 WHERE key = ?1", [LINK, now])?;
+        if let Some((account, whose)) = whose {
+            tx.execute("INSERT OR REPLACE INTO pc_link(account, whose) VALUES (?1, ?2)", [account, whose])?;
+        }
+        let (table, key) = what.table();
+        for (id, body) in sent {
+            match body {
+                Some(body) => tx.execute(&format!("INSERT OR REPLACE INTO {table}({key}, body) VALUES (?1, ?2)"), [id, body])?,
+                None => tx.execute(&format!("DELETE FROM {table} WHERE {key} = ?1"), [id])?,
+            };
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Player ids, oldest first.
@@ -376,6 +489,30 @@ mod tests {
     }
 
     #[test]
+    fn send_new_link_empties_what_was_sent_and_an_answer_to_an_older_one_is_not_kept() {
+        let (_d, mut db) = open_tmp();
+        let sent = [("s".to_string(), Some("body".to_string()))];
+        let both = [Sent::Sets, Sent::Lab];
+        let held = |db: &StateDb| both.map(|what| db.sent(what).unwrap().len());
+        assert!(!db.put_sent(("one", "one"), None, Sent::Sets, &sent).unwrap(), "no link");
+        assert!(db.set_link(Some("one"), None).unwrap());
+        assert!(db.put_sent(("one", "one"), Some(("me", "yours")), Sent::Sets, &sent).unwrap());
+        assert_eq!((db.whose().unwrap().len(), db.sent(Sent::Sets).unwrap()["s"].as_str(), held(&db)), (1, "body", [1, 0]));
+        assert!(db.put_sent(("one", "one"), None, Sent::Lab, &sent).unwrap());
+        assert_eq!(held(&db), [1, 1]);
+        assert!(db.set_link(Some("two"), None).unwrap());
+        assert!(!db.put_sent(("one", "one"), Some(("me", "yours")), Sent::Lab, &sent).unwrap());
+        assert!(!db.set_link(None, Some("one")).unwrap());
+        assert_eq!((db.link().unwrap().as_deref(), db.whose().unwrap().len(), held(&db)), (Some("two"), 0, [0, 0]));
+        for what in both {
+            assert!(db.put_sent(("two", "too"), None, what, &sent).unwrap() && db.put_sent(("too", "two"), None, what, &[("s".into(), None)]).unwrap());
+        }
+        assert_eq!(held(&db), [0, 0]);
+        assert!(db.set_link(None, Some("two")).unwrap());
+        assert_eq!(db.link().unwrap(), None);
+    }
+
+    #[test]
     fn jobs_survive_reopening_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("state.db");
@@ -449,7 +586,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("state.db");
         {
-            let mut db = StateDb::open(&path).unwrap();
+            let db = StateDb::open(&path).unwrap();
             assert_eq!(db.setting("startup_offered").unwrap(), None);
             db.set_setting("startup_offered", "0").unwrap();
             db.set_setting("startup_offered", "1").unwrap();
@@ -470,7 +607,7 @@ mod tests {
             old.pragma_update(None, "user_version", 1).unwrap();
             old.execute("INSERT INTO identity(puuid, first_seen) VALUES ('p1', 5)", []).unwrap();
         }
-        let mut db = StateDb::open(&path).unwrap();
+        let db = StateDb::open(&path).unwrap();
         db.set_setting("startup_offered", "1").unwrap();
         assert_eq!(db.setting("startup_offered").unwrap().as_deref(), Some("1"));
         assert_eq!(db.identities().unwrap(), ["p1"]);
