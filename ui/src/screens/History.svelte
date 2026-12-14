@@ -1,6 +1,6 @@
 <script lang="ts">
   import { language, t } from '../lib/i18n/lang.svelte';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import { dismissStartupNotice, historyPage, onJournalChanged, onStartupChanged, setStartup, startupView } from '../lib/api';
   import { groupByDay } from '../lib/days';
   import { historyList, isFiltered, type ListState } from '../lib/historyList';
@@ -13,7 +13,7 @@
   import HistoryFilters from '../components/HistoryFilters.svelte';
   import HistoryRow from '../components/HistoryRow.svelte';
   import Mode from '../components/Mode.svelte';
-  import StartupNotice from '../components/StartupNotice.svelte';
+  import Notice from '../components/Notice.svelte';
 
   // `onnewest`: the newest set of the list, after every first read (the wide layout opens it when
   // nothing is picked). `preset`: a filter another tab sent (Home's "All N sets", a character's sets);
@@ -28,6 +28,7 @@
     picked = null,
     shell,
     preset = null,
+    pastGames,
   }: {
     onopen: (seriesId: string) => void;
     onrival: (id: string) => void;
@@ -38,6 +39,7 @@
     picked?: string | null;
     shell: ShellView | null;
     preset?: { filter: HistoryFilter; n: number } | null;
+    pastGames: Snippet;
   } = $props();
 
   const KEY = 'journal.showMine';
@@ -185,7 +187,8 @@
 </script>
 
 <section bind:this={section} class:compact>
-  {#if showNotice(startup)}<StartupNotice onoff={turnOffStartup} onclose={dismissNotice} />{/if}
+  {@render pastGames()}
+  {#if showNotice(startup)}<Notice text={t().startupText} button={t().turnOff} onbutton={turnOffStartup} onclose={dismissNotice} />{/if}
   <HistoryFilters
     {filter}
     onfilter={setFilter}

@@ -4,6 +4,8 @@
 
 #[path = "../tests/common/big.rs"]
 mod big;
+#[path = "../tests/common/brackets.rs"]
+mod brackets;
 #[path = "../tests/common/demo.rs"]
 mod demo;
 

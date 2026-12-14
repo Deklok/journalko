@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::mpsc;
 
 use journal_core::api::read_match;
 use journal_core::ids::{GameId, LogTime, SeriesId};
@@ -287,6 +288,22 @@ fn wsg_first_past_sets_get_their_marks_page_by_page() {
 }
 
 #[test]
+fn sgg_rest_the_app_reads_twenty_pages_before_a_minutes_rest() {
+    let pc = Pc::new();
+    pc.both("s", now() - 3 * DAY_MS, "Bo", "wlw", 100);
+    for i in 0..40 {
+        pc.reported(200 + i, now() - 2 * DAY_MS + i * MINUTE_MS, "Nobody", "ww");
+    }
+    pc.connect();
+    pc.site.asked();
+    let at = pc.turn(now()).unwrap();
+    assert!((MINUTE_MS - 5 * SECOND_MS..=MINUTE_MS).contains(&(at - now())), "{}", at - now());
+    assert_eq!((pc.site.asked().last().unwrap()["page"].clone(), pc.marks().len()), (json!(20), 0));
+    pc.turn(at);
+    assert_eq!((pc.site.asked()[0]["page"].clone(), pc.marks()), (json!(21), vec!["s0 100".to_string()]));
+}
+
+#[test]
 fn wsg_first_someone_elses_profile_marks_none() {
     let pc = Pc::new();
     pc.plays("a", now() - 3 * DAY_MS, "Bo", "ww", true);
@@ -470,14 +487,15 @@ fn wsg_again_the_journal_can_be_replaced_while_the_site_answers() {
 #[test]
 fn wsg_when_many_changes_are_one_look_a_minute_later_and_the_player_waits_for_none() {
     let (tx, rx) = mpsc::channel();
+    let sleep = |rx: &mpsc::Receiver<Wake>, now, next| worker::sleep(rx, now, next, LONGEST_MS, &Wake::Changed);
     tx.send(Wake::Changed).unwrap();
     tx.send(Wake::Changed).unwrap();
-    assert_eq!(sleep(&rx, now() - MINUTE_MS + 50, None), Some(false));
+    assert_eq!(sleep(&rx, now() - MINUTE_MS + 50, None), Some(vec![]));
     assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Empty));
     tx.send(Wake::Changed).unwrap();
     tx.send(Wake::Asked).unwrap();
     tx.send(Wake::Asked).unwrap();
-    assert_eq!(sleep(&rx, now(), Some(now() + HOUR_MS)), Some(true));
+    assert_eq!(sleep(&rx, now(), Some(now() + HOUR_MS)), Some(vec![Wake::Asked; 2]));
     assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Empty), "one look for all of them");
     drop(tx);
     assert_eq!(sleep(&rx, now(), None), None);
@@ -696,8 +714,10 @@ fn wsg_down_the_account_is_not_asked_before_the_site_said_and_a_refused_link_not
     assert_eq!(running.turn(at, true).unwrap(), Some(at + MINUTE_MS));
     assert_eq!((running.turn(at + SECOND_MS, true).unwrap(), pc.site.told().len()), (Some(at + MINUTE_MS), 1), "also when the player asks");
     pc.site.instead.borrow_mut().push_back(Ok((401, json!({ "error": "not linked" }))));
+    assert!(!running.refused);
     running.turn(at + MINUTE_MS, true).unwrap();
     assert_eq!(pc.site.told().len(), 1);
+    assert!(running.refused, "the rest of the app is told");
     assert_eq!((running.turn(at + HOUR_MS, true).unwrap(), pc.site.told().len()), (None, 0));
     assert_eq!(crate::link::info(Some(&pc.state()), true).state, crate::link::LinkState::Refused);
 }

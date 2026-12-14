@@ -72,6 +72,8 @@ export type ShellView = {
   // What the status is; the bar's dot reads this, never the words.
   statusKind: 'watching' | 'gameRunning' | 'fetching' | 'problem';
   firstStartNotice: boolean;
+  // Games the linked account gave that the player was not told of yet; 0 while they are too few to tell.
+  pastGames: number;
   account: string;
   accounts: AccountRow[];
   canFeedback: boolean;
@@ -112,7 +114,12 @@ export type LinkInfo = {
   address: string | null;
   // How the last attempt to link ended, when it did without a link.
   failed: 'late' | 'failed' | null;
+  past: PastGames;
 };
+
+// What About says of the linked account's past games. `getting`: how far, while they come in. `importMore`: the player could
+// import older ones on the site.
+export type PastGames = { getting: { have: number; of: number } | null; importMore: boolean };
 
 export type HistoryPage = {
   rows: HistoryRow[];

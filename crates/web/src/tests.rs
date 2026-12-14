@@ -7,7 +7,7 @@ use crate::access::KeyCache;
 use crate::host::{Act, Host, PlayerCall};
 use crate::index;
 use crate::site::{answer, every_half_hour, Answer, Ask};
-use crate::testworld::{block_on, login, token, Slow, World, NOW_S};
+use crate::testworld::{block_on, login, token, Reads, Slow, World, NOW_S};
 
 const MIN: i64 = 60_000;
 const NOW: i64 = NOW_S * 1000;
@@ -354,6 +354,116 @@ fn web_resume_a_match_that_is_not_there_holds_nothing_up() {
     assert_eq!((state(&world, "m0001"), state(&world, "m0002")), (vec!["skipped".into()], vec!["unreadable".into()]));
 }
 
+#[test]
+fn hold_game_an_old_one_riot_never_gives_is_let_go_within_the_hour() {
+    let world = ana_played(5);
+    world.riot.borrow_mut().instead.push(("/matches/m0002".into(), 500));
+    do_it(&world, "import");
+    world.run();
+    let left = || column(&world, "SELECT match_id || ' ' || state FROM web_matches WHERE state <> 'fed'");
+    assert_eq!(left(), ["m0002 unreadable"]);
+
+    make_old(&world);
+    world.now_ms.set(world.now_ms.get() + 60 * MIN);
+    let (began, asked) = (world.now_ms.get(), world.riot.borrow().asked_for("/matches/m0002"));
+    // One look for games, at the first try. At the others nothing else shows that Riot answers.
+    block_on(every_half_hour(&world)).unwrap();
+    world.run();
+    assert_eq!((left(), games(&world).len()), (vec!["m0002 unreadable".to_string()], 4));
+    assert_eq!(world.riot.borrow().asked_for("/matches/m0002") - asked, 5);
+    assert!(world.now_ms.get() - began < 60 * MIN, "{}", (world.now_ms.get() - began) / MIN);
+}
+
+#[test]
+fn hold_game_while_riot_gives_no_game_none_is_given_up() {
+    let world = ana_played(5);
+    do_it(&world, "import");
+    world.run();
+    world.plays("m-new", NOW + MIN, ["p1", "p2", BO, ANA]);
+    world.riot.borrow_mut().instead.push(("/matches/m".into(), 500));
+    world.now_ms.set(NOW + 60 * MIN);
+    world.ask(CODED, Act::Poll).unwrap();
+    for half_hour in 3..=18 {
+        let until = NOW + half_hour * 30 * MIN;
+        world.run_until(|world| world.alarm_of(CODED).is_none_or(|at| at > until));
+        world.now_ms.set(until);
+        block_on(every_half_hour(&world)).unwrap();
+    }
+    assert_eq!(column(&world, "SELECT state FROM web_matches WHERE match_id = 'm-new'"), ["listed"]);
+    world.riot.borrow_mut().instead.clear();
+    world.run();
+    assert_eq!(games(&world).len(), 6);
+}
+
+#[test]
+fn hold_game_a_new_one_riot_fails_to_give_is_asked_for_during_six_hours() {
+    let world = ana_played(5);
+    do_it(&world, "import");
+    world.run();
+    world.plays("m-new", NOW + MIN, ["p1", "p2", BO, ANA]);
+    world.riot.borrow_mut().instead.push(("/matches/m-new".into(), 500));
+    world.now_ms.set(NOW + 60 * MIN);
+    world.ask(CODED, Act::Poll).unwrap();
+    world.run_until(|world| world.now_ms.get() > NOW + 6 * 60 * MIN);
+    world.riot.borrow_mut().instead.clear();
+    world.run();
+    assert_eq!(games(&world).len(), 6);
+}
+
+#[test]
+fn hold_game_a_known_one_riot_no_longer_has_shows_that_it_answers() {
+    let world = ana_played(5);
+    do_it(&world, "import");
+    world.run();
+    world.plays("m-new", NOW + MIN, ["p1", "p2", BO, ANA]);
+    world.riot.borrow_mut().instead.extend([("/matches/m-new".into(), 500), ("/matches/m0004".into(), 404)]);
+    world.now_ms.set(NOW + 60 * MIN);
+    world.ask(CODED, Act::Poll).unwrap();
+    world.run();
+    assert_eq!(column(&world, "SELECT state FROM web_matches WHERE match_id = 'm-new'"), ["unreadable"]);
+}
+
+#[test]
+fn hold_game_a_key_riot_refuses_for_the_known_one_is_refused() {
+    let world = ana_played(5);
+    do_it(&world, "import");
+    world.run();
+    world.plays("m-new", NOW + MIN, ["p1", "p2", BO, ANA]);
+    world.riot.borrow_mut().instead.extend([("/matches/m-new".into(), 500), ("/matches/m0004".into(), 403)]);
+    world.now_ms.set(NOW + 60 * MIN);
+    world.ask(CODED, Act::Poll).unwrap();
+    world.run();
+    assert_eq!(world.meta(CODED, "riot_refused").as_deref(), Some("1"));
+}
+
+#[test]
+fn hold_game_with_none_given_before_an_answered_list_is_enough() {
+    let world = ana_played(4);
+    world.riot.borrow_mut().instead.extend([("/matches/m0000".into(), 500), ("/matches/m0001".into(), 500)]);
+    do_it(&world, "import");
+    for half_hour in 1..=2 {
+        let until = NOW + half_hour * 30 * MIN;
+        world.run_until(|world| world.alarm_of(CODED).is_none_or(|at| at > until));
+        world.now_ms.set(until);
+        block_on(every_half_hour(&world)).unwrap();
+    }
+    world.run_until(|world| games(world).len() == 2);
+    assert_eq!(games(&world), ["m0002", "m0003"]);
+}
+
+#[test]
+fn hold_name_one_riot_cannot_give_holds_up_no_other() {
+    let world = ana_against_many(25);
+    // The newest set's, so the first one asked for.
+    world.riot.borrow_mut().instead.push(("by-puuid/foe-24".into(), 500));
+    do_it(&world, "import");
+    world.run_until(|world| games(world).len() == 25);
+    for _ in 0..10 {
+        world.next_alarm();
+    }
+    assert_eq!(column(&world, "SELECT player FROM web_names WHERE asked_at IS NULL"), ["foe-24"]);
+}
+
 // --- new games --------------------------------------------------------------------------------------------
 
 #[test]
@@ -499,7 +609,7 @@ fn name_early_names_riot_cannot_give_hold_up_no_game() {
     do_it(&world, "import");
     world.run_until(|world| games(world).len() == 25);
     assert!(world.now_ms.get() - NOW < 5 * MIN, "{}", (world.now_ms.get() - NOW) / MIN);
-    assert_eq!(world.riot.borrow().asked_for("by-puuid/foe"), 1);
+    assert_eq!(world.riot.borrow().asked_for("by-puuid/foe"), 2);
     world.riot.borrow_mut().instead.clear();
     world.run();
     assert_eq!(column(&world, "SELECT count(*) FROM names"), ["26"]);
@@ -571,6 +681,53 @@ fn web_rebuild_an_old_journal_is_made_again_the_same() {
     assert_eq!(world.dump(CODED, false), before);
     assert_eq!(world.riot.borrow().asked.len(), asked, "nothing is asked of Riot again");
     assert_eq!(do_it(&world, "me")["rebuilding"], false);
+}
+
+/// Ana, whose 14 games are to be put back, two of them read long after the ones that follow. And her journal before.
+fn ana_with_slow_reads() -> (World, std::collections::BTreeMap<String, Vec<journal_store::db::Row>>) {
+    let world = ana_played(14);
+    do_it(&world, "import");
+    world.run();
+    let before = world.dump(CODED, false);
+    make_old(&world);
+    *world.reads.borrow_mut() = Reads { wait: true, late: vec!["m0002".into(), "m0009".into()], ..Reads::default() };
+    do_it(&world, "me");
+    (world, before)
+}
+
+#[test]
+fn rec_six_kept_matches_are_read_at_a_time_and_never_more() {
+    let (world, _) = ana_with_slow_reads();
+    world.run();
+    assert_eq!((games(&world).len(), world.reads.borrow().most), (14, 6), "a recount");
+    assert!(world.logged.borrow().iter().any(|line| line == "recount: 14 games in 0 ms"), "{:?}", world.logged.borrow());
+
+    world.reads.borrow_mut().most = 0;
+    for what in ["connect", "import"] {
+        posts(&world, "bo@example.com", &format!("/api/{what}"));
+    }
+    world.run();
+    assert_eq!(world.riot.borrow().asked_for("/matches/m"), 14, "Bo's are the copies kept for Ana");
+    assert_eq!(world.reads.borrow().most, 6, "an import");
+}
+
+#[test]
+fn rec_order_a_journal_made_again_is_the_same_whichever_read_answers_last() {
+    let (world, before) = ana_with_slow_reads();
+    world.run();
+    assert_eq!(world.dump(CODED, false), before);
+}
+
+#[test]
+fn rec_fails_one_read_that_fails_leaves_everything_for_the_next_try() {
+    let (world, before) = ana_with_slow_reads();
+    let (asked, stored) = (world.riot.borrow().asked.len(), "SELECT count(*) FROM web_matches WHERE state = 'stored'");
+    world.reads.borrow_mut().fails = Some("m0007".into());
+    world.next_alarm();
+    assert_eq!((column(&world, stored), world.logged.borrow().last().unwrap().as_str()), (vec!["14".to_string()], "work: the read failed"));
+    world.run();
+    assert_eq!(world.dump(CODED, false), before);
+    assert_eq!(world.riot.borrow().asked.len(), asked, "a match whose read failed is still kept");
 }
 
 /// A match of `sample` with one player a side, each on Juggernaut with both of its side's champions.
@@ -919,6 +1076,65 @@ fn web_gdpr_a_match_on_its_way_in_is_caught_too() {
     world.run();
     world.index.execute("DELETE FROM forget_requests", []).unwrap();
     forget(&world, "Cy-3");
+    let everything = world.everything();
+    assert!(!everything.contains("Cy-3") && !everything.contains("^cy-3"), "{everything}");
+}
+
+#[test]
+fn web_gdpr_a_request_stays_open_while_matches_fetched_before_it_come_in() {
+    let world = World::new();
+    world.riot_knows("ana@example.com", "Ana#LAN", ANA);
+    do_it(&world, "connect");
+    let now = world.now_ms.get();
+    world.plays("m1", now + MIN, ["p1", "p2", BO, ANA]);
+    world.plays("m2", now + 10 * MIN, ["Cy-3", "p2", BO, ANA]);
+    world.now_ms.set(now + 20 * MIN);
+    world.ask(CODED, Act::Poll).unwrap();
+    // Both are fetched together, and the first is being kept.
+    *world.while_keeping.borrow_mut() = Some(Box::new(|world| {
+        assert_eq!(world.holders("m2"), [], "nothing of Cy is here yet");
+        assert!(world.riot.borrow().asked_for("m2") > 0, "and it was fetched already");
+        world.index.execute("INSERT INTO forget_requests VALUES ('Cy-3', 0)", []).unwrap();
+        block_on(every_half_hour(world)).unwrap();
+    }));
+    world.run();
+    assert!(world.while_keeping.borrow().is_none());
+    assert_eq!(games(&world), ["m1", "m2"]);
+    for _ in 0..3 {
+        world.now_ms.set(world.now_ms.get() + 30 * MIN);
+        block_on(every_half_hour(&world)).unwrap();
+        world.run();
+    }
+    let everything = world.everything();
+    assert!(!everything.contains("Cy-3") && !everything.contains("^cy-3"), "{everything}");
+    let open = world.index.query_row("SELECT count(*) FROM forget_requests", [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(open, 0, "the request is done");
+}
+
+#[test]
+fn web_gdpr_a_journal_that_takes_a_match_in_during_the_run_is_cleaned_too() {
+    let world = ana_bo_and_cy();
+    let bo_holds = |holds: i64| world.index.execute("UPDATE match_players SET holds = ?1 WHERE player = '^bo-2'", [holds]).unwrap();
+    bo_holds(0);
+    world.index.execute("INSERT INTO forget_requests VALUES ('Cy-3', 0)", []).unwrap();
+    let mut polling = Context::from_waker(Waker::noop());
+    // Each question to the index waits once, so something can come between any two.
+    world.slow_index.borrow_mut().extend((0..200).map(|_| Slow::ToRun));
+    let mut run = Box::pin(every_half_hour(&world));
+    let edition = || column(&world, "SELECT count(*) FROM web_meta WHERE key = 'edition'");
+    while edition() == ["0"] {
+        assert!(run.as_mut().poll(&mut polling).is_pending());
+    }
+    assert!(world.holders("m0").iter().any(|(player, _)| player == "^cy-3"), "before the index is cleaned");
+    bo_holds(1);
+    world.slow_index.borrow_mut().clear();
+    block_on(run).unwrap();
+    world.run();
+    for _ in 0..3 {
+        world.now_ms.set(world.now_ms.get() + 30 * MIN);
+        block_on(every_half_hour(&world)).unwrap();
+        world.run();
+    }
     let everything = world.everything();
     assert!(!everything.contains("Cy-3") && !everything.contains("^cy-3"), "{everything}");
 }

@@ -29,6 +29,9 @@ pub enum Act {
     Me,
     View { name: String, args: serde_json::Value, lang: Option<String> },
     MainTeam { team: String },
+    /// A linked app tells the main team picked there, or with none only asks. Answers `{"team"}` as it is here now, and
+    /// nothing when there is no journal.
+    AppMainTeam { team: Option<String> },
     /// What this player, who shares a profile, shows to another. `forgotten`: the hash of everyone forgotten.
     Public { what: Shows, choices: Choices, who: PublicNames, forgotten: Vec<String>, lang: Option<String> },
     Import,
@@ -46,6 +49,8 @@ pub enum Act {
     /// A linked app says what was done there about start.gg. Answers what holds now: nothing when there is no journal, and
     /// `"waiting"` while whose profile it is, is still asked for.
     Share(Share),
+    /// A linked app asks for the games here. Answers nothing when there is no journal.
+    PastGames(PastAsk),
     Disconnect,
     /// The player of this coded id asked to be forgotten; their matches now name them `alias`.
     Scrub { player: String, alias: String },
@@ -80,6 +85,16 @@ pub enum AppProfile {
     Same,
     None,
     Is { user: String, player: i64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PastAsk {
+    /// The first page of the list. `has`: the edition and the number of the list the app has, whole.
+    List { has: Option<(String, i64)> },
+    /// The page after the set with this start and id.
+    After { start: i64, set: String },
+    Games(Vec<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

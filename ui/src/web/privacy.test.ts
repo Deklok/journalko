@@ -27,15 +27,20 @@ describe('WEB-privacy: the privacy page', () => {
   it('LINK-shown: says what a linked Windows app sends, and what the web keeps of it', () => {
     const lists = (lang: string) => [...main(lang).matchAll(/<ul>([^]*?)<\/ul>/g)].map((m) => m[1].trim().split(/\n\s*/).filter((line) => /If you link|Si (la )?vinculas|if you link|si vinculas/.test(line)));
     expect(lists('en').flat()).toEqual([
-      "<li>If you link it to your web account, it sends which games make up each of your sets, when they ended, your training sessions (when, how long, characters and fuse), this PC's name and, if you connected it, your start.gg profile with the sets you said don't match. You can unlink it any time.</li>",
+      "<li>If you link it to your web account, it sends which games make up each of your sets, when they ended, your training sessions (when, how long, characters and fuse), this PC's name, your main team and, if you connected it, your start.gg profile with the sets you said don't match. It gets the games your account has and this PC doesn't, with your rivals' names, so both show the same stats. You can unlink it any time, and the app then deletes those games from the PC.</li>",
       '<li>If you link the Windows app: your sets as it saw them and the names of your linked PCs. Those sets also fix how the same games are grouped for your opponents here.</li>',
       '<li>Your training sessions, if you link the Windows app. Only you can see them.</li>',
     ]);
     expect(lists('es').flat()).toEqual([
-      '<li>Si la vinculas con tu cuenta web, envía qué partidas forman cada uno de tus sets, cuándo terminaron, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse), el nombre de esta PC y, si lo conectaste, tu perfil de start.gg con los sets que dijiste que no coinciden. Puedes desvincularla cuando quieras.</li>',
+      '<li>Si la vinculas con tu cuenta web, envía qué partidas forman cada uno de tus sets, cuándo terminaron, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse), el nombre de esta PC, tu equipo main y, si lo conectaste, tu perfil de start.gg con los sets que dijiste que no coinciden. Recibe las partidas que tu cuenta tiene y esta PC no, con los nombres de tus rivales, para que las dos muestren las mismas estadísticas. Puedes desvincularla cuando quieras, y entonces la app borra esas partidas de la PC.</li>',
       '<li>Si vinculas la app de Windows: tus sets como ella los vio y los nombres de tus PCs vinculadas. Esos sets también corrigen cómo se agrupan las mismas partidas para tus rivales aquí.</li>',
       '<li>Tus sesiones de lab, si vinculas la app de Windows. Solo tú puedes verlas.</li>',
     ]);
+  });
+
+  it('ONE-text: says that the web keeps the main team', () => {
+    expect(main('en')).toContain('<li>Your main team, if you pick one or your linked app has one.</li>');
+    expect(main('es')).toContain('<li>Tu equipo main, si eliges uno o tu app vinculada tiene uno.</li>');
   });
 
   it('SGG-leave: says what connecting start.gg keeps, who sees it, and that Disconnect deletes it', () => {

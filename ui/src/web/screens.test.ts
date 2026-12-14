@@ -27,6 +27,7 @@ import type { Choices, Import, Me } from './server';
 import RivalList from '../components/RivalList.svelte';
 import RivalPanel from '../components/RivalPanel.svelte';
 import Sharing from './Sharing.svelte';
+import Notice from '../components/Notice.svelte';
 import ModeMenu from '../components/ModeMenu.svelte';
 import StartggBox from '../components/StartggBox.svelte';
 import Strip from './Strip.svelte';
@@ -34,6 +35,7 @@ import Updating from './Updating.svelte';
 import webSource from './Web.svelte?raw';
 import appSource from '../App.svelte?raw';
 import aboutSource from '../components/AboutDialog.svelte?raw';
+import historySource from '../screens/History.svelte?raw';
 import homeSource from '../screens/Home.svelte?raw';
 import { en } from '../lib/i18n/en';
 import { es } from '../lib/i18n/es';
@@ -204,10 +206,10 @@ describe('WEB-screens: around the journal', () => {
     expect(both(Profile, { me, nowMs: NOW, busy: false, onpress: none, onchoose: none, onshare: none, onopen: none, onabout: none, linkFailed: false, onunlink: none }).en).toMatch(/312 of 1,000 games[^]*Disconnect/);
   });
 
-  it('WEB-screens: updating', () => {
+  it('REC-words: updating', () => {
     expect(both(Updating, {})).toEqual({
-      en: 'Updating your journal…\nThis takes a few seconds and you won’t lose any games.',
-      es: 'Actualizando tu diario…\nTarda unos segundos y no vas a perder ninguna partida.',
+      en: 'Updating your journal…\nThis can take a minute and you won’t lose any games.',
+      es: 'Actualizando tu diario…\nPuede tardar un minuto y no vas a perder ninguna partida.',
     });
   });
 
@@ -243,7 +245,7 @@ describe('LINK-shown: linking the two apps', () => {
   const pc = { id: '1', name: 'DESKTOP-7Q', seenAtMs: NOW - 5 * 60_000 };
   const box = (change: object) => both(LinkBox, { pcs: [], failed: false, nowMs: NOW, busy: false, onunlink: none, ...change });
   const about = (state: string, change: object = {}) =>
-    both(LinkPc, { info: { canLink: true, state, riotId: 'Name#TAG', address: null, failed: null, ...change }, busy: false, onlink: none, oncancel: none, onunlink: none });
+    both(LinkPc, { info: { canLink: true, state, riotId: 'Name#TAG', address: null, failed: null, past: { getting: null, importMore: false }, ...change }, busy: false, onlink: none, oncancel: none, onunlink: none });
   const question = (change: object = {}) => ({ riotId: 'Name#TAG', late: false, busy: false, onyes: none, onno: none, ...change });
 
   it('LINK-shown: Profile with nothing linked, and ONE-fail when it did not go through', () => {
@@ -319,8 +321,8 @@ describe('LINK-shown: linking the two apps', () => {
   });
 
   it('LINK-shown: About, not linked, refused, and what can go wrong', () => {
-    const en = 'Link to journalko.com\nInvite-only for now. Once linked, the app sends which games make up each set, your training sessions (when, how long, characters and fuse) and your start.gg profile, if you connected it.\nLink';
-    const es = 'Vincular con journalko.com\nSolo con invitación por ahora. Al vincular, la app envía qué partidas forman cada set, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse) y tu perfil de start.gg, si lo conectaste.\nVincular';
+    const en = 'Link to journalko.com\nInvite-only for now. Once linked, the app sends which games make up each set, your training sessions (when, how long, characters and fuse), your main team and your start.gg profile, if you connected it. It gets the games your account has and this PC doesn\'t, with your rivals\' names. Unlink deletes them from here.\nLink';
+    const es = 'Vincular con journalko.com\nSolo con invitación por ahora. Al vincular, la app envía qué partidas forman cada set, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse), tu equipo main y tu perfil de start.gg, si lo conectaste. Recibe las partidas que tu cuenta tiene y esta PC no, con los nombres de tus rivales. Al desvincular se borran de aquí.\nVincular';
     expect(about('none')).toEqual({ en, es });
     expect(about('refused')).toEqual({ en: `${en}\nThis PC isn't linked anymore.`, es: `${es}\nEsta PC ya no está vinculada.` });
     expect(about('none', { failed: 'late' })).toEqual({
@@ -341,6 +343,29 @@ describe('LINK-shown: linking the two apps', () => {
     });
     expect(about('linking')).toEqual({ en: 'Link to journalko.com\nLinking…', es: 'Vincular con journalko.com\nVinculando…' });
     expect(aboutSource).toContain('onLinkChanged(() => readLink())');
+  });
+
+  it('PST-notice: About says how far the past games are, and that older ones can be imported', () => {
+    const past = (getting: object | null, importMore: boolean) => ({ past: { getting, importMore } });
+    expect(about('linked', past({ have: 340, of: 1835 }, true))).toEqual({
+      en: 'Linked to Name#TAG\nUnlink\nGetting your past games: 340 of 1,835',
+      es: 'Vinculada con Name#TAG\nDesvincular\nTrayendo tus partidas anteriores: 340 de 1,835',
+    });
+    expect(about('linked', past(null, true))).toEqual({
+      en: 'Linked to Name#TAG\nUnlink\nWant your older games too? Import them from Profile on journalko.com.',
+      es: 'Vinculada con Name#TAG\nDesvincular\n¿Quieres también las más viejas? Impórtalas desde Perfil en journalko.com.',
+    });
+    // Reading the link again would ask the site, once for every few games.
+    expect(aboutSource).toContain('onPastGames((past) => link && past && (link = { ...link, past }))');
+  });
+
+  it('PST-notice: the line says how many came, over Home and over the list in History', () => {
+    const line = (text: string) => both(Notice, { text, button: t().gotIt, onbutton: none });
+    expect(line(en.pastGamesIn(1835)).en).toBe('1,835 past games from journalko.com are in. Your stats count them now. Got it');
+    expect(es.pastGamesIn(835)).toBe('Ya están 835 partidas anteriores de journalko.com. Tus estadísticas ya las cuentan.');
+    expect(appSource).toContain('{#if shell?.pastGames}<Notice text={t().pastGamesIn(shell.pastGames)} button={t().gotIt} onbutton={hidePastGames} />{/if}');
+    expect(appSource).toMatch(/<Home \{pastGames\} [^]*<History\s+bind:this=\{history\}\s+\{pastGames\}/);
+    for (const screen of [homeSource, historySource]) expect(screen).toContain('{@render pastGames()}');
   });
 
   it('LINK-shown: About, linked and waiting for a game', () => {
@@ -623,6 +648,28 @@ describe('TRN: a set from a tournament', () => {
     const turns = rows({ row: row([tuco]), place: 'turns' });
     expect(turns.replace(/<[^>]+>/g, '')).toContain('Cup · Losers R3');
     expect(turns).not.toMatch(/class="ln|12:00/);
+  });
+
+  const home = (tourneys?: object[], change = {}) => rows({ row: row(tourneys ?? [], change), tight: true, compact: false, tag: 'Last set' });
+
+  it('HOM-tourney: Home says the series and the round under the name, and keeps the line, the tag and the time', () => {
+    const said = (body: string) => body.match(/<small class="tourney[^>]*>(.*?)<\/small>/s)?.[1].replace(/<[^>]+>/g, '');
+    const won = mark(5, 'Cup #7', 'Cup', 'Winners Round 2');
+    const body = home([won]);
+    expect(said(body)).toBe('Cup · Winners R2');
+    expect(body.indexOf('Bo')).toBeLessThan(body.indexOf('tourney'));
+    for (const stays of [/class="ln/, /Last set/, /class="when/]) expect(body).toMatch(stays);
+    expect(said(home([won, open]))).toBe('Cup + Open');
+    expect(said(home([won, mark(7, 'Cup #7', 'Cup', 'Grand Final')]))).toBe('Cup · Winners R2 + Grand Final');
+    expect(said(home([mark(5, 'Cup #7', 'Cup', '')]))).toBe('Cup');
+    expect(said(home([won], { theirNames: [], theirIds: [] }))).toBe('Cup · Winners R2');
+  });
+
+  it('HOM-plain: any other set on Home, and any other list, is as it was', () => {
+    expect(home()).not.toMatch(/tourney|class="who/);
+    expect(rows({ row: row([tuco]), compact: false })).not.toMatch(/tourney|class="who/);
+    const phoneRow = { row: row([tuco]), tight: true, compact: true, dated: true };
+    expect(rows(phoneRow)).toBe(rows({ ...phoneRow, tight: false }));
   });
 
   it('TRN-set: each bracket set has its line, its link and its way out', () => {

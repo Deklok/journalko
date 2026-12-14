@@ -104,8 +104,14 @@ impl Runtime {
             }
         } else {
             journal_of(&mut self.journal)?.set_summary_state(game, job_summary_state(&state))?;
+            self.note_given_up(&state);
         }
         Ok(())
+    }
+
+    /// The site may have the stats this PC does not get.
+    fn note_given_up(&mut self, state: &FetchState) {
+        self.past_due |= matches!(state, FetchState::GaveUp(_));
     }
 
     /// Puts a finished game's summary into the journal.
@@ -154,6 +160,7 @@ impl Runtime {
                 // The journal first: an error there must not cost a counted attempt.
                 journal_of(&mut self.journal)?.set_summary_state(&job.game, job_summary_state(&state))?;
                 self.state.save_job(&job.game, &state)?;
+                self.note_given_up(&state);
             }
             if start {
                 return Ok(Some(FetchOrder { game: job.game, region: job.region }));

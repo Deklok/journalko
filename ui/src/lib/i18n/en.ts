@@ -3,10 +3,13 @@
 
 type Span = '7d' | '30d' | 'all';
 
+// The same in both languages.
+export const fmt = (n: number) => n.toLocaleString('en-US');
+
 export const en = {
   tabs: { home: 'Home', history: 'History', characters: 'Characters', training: 'Training', rivals: 'Rivals', profile: 'Profile' },
   tabsLabel: 'Tabs',
-  trackingSince: (date: string) => `Tracking since ${date}`,
+  trackingSince: (date: string) => `Games since ${date}`,
   accounts: 'Accounts',
   reportBug: 'Report a bug',
   language: 'Language',
@@ -202,6 +205,7 @@ export const en = {
   noSetsAgainstPlayer: 'No sets against this player in the journal.',
 
   startupText: 'Journal starts with Windows, so no session is missed.',
+  pastGamesIn: (n: number) => `${fmt(n)} past games from journalko.com are in. Your stats count them now.`,
   turnOff: 'Turn off',
   close: 'Close',
   firstTitle: 'Before you start',
@@ -230,7 +234,7 @@ export const en = {
   sourceCode: 'Source code:',
   downloadPage: 'Download page:',
   linkTitle: 'Link to journalko.com',
-  linkWhat: 'Invite-only for now. Once linked, the app sends which games make up each set, your training sessions (when, how long, characters and fuse) and your start.gg profile, if you connected it.',
+  linkWhat: 'Invite-only for now. Once linked, the app sends which games make up each set, your training sessions (when, how long, characters and fuse), your main team and your start.gg profile, if you connected it. It gets the games your account has and this PC doesn\'t, with your rivals\' names. Unlink deletes them from here.',
   link: 'Link',
   unlink: 'Unlink',
   linkAsking: 'Finish in your browser: press "Yes, link it" there.',
@@ -243,6 +247,8 @@ export const en = {
   // "Linked to <Riot ID>"
   linkedTo: ['Linked to ', ''],
   linkWaiting: ['Linked to ', '. Waiting for a game from that account.'],
+  gettingPast: (have: number, of: number) => `Getting your past games: ${fmt(have)} of ${fmt(of)}`,
+  importMore: 'Want your older games too? Import them from Profile on journalko.com.',
   linkRefused: "This PC isn't linked anymore.",
 
   feedbackTitle: 'Report a bug',
@@ -396,7 +402,7 @@ export const en = {
     unreachable: 'Can’t reach JournalKO right now.',
     retry: 'Try again',
     updatingTitle: 'Updating your journal…',
-    updatingText: 'This takes a few seconds and you won’t lose any games.',
+    updatingText: 'This can take a minute and you won’t lose any games.',
   },
 };
 

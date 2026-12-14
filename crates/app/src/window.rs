@@ -1,7 +1,11 @@
-use std::{ffi::OsString, sync::Mutex, time::Instant};
+use std::{
+    ffi::OsString,
+    sync::{Mutex, PoisonError},
+    time::Instant,
+};
 
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::runtime::{Clock, ShiftedClock, SystemClock};
 
@@ -55,7 +59,31 @@ fn shot_clock_script(overridden: bool, value: Option<OsString>) -> Result<Option
     )))
 }
 
+/// When the link was last told that the player is back at the window (UTC ms).
+static LAST_LOOK: Mutex<Option<i64>> = Mutex::new(None);
+/// The link is told at most this often: each time is a question to the site.
+const LOOK_EVERY_MS: i64 = 60_000;
+
+/// Whether the link is told now, which is then the last time.
+fn may_look(last: &mut Option<i64>, now_ms: i64) -> bool {
+    // A clock set back ends the wait.
+    let may = last.is_none_or(|at| !(at..at + LOOK_EVERY_MS).contains(&now_ms));
+    if may {
+        *last = Some(now_ms);
+    }
+    may
+}
+
+/// What was done on the web is asked for when the player is back.
+fn looked(app: &AppHandle) {
+    if may_look(&mut LAST_LOOK.lock().unwrap_or_else(PoisonError::into_inner), SystemClock.now().0) {
+        crate::worker::poke(app, crate::link::Wake::Looked);
+        crate::worker::poke(app, crate::past_games::Wake::Looked);
+    }
+}
+
 pub fn open_or_focus(app: &AppHandle) -> tauri::Result<()> {
+    looked(app);
     if let Some(window) = app.get_webview_window(LABEL) {
         window.unminimize()?;
         window.show()?;
@@ -73,7 +101,7 @@ pub fn open_or_focus(app: &AppHandle) -> tauri::Result<()> {
         Err(e) => crate::applog::error(&e),
     }
     let (focused, focusable, on_top) = opening(crate::folders::overridden_from_env());
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
         .title("JournalKO")
         .focused(focused)
         .focusable(focusable)
@@ -85,6 +113,12 @@ pub fn open_or_focus(app: &AppHandle) -> tauri::Result<()> {
             NewWindowResponse::Deny
         })
         .build()?;
+    let focused_in = app.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Focused(true)) {
+            looked(&focused_in);
+        }
+    });
 
     match app.try_state::<OpenTimer>() {
         Some(timer) => *timer.0.lock().unwrap() = Some((started, false)),
@@ -128,6 +162,14 @@ mod tests {
         // ui/src/App.svelte puts the list beside the set from 1,100 px; the window opens with room to spare.
         assert_eq!(DEFAULT_SIZE, (1320.0, 820.0));
         assert!(DEFAULT_SIZE.0 > 1100.0);
+    }
+
+    #[test]
+    fn one_focus_coming_back_to_the_window_asks_the_site_once_a_minute_at_most() {
+        let mut last = None;
+        let at = |seconds: i64| 1_800_000_000_000 + seconds * 1000;
+        let asks = [0, 20, 59, 61, 100, 121, -5].map(|seconds| may_look(&mut last, at(seconds)));
+        assert_eq!(asks, [true, false, false, true, false, true, true]);
     }
 
     #[test]

@@ -12,12 +12,14 @@ use journal_core::ids::{GameId, LogTime, SeriesId};
 use journal_core::machine::set::{ClosedSet, SetEnd};
 use journal_core::machine::tracker::{Story, StoryKind};
 use journal_core::sets::{continues, SetGame, SET_GAP_S};
+use journal_core::summary::GameRecord;
 
 use crate::journal::{AnomalyClass, Journal, LabRow, TourneyRow};
 use crate::record::record_game;
 use crate::{Result, StoreError};
 
-/// The one run of a journal that has no log.
+/// The one run of a journal that has no log. On a PC it holds the past games: it sorts after every run of a log (`run-…`),
+/// so it says nothing of those without a clue.
 const RUN: &str = "web";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +85,16 @@ fn feed_one(j: &mut Journal, last: Option<&SetGame>, m: &ApiMatch, told: Option<
             SeriesId(game.0.clone())
         }
     };
-    let index = j.games_in(&series)? + 1;
+    tell(j, m, &series)?;
+    let me = m.record.me.players.iter().find(|p| p.is_self);
+    let me = me.ok_or_else(|| StoreError::Other("a match with no own player".into()))?.puuid.clone();
+    record(j, m.record.clone(), &series, &me)
+}
+
+/// What a log would have told of the match, as the last game of `series`.
+pub(crate) fn tell(j: &mut Journal, m: &ApiMatch, series: &SeriesId) -> Result<()> {
+    let game = &m.record.game;
+    let index = j.games_in(series)? + 1;
     let (started, ended) = (LogTime(m.started_ms), LogTime(m.ended_ms));
     let stories = [
         (started, StoryKind::GameStarted { series: series.clone(), game: game.clone(), index, picks: m.picks.clone() }),
@@ -93,11 +104,13 @@ fn feed_one(j: &mut Journal, last: Option<&SetGame>, m: &ApiMatch, told: Option<
     for (ord, (at, kind)) in (0..).zip(stories) {
         j.apply(RUN, m.started_ms, ord, &Story { at, kind }, AnomalyClass::Tracking)?;
     }
-    let me = m.record.me.players.iter().find(|p| p.is_self);
-    let me = me.ok_or_else(|| StoreError::Other("a match with no own player".into()))?.puuid.clone();
-    let mut record = m.record.clone();
+    Ok(())
+}
+
+/// Records a game of `series`. `me`: the own player, as `record` has them.
+pub(crate) fn record(j: &mut Journal, mut record: GameRecord, series: &SeriesId, me: &str) -> Result<()> {
     record.series = series.clone();
-    record_game(j, &game, &series, &record, &me, &|j, id| j.stored_record(id))
+    record_game(j, &record.game, series, &record, me, &|j, id| j.stored_record(id))
 }
 
 fn joins(last: &SetGame, game: &SetGame, told: Option<bool>) -> bool {
@@ -116,11 +129,16 @@ fn close_sets(j: &mut Journal, over: impl Fn(LogTime) -> bool) -> Result<bool> {
         if !over(ended) {
             continue;
         }
-        let kind = StoryKind::SetClosed(ClosedSet { series, end: SetEnd::AfterGame, games: Vec::new() });
-        j.apply(RUN, ended.0, 0, &Story { at: ended, kind }, AnomalyClass::Tracking)?;
+        close_set(j, series, ended)?;
         closed = true;
     }
     Ok(closed)
+}
+
+/// `ended`: when its last game was over.
+pub(crate) fn close_set(j: &mut Journal, series: SeriesId, ended: LogTime) -> Result<()> {
+    let kind = StoryKind::SetClosed(ClosedSet { series, end: SetEnd::AfterGame, games: Vec::new() });
+    j.apply(RUN, ended.0, 0, &Story { at: ended, kind }, AnomalyClass::Tracking)
 }
 
 /// Training games, which no match says anything of: `put` go in or replace what was there, `gone` go out.

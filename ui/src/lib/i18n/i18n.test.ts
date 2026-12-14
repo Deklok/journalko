@@ -18,7 +18,7 @@ describe('I18N-keys', () => {
 
   it('I18N-keys: the worked example reads Spanish', () => {
     expect(es.outcome.win).toBe('VICTORIA');
-    expect(es.trackingSince('20 nov 2025')).toBe('Registrando desde el 20 nov 2025');
+    expect(es.trackingSince('20 nov 2025')).toBe('Partidas desde el 20 nov 2025');
     expect(es.noGamesWith('Lux', '7d')).toBe('Sin partidas con Lux en los últimos 7 días.');
     expect(es.firstLegal).toBe(en.firstParagraphs[0]);
   });

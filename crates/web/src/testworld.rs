@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::pin;
 use std::rc::Rc;
-use std::task::{Context, Poll, Waker};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
 
 use journal_store::db::{Db, Row, Value};
 use journal_store::{Result, StoreError};
@@ -22,12 +24,23 @@ use crate::sample::match_json;
 
 pub const NOW_S: i64 = 1_797_000_000;
 
-/// Runs `work` to its end. Nothing here ever waits.
+struct Woken(AtomicBool);
+
+impl Wake for Woken {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Runs `work` to its end.
 pub fn block_on<T>(work: impl Future<Output = T>) -> T {
-    let mut work = pin!(work);
-    match work.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(done) => done,
-        Poll::Pending => panic!("it waits for something that never comes"),
+    let woken = Arc::new(Woken(AtomicBool::new(false)));
+    let (waker, mut work) = (Waker::from(Arc::clone(&woken)), pin!(work));
+    loop {
+        match work.as_mut().poll(&mut Context::from_waker(&waker)) {
+            Poll::Ready(done) => return done,
+            Poll::Pending => assert!(woken.0.swap(false, Ordering::Relaxed), "it waits for something that never comes"),
+        }
     }
 }
 
@@ -86,10 +99,30 @@ pub enum Slow {
     ToAnswer,
 }
 
+/// How kept matches are read.
+#[derive(Default)]
+pub struct Reads {
+    /// Each read waits once, and one of these, longer.
+    pub wait: bool,
+    pub late: Vec<String>,
+    /// The next read of this one fails.
+    pub fails: Option<String>,
+    pub waiting: usize,
+    /// The most that waited at once.
+    pub most: usize,
+}
+
 /// Pending once.
 async fn a_while() {
     let mut waited = false;
-    std::future::poll_fn(|_| if std::mem::replace(&mut waited, true) { Poll::Ready(()) } else { Poll::Pending }).await;
+    std::future::poll_fn(|context| {
+        if std::mem::replace(&mut waited, true) {
+            return Poll::Ready(());
+        }
+        context.waker().wake_by_ref();
+        Poll::Pending
+    })
+    .await;
 }
 
 pub struct Inner {
@@ -103,6 +136,7 @@ pub struct Inner {
     /// When the gate let calls to Riot out, and how many.
     pub calls_out: RefCell<Vec<(i64, usize)>>,
     pub kept: RefCell<BTreeMap<String, String>>,
+    pub reads: RefCell<Reads>,
     /// Runs once, while a match is being kept.
     pub while_keeping: RefCell<Option<Meanwhile>>,
     /// Runs once, while matches are being dropped.
@@ -142,6 +176,7 @@ impl World {
             startgg: RefCell::default(),
             calls_out: RefCell::default(),
             kept: RefCell::default(),
+            reads: RefCell::default(),
             while_keeping: RefCell::default(),
             while_dropping: RefCell::default(),
             slow_index: RefCell::default(),
@@ -420,6 +455,21 @@ impl Host for World {
     }
 
     async fn kept_match(&self, id: &str) -> Result<Option<String>> {
+        if self.reads.borrow().wait {
+            {
+                let reads = &mut *self.reads.borrow_mut();
+                reads.waiting += 1;
+                reads.most = reads.most.max(reads.waiting);
+            }
+            let times = if self.reads.borrow().late.iter().any(|late| late == id) { 9 } else { 1 };
+            for _ in 0..times {
+                a_while().await;
+            }
+            self.reads.borrow_mut().waiting -= 1;
+        }
+        if self.reads.borrow_mut().fails.take_if(|fails| fails == id).is_some() {
+            return Err(StoreError::Other("the read failed".into()));
+        }
         Ok(self.kept.borrow().get(id).cloned())
     }
 

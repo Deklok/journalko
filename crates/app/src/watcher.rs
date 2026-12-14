@@ -2,6 +2,7 @@
 //! helper threads. Fetch results carry the generation of the `Runtime` that started them. A supervisor
 //! catches panics and errors, tells the tray, backs off and starts a new `Runtime` from disk.
 
+use std::mem::discriminant;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -16,6 +17,7 @@ use journal_core::machine::run::RunRegion;
 use journal_core::region::RegionKey;
 use journal_sources::riot::{FetchResult, Riot, RiotHttp};
 use journal_sources::tail::IDLE_POLL_MS;
+use journal_store::past::Went;
 use journal_store::paths::DataDir;
 use journal_store::rawfiles::write_if_absent;
 use journal_store::runlog::{RunLog, RunSink};
@@ -51,6 +53,10 @@ impl WatcherHandle {
 
     pub fn put_marks(&self) {
         let _ = self.tx.send(Msg::Wake(Wake::Marks));
+    }
+
+    pub fn settle_past(&self) {
+        let _ = self.tx.send(Msg::Wake(Wake::Past));
     }
 }
 
@@ -387,7 +393,8 @@ fn accept(msg: Msg, generation: u64, data: &DataDir) -> Option<Wake> {
     }
 }
 
-/// Several queued plain wakes (a log, a lockfile, a timer) do the same work, so they become one; so do several for the marks.
+/// Several queued plain wakes (a log, a lockfile, a timer) do the same work, so they become one; so do several for the marks, and for
+/// the past games.
 /// Fetch results and rebuild requests are all kept, in order.
 fn collapse(first: Msg, rx: &Receiver<Msg>, generation: u64, data: &DataDir) -> Vec<Wake> {
     fn plain(wake: &Wake) -> bool {
@@ -396,8 +403,8 @@ fn collapse(first: Msg, rx: &Receiver<Msg>, generation: u64, data: &DataDir) -> 
     let mut wakes: Vec<Wake> = accept(first, generation, data).into_iter().collect();
     while let Ok(msg) = rx.try_recv() {
         if let Some(wake) = accept(msg, generation, data) {
-            let marks = |wake: &Wake| matches!(wake, Wake::Marks);
-            if !(plain(&wake) && wakes.iter().any(plain) || marks(&wake) && wakes.iter().any(marks)) {
+            let is_again = matches!(wake, Wake::Marks | Wake::Past) && wakes.iter().any(|other| discriminant(other) == discriminant(&wake));
+            if !is_again && !(plain(&wake) && wakes.iter().any(plain)) {
                 wakes.push(wake);
             }
         }
@@ -478,6 +485,10 @@ fn log_event(event: &Event) {
         }
         Event::NamesCaptured { game, names } => applog::info(&format!("names captured: game {}, {names} names", game.0)),
         Event::Rebuilt { runs, ms } => applog::info(&format!("rebuild: {runs} runs read in {ms} ms")),
+        Event::PastGames(Went { new, filled, clashes }) => applog::info(&format!(
+            "past games: {new} this PC never saw, {filled} that got their stats, {clashes} players two games disagree on"
+        )),
+        Event::PastKept { count } => applog::warn(&format!("past games of another link that could not be removed: {count}")),
         Event::FetchAnomaly { game, state, input } => {
             applog::warn(&format!("fetch machine anomaly: game {} state {state} input {input}", game.0));
         }

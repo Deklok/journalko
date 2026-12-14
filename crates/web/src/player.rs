@@ -80,6 +80,7 @@ impl<H: Host> Player<H> {
             }
             Act::View { name, args, lang } => self.view(name, args, lang.as_deref()),
             Act::MainTeam { team } => self.set_main_team(team),
+            Act::AppMainTeam { team } => self.main_team_of_app(team.as_deref()),
             Act::Public { what, choices, who, forgotten, lang } => {
                 let who = self.without_forgotten(what, choices, who, forgotten).await?;
                 self.public(what, choices, &who, lang.as_deref())
@@ -109,6 +110,7 @@ impl<H: Host> Player<H> {
                 self.me()
             }
             Act::Share(share) => self.share(share),
+            Act::PastGames(ask) => self.past_games(ask).await,
             Act::Disconnect => self.leave(&call.player).await.map(|()| Value::Null),
             Act::Scrub { player, alias } => self.scrub(player, alias).await.map(|()| Value::Null),
         }
@@ -126,7 +128,7 @@ impl<H: Host> Player<H> {
             self.await_game(game, *ended_ms)?;
         }
         // A number that moves on: work that read it before this call must not take the mark away.
-        self.set("check_sets", self.number("check_sets")?.unwrap_or(0) + 1)?;
+        self.count_up("check_sets")?;
         self.host.wake(self.host.now_ms()).await
     }
 
@@ -205,7 +207,7 @@ impl<H: Host> Player<H> {
             "import": self.import_progress()?,
             "training": self.has_lab()?,
             "checkedAtMs": self.number("polled_at")?,
-            "rev": self.number("rev")?.unwrap_or(0),
+            "rev": self.rev()?,
         });
         if self.host.has_startgg() && self.alive()? {
             me["startgg"] = json!(Marks(self).shown()?);
@@ -270,7 +272,7 @@ impl<H: Host> Player<H> {
     /// Only a team with games can be the main one.
     fn set_main_team(&self, team: &str) -> Result<Value> {
         let known = match self.reader()? {
-            Some(reader) => reader.resolve_main(Some(team))?.as_deref() == Some(team),
+            Some(reader) => reader.has_team(team)?,
             None => false,
         };
         if !known {
@@ -279,6 +281,21 @@ impl<H: Host> Player<H> {
         self.set("main_team", team)?;
         self.changed()?;
         Ok(Value::Null)
+    }
+
+    /// Kept also for a team with no games here, and while the journal is being rebuilt: the app may have more games.
+    fn main_team_of_app(&self, told: Option<&str>) -> Result<Value> {
+        if !self.alive()? {
+            return Ok(Value::Null);
+        }
+        let holds = self.meta("main_team")?;
+        if let Some(team) = told.filter(|team| holds.as_deref() != Some(*team)) {
+            self.in_batch(|| {
+                self.set("main_team", team)?;
+                self.changed()
+            })?;
+        }
+        Ok(json!({ "team": told.or(holds.as_deref()) }))
     }
 
     /// What reads the journal; `None` while it is being rebuilt. A set that is over is closed first.
@@ -320,9 +337,17 @@ impl<H: Host> Player<H> {
         Ok(self.meta("rebuild")?.as_deref() == Some("running") || self.journal().is_none())
     }
 
-    /// The page asks for its views again when this moves on.
+    pub(crate) fn rev(&self) -> Result<i64> {
+        Ok(self.number("rev")?.unwrap_or(0))
+    }
+
+    /// The page asks for its views again when this moves on, and a linked PC for the list of games.
     pub(crate) fn changed(&self) -> Result<()> {
-        self.set("rev", self.number("rev")?.unwrap_or(0) + 1)
+        self.count_up("rev")
+    }
+
+    pub(crate) fn count_up(&self, key: &str) -> Result<()> {
+        self.set(key, self.number(key)?.unwrap_or(0) + 1)
     }
 
     pub(crate) fn put_name(&self, player: &str, name: &str, at: i64) -> Result<()> {

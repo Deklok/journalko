@@ -40,6 +40,11 @@ impl DataDir {
         self.root.join("raw").join("summaries")
     }
 
+    /// What came from the linked web account (`past`). Made by the first download.
+    pub fn past(&self) -> PathBuf {
+        self.root.join("raw").join("past")
+    }
+
     pub fn journal_db(&self) -> PathBuf {
         self.root.join("journal.db")
     }

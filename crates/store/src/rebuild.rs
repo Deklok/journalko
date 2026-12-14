@@ -1,9 +1,13 @@
 //! Rebuilds `journal.db` from the run logs and the raw summaries, through the same code the live app uses.
 
+use std::collections::HashSet;
+
 use journal_core::ids::{GameId, LogTime};
+use journal_core::machine::tracker::StoryKind;
 use journal_core::roster::Roster;
 
 use crate::journal::{AnomalyClass, Journal};
+use crate::past;
 use crate::paths::DataDir;
 use crate::pipeline::{apply_names, apply_summary, settle_jobs, Pipeline};
 use crate::runlog::{run_files, Record, RunReader};
@@ -15,6 +19,8 @@ pub fn rebuild(data: &DataDir, state: &StateDb) -> Result<Journal> {
     let identities = state.identities()?;
     let roster = Roster::bundled();
     let mut journal = Journal::create_unmarked(&data.journal_db())?;
+    // The games of the sets that turned out to be training.
+    let mut dropped = HashSet::new();
     journal.batch(|j| {
         for path in run_files(&data.logs())? {
             let run = path
@@ -35,12 +41,13 @@ pub fn rebuild(data: &DataDir, state: &StateDb) -> Result<Journal> {
             // The iterator borrows the reader, so take the header's time first.
             let opened_at = reader.header().opened_at;
             for record in reader.by_ref() {
-                match record {
-                    Record::Line { end, text } => {
-                        pipeline.line(j, end, &text)?;
-                    }
-                    Record::Closed { at, .. } => {
-                        pipeline.closed(j, at)?;
+                let stories = match record {
+                    Record::Line { end, text } => pipeline.line(j, end, &text)?,
+                    Record::Closed { at, .. } => pipeline.closed(j, at)?,
+                };
+                for story in stories {
+                    if let StoryKind::SetDropped { games, .. } = story.kind {
+                        dropped.extend(games.into_iter().map(|game| game.0));
                     }
                 }
             }
@@ -78,6 +85,9 @@ pub fn rebuild(data: &DataDir, state: &StateDb) -> Result<Journal> {
         }
 
         settle_jobs(j, data, &state.all_jobs()?, &identities, &roster)?;
+        if let Some(past) = past::of_link(data, state)?.and_then(|found| found.past) {
+            past::put_in(j, data, &past, std::mem::take(&mut dropped), state, &roster)?;
+        }
         // Only a finished rebuild is marked complete, in the same transaction as its data.
         j.mark_complete()
     })?;

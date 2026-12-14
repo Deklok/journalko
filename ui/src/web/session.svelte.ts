@@ -106,6 +106,7 @@ export async function shellView(): Promise<ShellView> {
     status: '',
     statusKind: 'watching',
     firstStartNotice: false,
+    pastGames: 0,
     canFeedback: false,
     trouble: null,
     update: null,

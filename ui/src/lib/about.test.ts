@@ -69,7 +69,7 @@ describe('About', () => {
   });
 
   it('WSG-hidden: Link is there after five clicks on the version, and always once it was used', () => {
-    const link = (over: Partial<LinkInfo> = {}): LinkInfo => ({ canLink: true, state: 'none', riotId: null, address: null, failed: null, ...over });
+    const link = (over: Partial<LinkInfo> = {}): LinkInfo => ({ canLink: true, state: 'none', riotId: null, address: null, failed: null, past: { getting: null, importMore: false }, ...over });
     expect([0, 4, 5, 6].map((clicks) => showsLink(link(), clicks))).toEqual([false, false, true, true]);
     for (const state of ['asking', 'linking', 'waiting', 'linked', 'refused'] as const) expect(showsLink(link({ state }), 0), state).toBe(true);
     expect(showsLink(link({ failed: 'late' }), 0), 'it says why').toBe(true);
@@ -78,8 +78,13 @@ describe('About', () => {
   });
 
   it('WSG-texts: what goes online for start.gg is said where the app is linked', () => {
-    expect(en.linkWhat).toContain('and your start.gg profile, if you connected it.');
-    expect(es.linkWhat).toContain('y tu perfil de start.gg, si lo conectaste.');
+    expect(en.linkWhat).toContain(', your main team and your start.gg profile, if you connected it.');
+    expect(es.linkWhat).toContain(', tu equipo main y tu perfil de start.gg, si lo conectaste.');
+  });
+
+  it('PST-notice: what a linked app gets, and that Unlink deletes it, is said before linking', () => {
+    expect(en.linkWhat).toContain("It gets the games your account has and this PC doesn't, with your rivals' names. Unlink deletes them from here.");
+    expect(es.linkWhat).toContain('Recibe las partidas que tu cuenta tiene y esta PC no, con los nombres de tus rivales. Al desvincular se borran de aquí.');
   });
 
   it('ABOUT-open: Escape in a dialog does not reach the screen behind it', () => {

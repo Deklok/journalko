@@ -1,6 +1,7 @@
 //! Builds the generated large data folder (1,500 sets, 5,000 games, 40 teams) with a rebuilt
 //! journal, for measuring the screens at scale: `cargo run -p journal-store --release --example big_data_dir -- <empty folder>`.
 //! With `--split` after the folder, the last third of its days is played by a second account.
+//! `--sets <n> --games <n>` writes another number of them.
 //! `--lang en|es` stores the app's language in `state.db`.
 //! `--showcase <player name>` writes the journal for the download page's screenshots: that name for the player,
 //! made-up gamer tags for opponents, and the 90 days ending at the last UTC midnight before now (or before
@@ -11,6 +12,8 @@
 
 #[path = "../tests/common/big.rs"]
 mod big;
+#[path = "../tests/common/brackets.rs"]
+mod brackets;
 
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -26,6 +29,9 @@ fn main() {
     let out = std::env::args().nth(1).expect("usage: big_data_dir <empty folder> [--split] [--showcase <player name> [--now-ms <ms>] [--live <empty folder>]] [--lang en|es]");
     let split = std::env::args().any(|a| a == "--split");
     let mut spec = if split { FULL_SPLIT } else { FULL };
+    let number = |name: &str| std::env::args().skip_while(|a| a != name).nth(1).map(|n| n.parse().expect("a number of sets or games"));
+    spec.sets = number("--sets").unwrap_or(spec.sets);
+    spec.games = number("--games").unwrap_or(spec.games);
     let mut live_at_ms = None;
     if let Some(player) = std::env::args().skip_while(|a| a != "--showcase").nth(1) {
         let now_ms = match std::env::args().skip_while(|a| a != "--now-ms").nth(1) {
@@ -59,6 +65,7 @@ fn main() {
     let started = Instant::now();
     drop(rebuild(&data, &state).unwrap());
     let rebuild_ms = started.elapsed().as_millis();
+    brackets::mark(&data);
     eprintln!(
         "sets {}, games {} ({} pending), written in {write_ms} ms, rebuild {rebuild_ms} ms, into {out}",
         counts.sets, counts.games, counts.pending

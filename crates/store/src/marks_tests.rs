@@ -133,6 +133,56 @@ fn wsg_mark_the_set_that_fits_gets_the_bracket_set() {
     assert_eq!((shown.profile.as_str(), shown.sets, shown.tourneys, shown.looking, shown.trouble), ("start.gg/user/a1b2c3d4", 1, 1, false, false));
 }
 
+/// A week after a set, which is looked for.
+fn a_week_later() -> Here {
+    let here = Here::new(T + 7 * DAY);
+    here.plays("a", T, "ww", true);
+    here
+}
+
+/// Reads pages until it has to wait: which ones, and for how many minutes it then waits.
+fn read_on(here: &Here, pages: i64) -> (Vec<i64>, Option<i64>) {
+    let mut read = Vec::new();
+    loop {
+        match Marks(here).step().unwrap() {
+            Step::Page { began, page, .. } => {
+                read.push(page);
+                Marks(here).took_page(began, Vec::new(), pages).unwrap();
+            }
+            Step::Names { began, .. } => Marks(here).decide(began).unwrap(),
+            Step::Wait(at) => return (read, at.map(|at| (at - here.now.get()) / MIN)),
+            Step::Profile { .. } => panic!("it knows whose the profile is"),
+        }
+    }
+}
+
+#[test]
+fn sgg_rest_twenty_pages_are_read_before_a_minutes_rest() {
+    for pages in [19, 20] {
+        assert_eq!(read_on(&a_week_later(), pages), ((1..=pages).collect(), None));
+    }
+    let here = a_week_later();
+    assert_eq!(read_on(&here, 41), ((1..=20).collect(), Some(1)));
+    here.now.set(T + 7 * DAY + MIN);
+    assert_eq!(read_on(&here, 41), ((21..=40).collect(), Some(1)));
+    here.now.set(T + 7 * DAY + 2 * MIN);
+    assert_eq!(read_on(&here, 41), (vec![41], None));
+}
+
+#[test]
+fn sgg_busy_a_look_told_to_wait_goes_on_from_its_page() {
+    let here = a_week_later();
+    for page in 1..=6 {
+        let Step::Page { began, page: asked, .. } = Marks(&here).step().unwrap() else { panic!("it asks") };
+        assert_eq!(asked, page);
+        Marks(&here).took_page(began, Vec::new(), 9).unwrap();
+    }
+    assert!(Marks(&here).put_off(3 * MIN, false).unwrap());
+    assert_eq!(read_on(&here, 9), (vec![], Some(3)));
+    here.now.set(T + 7 * DAY + 3 * MIN);
+    assert_eq!(read_on(&here, 9), (vec![7, 8, 9], None));
+}
+
 #[test]
 fn wsg_mark_an_answer_for_a_look_that_is_over_is_thrown_away() {
     let here = Here::new(T + 7 * DAY);

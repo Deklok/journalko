@@ -2,6 +2,8 @@
 
 #[path = "common/big.rs"]
 mod big;
+#[path = "common/brackets.rs"]
+mod brackets;
 #[path = "common/demo.rs"]
 mod demo;
 

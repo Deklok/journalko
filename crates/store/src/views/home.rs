@@ -271,18 +271,21 @@ impl Reader {
 
     /// The stored choice when it still names a team with games or lab time, else the most played team.
     pub fn resolve_main(&self, stored: Option<&str>) -> Result<Option<String>> {
-        if let Some(team) = stored {
-            let known: Option<i64> = self
-                .conn
-                .query_row("SELECT games_won + games_lost FROM team_totals WHERE team = ?1", [team], |r| r.get(0))
-                .optional()?;
-            let labbed: bool =
-                self.conn.query_row("SELECT EXISTS(SELECT 1 FROM lab_team_totals WHERE team = ?1)", [team], |r| r.get(0))?;
-            if known.is_some_and(|games| games > 0) || labbed {
-                return Ok(Some(team.to_string()));
-            }
+        match stored {
+            Some(team) if self.has_team(team)? => Ok(Some(team.to_string())),
+            _ => Ok(self.team_totals()?.into_iter().next().map(|t| t.team)),
         }
-        Ok(self.team_totals()?.into_iter().next().map(|t| t.team))
+    }
+
+    /// Whether a team has games or lab time, which a main team needs.
+    pub fn has_team(&self, team: &str) -> Result<bool> {
+        let known: Option<i64> = self
+            .conn
+            .query_row("SELECT games_won + games_lost FROM team_totals WHERE team = ?1", [team], |r| r.get(0))
+            .optional()?;
+        let labbed: bool =
+            self.conn.query_row("SELECT EXISTS(SELECT 1 FROM lab_team_totals WHERE team = ?1)", [team], |r| r.get(0))?;
+        Ok(known.is_some_and(|games| games > 0) || labbed)
     }
 
     /// Every team played in a match: the main one first (even when it was only labbed), then the

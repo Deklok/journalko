@@ -9,6 +9,8 @@ pub mod marks;
 #[cfg(test)]
 mod marks_tests;
 #[cfg(feature = "files")]
+pub mod past;
+#[cfg(feature = "files")]
 pub mod paths;
 #[cfg(feature = "files")]
 pub mod pipeline;

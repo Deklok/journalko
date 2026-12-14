@@ -4,6 +4,7 @@ expression: report
 ---
 journal report
 sets: 33  games: 148  recorded: 60  pending: 88  log-only: 0  unreadable: 0
+past games: 0
 lab: 11 sessions, 3h 34m active
 anomalies: 0 tracking, 0 cold start, 0 summary, 0 store, 0 account
 unnamed stats: none

@@ -38,6 +38,7 @@ impl Server for &Fake {
         let body = match path {
             "link" => json!({ "key": KEY, "riotId": "Ana#LAN" }),
             "lab" => json!({ "sure": self.sure.get() }),
+            "main-team" => json!({ "team": null }),
             _ => json!({ "whose": whose, "riotId": "Ana#LAN" }),
         };
         Ok(Reply { status: self.status.get(), body: if self.status.get() == 200 { body } else { json!({ "error": "code" }) } })
@@ -83,11 +84,12 @@ fn set(id: &str, account: &str, games: &[&str], hours: i64) -> GroupedSet {
 }
 
 struct Linked<'a> {
-    _dir: tempfile::TempDir,
     state: StateDb,
     sending: Sending<&'a Fake>,
     /// What the journal has of each account.
     training: HashMap<&'static str, Vec<LabRow>>,
+    /// Last: an open file in it would keep Windows from deleting it.
+    _dir: tempfile::TempDir,
 }
 
 fn linked(fake: &Fake) -> Linked<'_> {
@@ -104,7 +106,7 @@ impl Linked<'_> {
 
     fn look_as(&mut self, sets: &[GroupedSet], now: i64, still_linked: bool) -> Option<i64> {
         let training = |account: &str| Ok(Some(self.training.get(account).cloned().unwrap_or_default()));
-        self.sending.look(&mut self.state, sets, &training, now, still_linked)
+        self.sending.look(&mut self.state, sets, &training, &|_, _| Ok(Some(true)), now, still_linked)
     }
 
     fn says(&self) -> LinkState {
@@ -223,8 +225,9 @@ fn send_diff_a_call_stays_small_whatever_there_is() {
     let ids: Vec<String> = (0..1500).map(|i| format!("a{i:035}")).collect();
     let sets: Vec<_> = ids.iter().zip(1..).map(|(id, hours)| set(id, "ana", &[id, &format!("{id}2"), &format!("{id}3")], hours)).collect();
     pc.look(&sets, NOW);
+    let calls = fake.calls.borrow();
     let sizes: Vec<(usize, usize)> =
-        fake.calls.borrow().iter().skip(1).map(|(.., body)| (body.to_string().len(), body["sets"].as_array().unwrap().len())).collect();
+        calls.iter().filter_map(|(.., body)| Some((body.to_string().len(), body.get("sets")?.as_array().unwrap().len()))).collect();
     assert!(sizes.iter().all(|(bytes, sets)| *bytes < 32 * 1024 && *sets <= 200), "{sizes:?}");
     assert_eq!(sizes.iter().map(|(_, sets)| sets).sum::<usize>(), 1500);
 }
@@ -297,7 +300,7 @@ fn send_offline_a_server_that_does_not_answer_holds_nobody_up() {
     journal.settle_accounts().unwrap();
     let (asked, held) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(())));
     let guard = held.lock().unwrap();
-    let handle = spawn(data.clone(), Slow(asked.clone(), held.clone()), || (), || ());
+    let handle = spawn(data.clone(), Slow(asked.clone(), held.clone()), || (), || (), || ());
     while asked.load(Ordering::SeqCst) == 0 {
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -357,7 +360,8 @@ fn link_out_opening_about_asks_so_it_is_true_with_nothing_to_send() {
     pc.look(&sets, NOW);
     fake.calls.take();
     assert_eq!(pc.look_as(&sets, NOW, true), None);
-    assert_eq!(fake.calls.take(), [("sets".to_string(), Some(KEY.to_string()), json!({ "sets": [] }))]);
+    let calls = [("sets", json!({ "sets": [] })), ("main-team", json!({}))].map(|(path, body)| (path.to_string(), Some(KEY.to_string()), body));
+    assert_eq!(fake.calls.take(), calls);
     assert_eq!(pc.says(), LinkState::Linked);
     fake.status.set(401);
     pc.look_as(&sets, NOW, true);
@@ -378,7 +382,7 @@ fn link_out_an_answer_that_comes_after_the_unlink_is_not_kept() {
         }
     }
     let mut sending = Sending::new(Meanwhile(&fake, RefCell::new(other)));
-    assert_eq!(sending.look(&mut pc.state, &[set("a1", "ana", &["a1"], 1)], &|_| Ok(None), NOW, false), None);
+    assert_eq!(sending.look(&mut pc.state, &[set("a1", "ana", &["a1"], 1)], &|_| Ok(None), &|_, _| Ok(None), NOW, false), None);
     assert_eq!((pc.says(), pc.state.sent(Sent::Sets).unwrap().len()), (LinkState::None, 0));
 }
 
@@ -603,7 +607,7 @@ fn lab_gone_nothing_is_taken_back_while_the_journal_is_made_again() {
     pc.look(&sets, NOW);
     fake.trained();
     for now in [NOW, NOW + 2 * MINUTE_MS] {
-        assert_eq!(pc.sending.look(&mut pc.state, &sets, &|_| Ok(None), now, false), Some(now + MINUTE_MS));
+        assert_eq!(pc.sending.look(&mut pc.state, &sets, &|_| Ok(None), &|_, _| Ok(None), now, false), Some(now + MINUTE_MS));
         assert_eq!(fake.trained().len(), 0);
     }
     assert_eq!((pc.look(&sets, NOW + 3 * MINUTE_MS), fake.trained().len()), (None, 0), "it was there all along");
@@ -627,7 +631,7 @@ fn lab_relink_an_unlink_in_the_middle_of_a_first_send_ends_it() {
     }
     let mut sending = Sending::new(Meanwhile(&fake, RefCell::new(other)));
     let games = pc.training["ana"].clone();
-    assert_eq!(sending.look(&mut pc.state, &sets, &|_| Ok(Some(games.clone())), NOW, false), None);
+    assert_eq!(sending.look(&mut pc.state, &sets, &|_| Ok(Some(games.clone())), &|_, _| Ok(None), NOW, false), None);
     let calls = fake.trained();
     assert_eq!((calls.len(), calls[0].as_str(), calls[1].is_empty()), (2, "", false), "the question and one call");
     assert_eq!(pc.state.sent(Sent::Lab).unwrap().len(), 0);

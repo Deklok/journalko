@@ -138,22 +138,23 @@ impl Journal {
         Ok(if unnamed.is_empty() { "none".into() } else { unnamed.join(", ") })
     }
 
-    /// The plain-text report. Pinned by the golden snapshot.
+    /// The plain-text report. Pinned by the golden snapshot. Of the games the log never showed it has only the number.
     pub fn report(&self, jobs: &[Job]) -> Result<String> {
-        let games_in = |state: &str| self.count(&format!("SELECT count(*) FROM games WHERE summary = '{state}'"));
+        let games_in = |state: &str| self.count(&format!("SELECT count(*) FROM games WHERE past = 0 AND summary = '{state}'"));
         let anomalies_in = |class: &str| self.count(&format!("SELECT count(*) FROM anomalies WHERE class = '{class}'"));
         let mut out = String::new();
         let _ = writeln!(out, "journal report");
         let _ = writeln!(
             out,
             "sets: {}  games: {}  recorded: {}  pending: {}  log-only: {}  unreadable: {}",
-            self.count("SELECT count(*) FROM sets")?,
-            self.count("SELECT count(*) FROM games")?,
+            self.count("SELECT count(DISTINCT series_id) FROM games WHERE past = 0")?,
+            self.count("SELECT count(*) FROM games WHERE past = 0")?,
             games_in("recorded")?,
             games_in("pending")?,
             games_in("log_only")?,
             games_in("unreadable")?,
         );
+        let _ = writeln!(out, "past games: {}", self.count("SELECT count(*) FROM games WHERE past = 1")?);
         let lab_ms = self.count("SELECT coalesce(sum(active_ms), 0) FROM lab_games")?;
         let _ = writeln!(
             out,
@@ -174,11 +175,11 @@ impl Journal {
 
         let mut sets = self.conn.prepare(
             "SELECT s.series_id, s.started_at, s.wins, s.losses, s.end, s.lobby, \
-                    (SELECT count(*) FROM games g WHERE g.series_id = s.series_id) \
-             FROM sets s ORDER BY s.started_at DESC, s.series_id",
+                    (SELECT count(*) FROM games g WHERE g.series_id = s.series_id AND g.past = 0) AS seen \
+             FROM sets s WHERE seen > 0 ORDER BY s.started_at DESC, s.series_id",
         )?;
         let mut games = self.conn.prepare(
-            "SELECT idx, won, result, summary, swap FROM games WHERE series_id = ?1 ORDER BY idx, started_at",
+            "SELECT idx, won, result, summary, swap FROM games WHERE series_id = ?1 AND past = 0 ORDER BY idx, started_at",
         )?;
         sets.for_each([], |row| {
             let series: String = row.get(0)?;

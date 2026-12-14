@@ -8,7 +8,10 @@ mod first_start;
 mod folders;
 mod handover;
 mod lang;
+mod leftovers;
 mod link;
+mod main_team;
+mod past_games;
 mod report;
 mod runtime;
 mod settings;
@@ -21,6 +24,7 @@ mod trouble;
 mod update;
 mod watcher;
 mod window;
+mod worker;
 
 use journal_store::paths::DataDir;
 use tauri::Manager;
@@ -93,6 +97,7 @@ fn main() {
             commands::set_startup,
             commands::dismiss_startup_notice,
             commands::dismiss_first_start_notice,
+            commands::dismiss_past_games,
             commands::set_main_team,
             commands::send_feedback,
             commands::take_feedback_request,
@@ -165,9 +170,17 @@ fn main() {
                     app.manage(places.data.clone());
                     let (data, site) = (places.data.clone(), link::target(can_update));
                     if let Some(url) = site.clone() {
-                        let (linked, sent) = (app.handle().clone(), app.handle().clone());
-                        let (on_change, on_sent) = (move || commands::tell(&linked, "link-changed"), move || commands::poke_startgg(&sent));
-                        app.manage(link::spawn(data.clone(), link::Site(url), on_change, on_sent));
+                        let (linked, sent, team) = (app.handle().clone(), app.handle().clone(), app.handle().clone());
+                        let on_change = move || {
+                            commands::tell(&linked, "link-changed");
+                            worker::poke(&linked, past_games::Wake::Linked);
+                        };
+                        let on_sent = move || {
+                            worker::poke(&sent, startgg::Wake::Asked);
+                            worker::poke(&sent, past_games::Wake::Sent);
+                        };
+                        let on_team = move || commands::tell(&team, "journal-changed");
+                        app.manage(link::spawn(data.clone(), link::Site(url), on_change, on_sent, on_team));
                     }
                     let handle = app.handle().clone();
                     let changed = app.handle().clone();
@@ -183,23 +196,23 @@ fn main() {
                         },
                         move || {
                             commands::tell(&changed, "journal-changed");
-                            if let Some(link) = changed.try_state::<link::LinkHandle>() {
-                                link.poke(link::Wake::Changed);
-                            }
-                            if let Some(startgg) = changed.try_state::<startgg::StartggHandle>() {
-                                startgg.poke(startgg::Wake::Changed);
-                            }
+                            worker::poke(&changed, link::Wake::Changed);
+                            worker::poke(&changed, startgg::Wake::Changed);
+                            worker::poke(&changed, past_games::Wake::Changed);
                         },
                     );
                     app.manage(watcher);
-                    // After the watcher, which it tells of the marks.
+                    // After the watcher, which they tell of the marks and the past games.
                     if let Some(url) = site {
+                        app.manage(commands::PastSaid::default());
+                        app.manage(past_games::spawn(data.clone(), link::Site(url.clone()), commands::Shelf(app.handle().clone())));
                         let (marks, shown) = (app.handle().clone(), app.handle().clone());
                         let look = move || commands::put_marks(&marks);
                         app.manage(startgg::spawn(data, link::Site(url), look, move || {
                             commands::tell(&shown, "startgg-changed");
                             // The site may have refused the link.
                             commands::tell(&shown, "link-changed");
+                            worker::poke(&shown, past_games::Wake::Linked);
                         }));
                     }
                     if can_start_with_windows {
@@ -231,6 +244,7 @@ fn main() {
                     update::send(app.handle(), event);
                 }
                 update::spawn_checker(app.handle());
+                leftovers::spawn(app.package_info().name.clone());
             }
             // An install the window started comes back with the window, also when Windows ran it.
             if launch == Launch::Window || reopen {

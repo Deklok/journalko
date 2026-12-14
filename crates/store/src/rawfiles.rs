@@ -14,6 +14,12 @@ pub fn write_if_absent(path: &Path, bytes: &[u8]) -> io::Result<bool> {
     if path.exists() {
         return Ok(false);
     }
+    replace(path, bytes)?;
+    Ok(true)
+}
+
+/// Puts `bytes` in place of what `path` holds: after a crash it has the old bytes or the new ones, whole.
+pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = tmp_path(path);
     {
         let mut file = File::create(&tmp)?;
@@ -21,8 +27,7 @@ pub fn write_if_absent(path: &Path, bytes: &[u8]) -> io::Result<bool> {
         file.flush()?;
         file.sync_data()?;
     }
-    fs::rename(&tmp, path)?;
-    Ok(true)
+    fs::rename(&tmp, path)
 }
 
 pub fn clean_tmp(dir: &Path) -> io::Result<u32> {

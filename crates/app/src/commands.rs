@@ -10,7 +10,7 @@ use std::{
 };
 
 use journal_store::paths::DataDir;
-use journal_store::state::StateDb;
+use journal_store::state::{StateDb, PAST_TOLD};
 use journal_core::ids::LogTime;
 use journal_core::roster::Roster;
 use journal_core::tourney::NOT_A_PROFILE;
@@ -23,11 +23,14 @@ use crate::handover::{self, Handover};
 use crate::lang::Lang;
 use crate::runtime::{Clock, Status, SystemClock};
 use crate::startup::{self, RunKey, StartupView, UNAVAILABLE};
-use crate::{applog, feedback, first_start, lang, link, startgg, tray, trouble, update};
+use crate::{applog, feedback, first_start, lang, link, main_team, past_games, startgg, tray, trouble, update};
 use crate::watcher::{store_error_text, WatcherHandle};
 use crate::window::OpenTimer;
+use crate::worker::poke;
 
 const PAGE_LIMIT: u32 = 100;
+/// Fewer past games than this come in without a word.
+const PAST_TO_TELL: u32 = 20;
 
 /// The journal opened for reading, or `None` while it is missing or being rebuilt. The caller drops
 /// it before answering: an open connection would stop a rebuild from replacing the file on Windows.
@@ -86,6 +89,8 @@ pub struct ShellView {
     pub status_kind: StatusKind,
     /// True for a placed copy that has not dismissed the first-start notice.
     pub first_start_notice: bool,
+    /// Games the linked account gave that the player was not told of yet; 0 while they are too few to tell.
+    pub past_games: u32,
     /// The account the facts above are for; empty while the journal does not know whose it is.
     pub account: String,
     /// Every account in the journal, the one that played last first. With fewer than two the top
@@ -131,12 +136,12 @@ impl StatusKind {
 fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Option<&str>) -> ShellView {
     let (status_kind, status) = (StatusKind::of(status), tray::status_text(status, lang));
     let read = data.and_then(|d| Scope { data: d, account }.views().ok().flatten()).and_then(|reader| {
-        let read = reader.shell_facts().and_then(|facts| Ok((facts, reader.accounts()?, account_of(&reader))));
+        let read = reader.shell_facts().and_then(|facts| Ok((facts, reader.accounts()?, account_of(&reader), reader.past_games()?)));
         note_bad_rows(&reader);
         read.map_err(|e| applog::warn(&format!("shell facts: {}", store_error_text(&e)))).ok()
     });
     match read {
-        Some((f, accounts, account)) => ShellView {
+        Some((f, accounts, account, past)) => ShellView {
             player: f.player,
             since_ms: f.since_ms,
             sets: f.sets,
@@ -144,6 +149,7 @@ fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Optio
             status,
             status_kind,
             first_start_notice: false,
+            past_games: data.map_or(0, |data| past_untold(data, past)),
             account,
             accounts,
             can_feedback: false,
@@ -163,6 +169,7 @@ fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Optio
                 status,
                 status_kind,
                 first_start_notice: false,
+                past_games: 0,
                 account: String::new(),
                 accounts: Vec::new(),
                 can_feedback: false,
@@ -176,37 +183,45 @@ fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Optio
     }
 }
 
-/// The setting in `state.db` that holds the player's main team. `journal.db` is thrown away by a
-/// rebuild; `state.db` is not, so the choice survives "Rebuild journal".
-pub(crate) const MAIN_TEAM: &str = "main_team";
-
-/// The setting that holds one account's main team. The account with no id (a journal that does not
-/// know yet whose it is) uses the plain key, where every choice made before accounts existed also is.
-fn main_key(account: &str) -> String {
-    if account.is_empty() {
-        MAIN_TEAM.to_string()
-    } else {
-        format!("{MAIN_TEAM}:{account}")
+/// Of `past` games, those the player was not told of. A `state.db` that cannot be read hides the line.
+fn past_untold(data: &DataDir, past: u32) -> u32 {
+    if past < PAST_TO_TELL {
+        return 0;
     }
+    let told = link::open_state(data).and_then(|state| {
+        let Some(state) = state else { return Ok(past) };
+        // Unlinked: they only wait for a game to end to be gone.
+        let is_linked = state.link_key().map_err(|e| store_error_text(&e))?.is_some();
+        let told = state.setting(PAST_TOLD).map_err(|e| store_error_text(&e))?;
+        Ok(if is_linked { told.and_then(|told| told.parse().ok()).unwrap_or(0) } else { past })
+    });
+    let told = match told {
+        Ok(told) => told,
+        Err(e) => {
+            applog::warn(&format!("past games: what was told is not known: {e}"));
+            past
+        }
+    };
+    let untold = past.saturating_sub(told);
+    if untold < PAST_TO_TELL { 0 } else { untold }
 }
 
-/// The stored main team of an account, if any: its own choice, else the choice made before accounts
-/// existed. That older choice only takes effect on an account that has played or trained the team
-/// (`resolve_main` checks). A `state.db` that cannot be read counts as no choice made.
+fn past_told(scope: Scope) -> Result<(), String> {
+    let Some(reader) = scope.views()? else { return Ok(()) };
+    let past = reader.past_games().map_err(|e| store_error_text(&e))?;
+    crate::settings::write(scope.data, PAST_TOLD, &past.to_string())
+}
+
+/// A `state.db` that cannot be read counts as no choice made.
 fn stored_main(data: &DataDir, account: &str) -> Option<String> {
-    if !data.state_db().exists() {
-        return None;
-    }
-    let state = StateDb::open(&data.state_db()).ok()?;
-    let own = state.setting(&main_key(account)).ok().flatten();
-    own.or_else(|| state.setting(MAIN_TEAM).ok().flatten())
+    main_team::stored(&link::open_state(data).ok()??, account).ok()?
 }
 
 /// Stores `team` as the main team of the scope's account. Refused, with nothing stored, for a team with no games.
 fn set_main_for(scope: Scope, team: &str) -> Result<(), String> {
     let (known, account) = match scope.views()? {
         Some(reader) => {
-            let known = reader.resolve_main(Some(team)).map_err(|e| store_error_text(&e))?.as_deref() == Some(team);
+            let known = reader.has_team(team).map_err(|e| store_error_text(&e))?;
             (known, account_of(&reader))
         }
         None => (false, String::new()),
@@ -214,7 +229,7 @@ fn set_main_for(scope: Scope, team: &str) -> Result<(), String> {
     if !known {
         return Err("That team has no games yet.".to_string());
     }
-    crate::settings::write(scope.data, &main_key(&account), team)
+    crate::settings::write(scope.data, &main_team::main_key(&account), team)
 }
 
 fn data_of(app: &AppHandle) -> Result<DataDir, String> {
@@ -344,14 +359,18 @@ fn link_site(app: &AppHandle) -> Option<link::Site> {
 /// For About as it opens: the server is asked too, and `link-changed` or `startgg-changed` follows when it says otherwise.
 #[tauri::command(async)]
 pub fn link_info(app: AppHandle) -> link::LinkInfo {
-    poke_link(&app, link::Wake::Looked);
-    poke_startgg(&app);
+    poke(&app, link::Wake::Looked);
+    poke(&app, startgg::Wake::Asked);
     link_now(&app)
 }
 
 fn link_now(app: &AppHandle) -> link::LinkInfo {
     let state = data_of(app).and_then(|data| link::open_state(&data)).ok().flatten();
-    app.state::<Handover>().over(link::info(state.as_ref(), link_site(app).is_some()))
+    let mut info = app.state::<Handover>().over(link::info(state.as_ref(), link_site(app).is_some()));
+    if let (link::LinkState::Linked, Some(said)) = (info.state, app.try_state::<PastSaid>()) {
+        info.past = *said.0.lock().unwrap_or_else(PoisonError::into_inner);
+    }
+    info
 }
 
 /// With no window open nothing listens, and that is fine.
@@ -387,7 +406,35 @@ impl handover::World for Desk {
     }
 
     fn linked(&self) {
-        poke_link(&self.app, link::Wake::Changed);
+        poke(&self.app, link::Wake::Changed);
+        poke(&self.app, past_games::Wake::Linked);
+    }
+}
+
+/// What the thread that fetches the past games said last, for About.
+#[derive(Default)]
+pub(crate) struct PastSaid(Mutex<past_games::Said>);
+
+/// Where the past games go to when it is not a test.
+pub(crate) struct Shelf(pub AppHandle);
+
+impl past_games::World for Shelf {
+    fn settle(&self) {
+        settle_past(&self.0);
+    }
+
+    fn say(&self, said: past_games::Said) {
+        if let Some(last) = self.0.try_state::<PastSaid>() {
+            *last.0.lock().unwrap_or_else(PoisonError::into_inner) = said;
+        }
+        // Not `link-changed`: it makes About ask the site, once for every few games here.
+        if self.0.emit("past-games", said).is_err() {
+            applog::error("the event past-games failed");
+        }
+    }
+
+    fn refused(&self) {
+        tell(&self.0, "link-changed");
     }
 }
 
@@ -414,15 +461,11 @@ pub fn unlink_pc(app: AppHandle) -> Result<link::LinkInfo, String> {
     if let Some(mut state) = link::open_state(&data_of(&app)?)? {
         link::unlink(&mut state, site.as_ref())?;
         applog::info("link: unlinked");
+        settle_past(&app);
     }
-    poke_link(&app, link::Wake::Changed);
+    poke(&app, link::Wake::Changed);
+    poke(&app, past_games::Wake::Linked);
     Ok(link_now(&app))
-}
-
-fn poke_link(app: &AppHandle, why: link::Wake) {
-    if let Some(link) = app.try_state::<link::LinkHandle>() {
-        link.poke(why);
-    }
 }
 
 #[tauri::command(async)]
@@ -463,14 +506,8 @@ fn startgg_changed(app: &AppHandle, work: impl FnOnce(&DataDir) -> Result<bool, 
     if moved {
         put_marks(app);
     }
-    poke_startgg(app);
+    poke(app, startgg::Wake::Asked);
     startgg_info(app.clone())
-}
-
-pub(crate) fn poke_startgg(app: &AppHandle) {
-    if let Some(looking) = app.try_state::<startgg::StartggHandle>() {
-        looking.poke(startgg::Wake::Asked);
-    }
 }
 
 /// The bracket sets in `state.db` are others: the watcher puts them in the journal.
@@ -478,6 +515,18 @@ pub(crate) fn put_marks(app: &AppHandle) {
     if let Some(watcher) = app.try_state::<WatcherHandle>() {
         watcher.put_marks();
     }
+}
+
+/// The past games of the link are others, or there is no link: the watcher puts the journal right.
+pub(crate) fn settle_past(app: &AppHandle) {
+    if let Some(watcher) = app.try_state::<WatcherHandle>() {
+        watcher.settle_past();
+    }
+}
+
+#[tauri::command(async)]
+pub fn dismiss_past_games(app: AppHandle, account: Option<String>) -> Result<(), String> {
+    past_told(Scope { data: &data_of(&app)?, account: account.as_deref() })
 }
 
 #[tauri::command(async)]
@@ -509,7 +558,9 @@ pub fn set_language(app: AppHandle, lang: String) -> Result<(), String> {
 
 #[tauri::command(async)]
 pub fn set_main_team(app: AppHandle, account: Option<String>, team: String) -> Result<(), String> {
-    set_main_for(Scope { data: &data_of(&app)?, account: account.as_deref() }, &team)
+    set_main_for(Scope { data: &data_of(&app)?, account: account.as_deref() }, &team)?;
+    poke(&app, link::Wake::Changed);
+    Ok(())
 }
 
 /// Where the running exe sits and whether the test-folder variables are set. Fixed for the process.
@@ -619,6 +670,7 @@ fn append_log(data: Option<&DataDir>, line: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::main_team::MAIN_TEAM;
     use crate::runtime::{Problem, ProblemKind};
     use journal_store::rebuild::rebuild;
     use journal_store::runlog::{RunHeader, RunLog, RunSink};
@@ -732,7 +784,41 @@ mod tests {
         let json = serde_json::to_value(&view).unwrap();
         let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "marks", "player", "roster", "series", "sets", "sinceMs", "startggToConnect", "status", "statusKind", "trouble", "update"]);
+        assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "marks", "pastGames", "player", "roster", "series", "sets", "sinceMs", "startggToConnect", "status", "statusKind", "trouble", "update"]);
+    }
+
+    /// PST-notice: twenty or more games the player was not told of are told, once, and again after another link.
+    #[test]
+    fn pst_notice_twenty_past_games_are_told_until_got_it() {
+        use crate::testkit::site::{link, won, Site, SEALED};
+        let tmp = tempfile::tempdir().unwrap();
+        let data = fixture_journal(tmp.path());
+        let mut state = StateDb::open(&data.state_db()).unwrap();
+        link(&mut state, SEALED);
+        let told = || shell_for(Some(&data), &Status::Watching, Lang::En, None).past_games;
+        // `n` games, each a set.
+        let give = |state: &StateDb, n: u32| {
+            let site = (1..=n).fold(Site::new(FIXTURE_SELF), |site, i| site.with(i, &[won(i, -100 * i64::from(i))]));
+            site.keep(&data);
+            drop(rebuild(&data, state).unwrap());
+        };
+        assert_eq!(told(), 0);
+        give(&state, 19);
+        assert_eq!(told(), 0, "a few come in without a word");
+        give(&state, 21);
+        assert_eq!(told(), 21);
+        past_told(Scope { data: &data, account: None }).unwrap();
+        assert_eq!(told(), 0, "got it");
+        give(&state, 40);
+        assert_eq!(told(), 0, "19 more");
+        give(&state, 41);
+        assert_eq!(told(), 20, "only the new ones");
+        assert_eq!(shell_for(Some(&data), &Status::Watching, Lang::En, None).sets, 33 + 41, "the top bar counts them all");
+
+        link(&mut state, SEALED);
+        assert_eq!(told(), 41, "another link starts anew");
+        state.set_link(None, None).unwrap();
+        assert_eq!(told(), 0, "unlinked, the journal still has them");
     }
 
     /// The fixtures' last day (Sunday 2026-11-08, UTC) and its week.

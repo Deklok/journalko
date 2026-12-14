@@ -3,6 +3,8 @@
 //! In the matches others keep, the player's id becomes one that leads nowhere. Only a hash of the real one
 //! stays, so that a match fetched later does not bring it back.
 
+use std::collections::BTreeSet;
+
 use journal_core::api::{coded_id, DELETED};
 use journal_store::db::Value as Param;
 use journal_store::Result;
@@ -23,13 +25,13 @@ pub async fn forget_all(host: &impl Host) -> Result<()> {
     Ok(())
 }
 
-/// Takes `puuid` out of everything. The request is over once a whole run finds nothing left to take out: a
-/// match on its way in during one run is found by the next.
+/// Takes `puuid` out of everything. The request is over once a whole run, but not its first, finds nothing left to take
+/// out: a match on its way in during one run is found by the next.
 async fn forget(host: &impl Host, puuid: &str) -> Result<()> {
     let hash = host.digest(puuid).await?;
     let (player, alias) = (coded_id(puuid), alias(&hash));
-    let forgotten = "INSERT OR IGNORE INTO forgotten(id_hash, done_at) VALUES (?1, ?2)";
-    host.index(forgotten, vec![text(&hash), Param::Integer(host.now_ms())]).await?;
+    let forgotten = "INSERT OR IGNORE INTO forgotten(id_hash, done_at) VALUES (?1, ?2) RETURNING id_hash";
+    let is_first = !host.index(forgotten, vec![text(&hash), Param::Integer(host.now_ms())]).await?.is_empty();
     index::unshare(host, &player).await?;
 
     let email = host.index("SELECT email FROM players WHERE player = ?1", vec![text(&player)]).await?;
@@ -51,17 +53,33 @@ async fn forget(host: &impl Host, puuid: &str) -> Result<()> {
         }
     }
     if !left {
+        if is_first {
+            // Matches fetched before the hash was there are kept with the real id.
+            return Ok(());
+        }
         return host.index("DELETE FROM forget_requests WHERE puuid = ?1", vec![text(puuid)]).await.map(drop);
     }
+    let mut scrubbed = BTreeSet::new();
+    scrub_holders(host, &player, &alias, &mut scrubbed).await?;
+    // After the scrubbing: these rows are what a run that stopped halfway finds its work by.
+    let renamed = "UPDATE OR REPLACE match_players SET player = ?2 WHERE player = ?1";
+    host.index(renamed, vec![text(&player), text(&alias)]).await?;
+    // Whoever took hold of a match meanwhile has the real id, and no row says so anymore.
+    scrub_holders(host, &player, &alias, &mut scrubbed).await
+}
+
+/// Takes `player` out of each journal that holds a match of theirs and is not in `scrubbed` yet.
+async fn scrub_holders(host: &impl Host, player: &str, alias: &str, scrubbed: &mut BTreeSet<String>) -> Result<()> {
     let holders = "SELECT DISTINCT player FROM match_players WHERE holds = 1 AND match_id IN \
                    (SELECT match_id FROM match_players WHERE player IN (?1, ?2))";
-    for holder in host.index(holders, vec![text(&player), text(&alias)]).await? {
-        let act = Act::Scrub { player: player.clone(), alias: alias.clone() };
-        host.player(PlayerCall { player: holder.get(0)?, act }).await?;
+    for holder in host.index(holders, vec![text(player), text(alias)]).await? {
+        let holder: String = holder.get(0)?;
+        if scrubbed.insert(holder.clone()) {
+            let act = Act::Scrub { player: player.to_string(), alias: alias.to_string() };
+            host.player(PlayerCall { player: holder, act }).await?;
+        }
     }
-    // Last: these rows are what a run that stopped halfway finds its work by.
-    let renamed = "UPDATE OR REPLACE match_players SET player = ?2 WHERE player = ?1";
-    host.index(renamed, vec![text(&player), text(&alias)]).await.map(drop)
+    Ok(())
 }
 
 fn alias(hash: &str) -> String {

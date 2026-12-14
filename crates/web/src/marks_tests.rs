@@ -173,15 +173,15 @@ fn shown_rev(world: &World) -> String {
 }
 
 #[test]
-fn sgg_first_more_pages_than_one_alarm_reads_are_read_a_minute_later() {
+fn sgg_rest_more_pages_than_one_alarm_reads_are_read_a_minute_later() {
     let world = many(1);
-    for i in 0..130 {
+    for i in 0..250 {
         reports(&world, 1_000 + i, NOW - DAY + i * 1000, (2, 0), "Nobody", "TNS #1");
     }
     connect(&world);
     asked(&world);
     world.next_alarm();
-    assert_eq!((asked(&world), marks(&world).len()), (10, 0), "nothing is decided before the last page");
+    assert_eq!((asked(&world), marks(&world).len()), (20, 0), "nothing is decided before the last page");
     assert_eq!(shown(&world)["looking"], true);
     let at = world.now_ms.get();
     world.next_alarm();

@@ -5,7 +5,7 @@
   import StartggBox from './StartggBox.svelte';
   import { t } from '../lib/i18n/lang.svelte';
   import { onDestroy, onMount } from 'svelte';
-  import { aboutInfo, cancelLink, checkForUpdates, connectStartgg, leaveStartgg, linkInfo, linkPc, onLinkChanged, onStartggChanged, onUpdateChanged, startggInfo, unlinkPc } from '../lib/api';
+  import { aboutInfo, cancelLink, checkForUpdates, connectStartgg, leaveStartgg, linkInfo, linkPc, onLinkChanged, onPastGames, onStartggChanged, onUpdateChanged, startggInfo, unlinkPc } from '../lib/api';
   import { latest } from '../lib/latest';
   import { caps } from '../lib/transport';
   import { PAGE_ADDRESS, SOURCE_ADDRESS, checkButton, checkResult, showsLink } from '../lib/about';
@@ -103,6 +103,7 @@
     if (caps().updater && outside) load();
     if (caps().desktop) {
       off.push(onLinkChanged(() => readLink()), onStartggChanged(() => readStartgg()));
+      off.push(onPastGames((past) => link && past && (link = { ...link, past })));
       if (outside) {
         readLink();
         readStartgg();

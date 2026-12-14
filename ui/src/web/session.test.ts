@@ -183,7 +183,7 @@ describe('WEB-session: the journal', () => {
   });
 
   it('ONE-seam: the top bar has the app’s facts, and none of its notices', async () => {
-    expect(await shellView()).toMatchObject({ player: 'A', sets: 3, accounts: [], firstStartNotice: false, canFeedback: false, trouble: null, update: null });
+    expect(await shellView()).toMatchObject({ player: 'A', sets: 3, accounts: [], firstStartNotice: false, pastGames: 0, canFeedback: false, trouble: null, update: null });
     session.me = ready({ shell: null });
     await expect(shellView()).rejects.toThrow();
   });

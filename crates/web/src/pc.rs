@@ -11,7 +11,7 @@ use journal_store::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::host::{Act, AppProfile, Host, PlayerCall, Share};
+use crate::host::{Act, AppProfile, Host, PastAsk, PlayerCall, Share};
 use crate::index::{self, Linked, Whose};
 use crate::pace::Kind;
 use crate::site::Answer;
@@ -26,6 +26,9 @@ const MOST: usize = 200;
 /// The most games in the proof of one call.
 const PROOF: usize = 50;
 
+/// The most saved games in one answer.
+const SAVED: usize = 10;
+
 /// How often a minute one address may ask to link, and ask of start.gg.
 const LINK_TRIES: usize = 10;
 const STARTGG_TRIES: usize = 20;
@@ -39,6 +42,8 @@ const CODE_LENGTH: usize = 8;
 const CODE_LETTERS: &[u8; 30] = b"23456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// A PC's name is cut to this many characters.
 const NAME: usize = 60;
+/// A team is no longer than this many characters.
+const TEAM: usize = 120;
 
 pub struct PcAsk<'a> {
     pub method: &'a str,
@@ -105,12 +110,14 @@ async fn routed(host: &impl Host, ask: &PcAsk<'_>) -> Result<Answer> {
     match ask.path {
         "/pc/v1/link" => link(host, ask.from, &body).await,
         "/pc/v1/startgg" if ask.key.is_none() => startgg(host, ask.from, &body).await,
-        path @ ("/pc/v1/sets" | "/pc/v1/lab" | "/pc/v1/startgg") => {
+        path @ ("/pc/v1/sets" | "/pc/v1/lab" | "/pc/v1/startgg" | "/pc/v1/main-team" | "/pc/v1/games") => {
             let key = host.digest(ask.key.unwrap_or_default()).await?;
             let Some(linked) = index::by_key(host, &key).await? else { return Ok(not_linked()) };
             match path {
                 "/pc/v1/lab" => lab(host, &linked, body).await,
                 "/pc/v1/startgg" => share(host, &linked, &body).await,
+                "/pc/v1/main-team" => main_team(host, &linked, &body).await,
+                "/pc/v1/games" => past_games(host, &linked, &body).await,
                 _ => sets(host, &key, &linked, &body).await,
             }
         }
@@ -166,16 +173,38 @@ async fn share(host: &impl Host, linked: &Linked, body: &Value) -> Result<Answer
     if !host.has_startgg() {
         return Ok(Answer::error(424, "no answer from start.gg"));
     }
-    // Until then it could be someone else's profile.
-    if !linked.known {
-        return Ok(Answer::error(409, "not known"));
+    let answer = of_the_journal(host, linked, Act::Share(share)).await?;
+    Ok(if answer.body.is_string() { busy(PROFILE_WAIT_MS) } else { answer })
+}
+
+/// What the player's journal answers, for a PC that has shown whose games it sees: until then it could be someone else's.
+async fn of_the_journal(host: &impl Host, linked: &Linked, act: Act) -> Result<Answer> {
+    let holds = if linked.known { host.player(PlayerCall { player: linked.player.clone(), act }).await? } else { Value::Null };
+    Ok(if holds.is_null() { Answer::error(409, "not known") } else { Answer::ok(holds) })
+}
+
+/// The games the site has of the player's, for the PC to keep beside its own.
+async fn past_games(host: &impl Host, linked: &Linked, body: &Value) -> Result<Answer> {
+    match read_past_ask(body) {
+        Ok(ask) => of_the_journal(host, linked, Act::PastGames(ask)).await,
+        Err(what) => Ok(Answer::error(400, what)),
     }
-    let holds = host.player(PlayerCall { player: linked.player.clone(), act: Act::Share(share) }).await?;
-    Ok(match holds {
-        Value::Null => Answer::error(409, "not known"),
-        Value::String(_) => busy(PROFILE_WAIT_MS),
-        holds => Answer::ok(holds),
-    })
+}
+
+/// `Err`: what of it makes no sense.
+fn read_past_ask(body: &Value) -> std::result::Result<PastAsk, &'static str> {
+    // On the way to the journal a number goes through JavaScript, which holds no larger one.
+    let holds = |n: &i64| (0..1 << 53).contains(n);
+    if let Some(games) = body.get("games") {
+        let games = Vec::<String>::deserialize(games).ok().filter(|games| (1..=SAVED).contains(&games.len()));
+        return games.map(PastAsk::Games).ok_or("games");
+    }
+    if let Some(from) = body.get("from") {
+        let place = from.as_str().and_then(|from| from.split_once('.'));
+        let after = place.and_then(|(start, set)| Some(PastAsk::After { start: start.parse().ok().filter(holds)?, set: set.to_string() }));
+        return after.ok_or("from");
+    }
+    Ok(PastAsk::List { has: body["edition"].as_str().map(str::to_string).zip(body["rev"].as_i64().filter(holds)) })
 }
 
 fn read_share(body: &Value) -> Option<Share> {
@@ -189,6 +218,21 @@ fn read_share(body: &Value) -> Option<Share> {
         },
     };
     Some(Share { first: body["first"] == true, app, removed: numbers("removed")?, undone: numbers("undone")? })
+}
+
+/// The player's main team, which their apps and the site have together: the last one told holds.
+async fn main_team(host: &impl Host, linked: &Linked, body: &Value) -> Result<Answer> {
+    let team = body.get("team").map(|team| team.as_str().filter(|team| is_team(team)).map(str::to_string));
+    if team == Some(None) {
+        return Ok(Answer::error(400, "team"));
+    }
+    of_the_journal(host, linked, Act::AppMainTeam { team: team.flatten() }).await
+}
+
+/// One champion's key, or two joined by `+`. Not looked up: a newer app may know a champion this site does not.
+fn is_team(text: &str) -> bool {
+    let key = |key: &str| !key.is_empty() && !key.contains(|c: char| c.is_whitespace() || c.is_control());
+    text.chars().count() <= TEAM && text.split('+').count() <= 2 && text.split('+').all(key)
 }
 
 fn not_linked() -> Answer {

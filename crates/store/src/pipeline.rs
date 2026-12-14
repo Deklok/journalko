@@ -196,10 +196,11 @@ pub fn apply_summary(
             }
             Ok(None) => j.remove_game(game, &row.series)?,
             Ok(Some((record, self_id))) => {
-                // Every recorded game of the set is read again from its raw file.
-                let load = |_: &Journal, id: &GameId| {
+                // Every recorded game of the set is read again from its raw file. A past one has none.
+                let load = |j: &Journal, id: &GameId| {
                     let bytes = std::fs::read(data.summary(id)).ok();
-                    Ok(bytes.and_then(|b| decode(&b, id, identities, roster).ok().flatten()).map(|(record, _self_id)| record))
+                    let read = bytes.and_then(|b| decode(&b, id, identities, roster).ok().flatten()).map(|(record, _self_id)| record);
+                    read.map_or_else(|| j.stored_record(id), |record| Ok(Some(record)))
                 };
                 record_game(j, game, &row.series, &record, &self_id, &load)?;
             }

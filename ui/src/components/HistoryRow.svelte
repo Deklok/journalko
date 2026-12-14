@@ -53,8 +53,9 @@
   // No opponent means no stats were saved: the row stays, dim and compact.
   let bare = $derived(row.theirNames.length === 0 && row.theirFaces.length === 0);
   let parts = $derived(nameParts(row.theirNames, row.theirIds));
-  // Home's row has no room for more than the kind of set.
   let says = $derived(place || dated ? saysOf(row, mode, place ?? 'alone', phone.current) : null);
+  // Home's computer row has the line, the tags and the time where the others say it.
+  let under = $derived(tight && !compact ? saysOf(row, undefined, 'turns', true) : null);
   // Both names, or a name and its round, take the time's place and the chart's.
   let long = $derived(!!says?.name && !dated);
   let sub = $derived(rowSub(says ? { ...row, lobby: null } : row, Date.now(), long ? null : dated));
@@ -69,6 +70,14 @@
         aria-label={t().gamesWithoutStats}>+{row.unscored}?</i
       >{/if}</span
   >
+{/snippet}
+
+{#snippet bracket(said: { name: string; round: string })}
+  {#if said.name}<i class="name">{said.name}</i>{/if}{#if said.round}<i class="round">{said.name && ' · '}{said.round}</i>{/if}
+{/snippet}
+
+{#snippet names()}
+  {#if bare}{t().noStatsSaved}{:else}{#each parts as p, i}{#if i > 0}{' + '}{/if}<RivalName name={p.name} id={p.id} {onrival} />{/each}{/if}
 {/snippet}
 
 {#if roomy && phone.current}
@@ -122,10 +131,10 @@
     {/if}
     <span class="team">{#each row.theirFaces as face}<Face {face} size="xs" side="them" />{/each}</span>
     <span class="who">
-      {#if bare || parts.length > 0}<span class="nm" use:tooltip={row.theirNames.join(' + ')}>{#if bare}{t().noStatsSaved}{:else}{#each parts as p, i}{#if i > 0}{' + '}{/if}<RivalName name={p.name} id={p.id} {onrival} />{/each}{/if}</span>{/if}
+      {#if bare || parts.length > 0}<span class="nm" use:tooltip={row.theirNames.join(' + ')}>{@render names()}</span>{/if}
       {#if says}
         <small class="tourney" use:tooltip={[says.name, says.round, sub].filter(Boolean).join(' · ')}
-          >{#if says.name}<i class="name">{says.name}</i>{/if}{#if says.round}<i class="round">{says.name && ' · '}{says.round}</i>{/if}{#if sub}<span class:day={dated}>{' · '}{sub}</span>{/if}</small
+          >{@render bracket(says)}{#if sub}<span class:day={dated}>{' · '}{sub}</span>{/if}</small
         >
       {:else}
         <small class:tn={row.lobbyKind === 'tournament'} use:tooltip={sub}>{sub}</small>
@@ -157,7 +166,14 @@
     <span class="vs">{bare ? '' : t().vs}</span>
   {/if}
   <span class="team their">{#each row.theirFaces as face}<Face {face} size={roomy ? 'ml' : 'md'} side="them" />{/each}</span>
-  <span class="nm">{#if bare}{t().noStatsSaved}{:else}{#each parts as p, i}{#if i > 0}{' + '}{/if}<RivalName name={p.name} id={p.id} {onrival} />{/each}{/if}</span>
+  {#if under}
+    <span class="who">
+      <span class="nm">{@render names()}</span>
+      <small class="tourney" use:tooltip={[under.name, under.round].filter(Boolean).join(' · ')}>{@render bracket(under)}</small>
+    </span>
+  {:else}
+    <span class="nm">{@render names()}</span>
+  {/if}
   {#if !long}<span class="ln"><MomentumLine line={row.line} size="row" /></span>{/if}
   <span class="tags">
     {#if tag}<span class="tg last">{tag}</span>{/if}
@@ -406,7 +422,7 @@
     min-width: 0;
     line-height: 1.25;
   }
-  .who .nm {
+  .c .who .nm {
     font-size: 13px;
   }
   .who small {
@@ -434,6 +450,11 @@
   /* What gives way first: the tags after the round, then the name. */
   .tourney .name {
     flex-shrink: 1000;
+  }
+  /* Even a part of a pixel taken from the round would end it in "…". */
+  .r .tourney .round {
+    flex-shrink: 0;
+    max-width: 100%;
   }
   .tourney span:not(.day) {
     flex-shrink: 1000000;

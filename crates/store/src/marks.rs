@@ -31,8 +31,9 @@ const SOON: i64 = 15 * MINUTE;
 pub const UNCLOSED_MS: i64 = 15 * MINUTE;
 /// The sets this long before the ones looked at are compared too, and keep the marks they have: a bracket set can be theirs.
 const AROUND: i64 = 6 * HOUR;
-/// Pages asked for before a minute's rest.
-const PAGES: i64 = 10;
+/// Pages asked for before a minute's rest: what the site lets one app ask in a minute (`STARTGG_TRIES`), and within the 50
+/// outside calls an alarm of the site may make, which Riot's share.
+const PAGES: i64 = 20;
 
 /// What a version of the journal gives this: where things are kept, and what it knows of the sets.
 pub trait Place {

@@ -7,6 +7,7 @@ use crate::host::{Act, Host};
 use crate::pc::{self, PcAsk, BODY_MAX};
 use crate::site::{answer, Answer, Ask};
 use crate::testworld::{block_on, login, token, World, NOW_S};
+use crate::tests::make_old;
 
 pub(super) const MIN: i64 = 60_000;
 pub(super) const NOW: i64 = NOW_S * 1000;
@@ -241,6 +242,13 @@ pub(super) fn report(world: &World, key: &str, sets: &[Value]) -> Answer {
     pc(world, key, "sets", json!({ "sets": sets }))
 }
 
+/// The key of a PC of Ana's that has reported `game`, so it is known as hers.
+pub(super) fn ana_links(world: &World, game: &str) -> String {
+    let key = linked(world, ANA_AT, "PC");
+    assert_eq!(report(world, &key, &[set("a", &[game], 5, "over")]).body["whose"], "yours");
+    key
+}
+
 /// What is kept of reports: who said it, the set, the game and its place, and how the set ended.
 fn kept(world: &World) -> Vec<String> {
     let sql = "SELECT player || ' ' || set_id || ' ' || match_id || ' ' || idx || ' ' || end || CASE WHEN gone THEN ' gone' ELSE '' END \
@@ -251,7 +259,7 @@ fn kept(world: &World) -> Vec<String> {
 }
 
 /// Ana and Bo with `games`, each with its start in minutes before now, held by Ana's journal.
-fn ana_holds(games: &[(&str, i64)]) -> World {
+pub(super) fn ana_holds(games: &[(&str, i64)]) -> World {
     let world = two();
     for (id, ago) in games {
         world.plays(id, NOW - ago * MIN, ["p1", "p2", BO, ANA]);
@@ -488,8 +496,7 @@ fn ana_shares() -> (World, String) {
     page(&world, ANA_AT, "import", json!({}));
     world.run();
     world.startgg.borrow_mut().users.extend([(MINE.to_string(), 77), (OTHER.to_string(), 5)]);
-    let key = linked(&world, ANA_AT, "PC");
-    assert_eq!(report(&world, &key, &[set("a", &["m1"], 5, "over")]).body["whose"], "yours");
+    let key = ana_links(&world, "m1");
     (world, key)
 }
 
@@ -537,6 +544,105 @@ fn wsg_both_nothing_is_shared_before_the_pcs_games_are_known_or_without_a_key_th
     let bo = linked(&world, BO_AT, "BO");
     report(&world, &bo, &[set("a", &["m1"], 5, "over")]);
     assert_eq!(pc(&world, &bo, "startgg", json!({ "first": true, "mine": null })).status, 409, "someone else's games");
+}
+
+/// What the PC says of the main team, and what holds here.
+fn agrees(world: &World, key: &str, body: Value) -> Value {
+    let answer = pc(world, key, "main-team", body);
+    assert_eq!(answer.status, 200, "{:?}", answer.body);
+    answer.body["team"].clone()
+}
+
+/// Ana's games as if she had played both champions: two with Ahri and Vi and one with Lux and Thresh, or as `teams` says.
+fn ana_plays(teams: [&str; 3]) -> (World, String) {
+    let world = ana_holds(&[("m1", 300), ("m2", 200), ("m3", 100)]);
+    let key = ana_links(&world, "m1");
+    world.run();
+    for (game, team) in ["m1", "m2", "m3"].into_iter().zip(teams) {
+        world.journal(CODED).execute("UPDATE game_champs SET team = ?2 WHERE game_id = ?1", [game, team]).unwrap();
+        let total = "INSERT INTO team_totals VALUES (?1, ?2, 1, 0, 1, 0, 60, 5) ON CONFLICT DO UPDATE SET games_won = games_won + 1";
+        world.journal(CODED).execute(total, [CODED, team]).unwrap();
+    }
+    (world, key)
+}
+
+/// The main team Home shows.
+fn on_home(world: &World) -> Value {
+    let days: Vec<i64> = (0..8).map(|i| NOW + i * 24 * 60 * MIN).collect();
+    let args = json!({ "window": { "today": [days[0], days[1]], "week": days } });
+    page(world, ANA_AT, "view/home_view", json!({ "args": args, "lang": "en" })).body["main"]["row"]["team"].clone()
+}
+
+#[test]
+fn one_public_a_shared_profile_shows_the_team_a_pc_told() {
+    let (world, key) = ana_plays(["ahri+vi", "ahri+vi", "lux+thresh"]);
+    page(&world, ANA_AT, "share", json!({ "on": true }));
+    let shown = || {
+        let shared = page(&world, BO_AT, "public", json!({ "riotId": "Ana#LAN", "before": null, "lang": "en" })).body;
+        shared["mainTeam"]["faces"].as_array().unwrap().iter().map(|face| face["slug"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!((shown(), on_home(&world)), (vec!["ahri".to_string(), "vi".into()], json!("ahri+vi")), "the most played");
+    agrees(&world, &key, json!({ "team": "lux+thresh" }));
+    assert_eq!((shown(), on_home(&world)), (vec!["lux".to_string(), "thresh".into()], json!("lux+thresh")));
+}
+
+#[test]
+fn one_nogames_a_team_without_games_here_is_kept_and_the_most_played_shows() {
+    let (world, key) = ana_plays(["ahri+vi", "ahri+vi", "lux+thresh"]);
+    for team in ["sett+yasuo", "?+sett", "newchampion", "id:0123456789abcdef0123456789abcdef+vi"] {
+        assert_eq!(agrees(&world, &key, json!({ "team": team })), team);
+        assert_eq!((world.meta(CODED, "main_team").unwrap(), on_home(&world)), (team.to_string(), json!("ahri+vi")));
+    }
+    make_old(&world);
+    assert_eq!(page(&world, ANA_AT, "me", json!({})).body["rebuilding"], true);
+    assert_eq!(agrees(&world, &key, json!({ "team": "lux+thresh" })), "lux+thresh", "a recount is under way");
+    world.run();
+    assert_eq!(agrees(&world, &key, json!({})), "lux+thresh");
+}
+
+#[test]
+fn one_nogames_a_word_that_is_no_team_changes_nothing() {
+    let (world, key) = ana_shares();
+    agrees(&world, &key, json!({ "team": "lux+thresh" }));
+    let long = "x".repeat(121);
+    for wrong in [json!(""), json!("+vi"), json!("lux+"), json!("a+b+c"), json!("lux thresh"), json!("lux\n+vi"), json!("lux\u{0}"), json!(long), json!(null), json!(7), json!(["lux"])] {
+        let answer = pc(&world, &key, "main-team", json!({ "team": wrong }));
+        assert_eq!((answer.status, &answer.body), (400, &json!({ "error": "team" })), "{wrong}");
+    }
+    assert_eq!(agrees(&world, &key, json!({})), "lux+thresh");
+    assert_eq!(agrees(&world, &key, json!({ "team": long[1..] })), long[1..]);
+}
+
+#[test]
+fn one_known_a_key_whose_games_are_not_known_as_its_players_says_and_hears_nothing() {
+    let (world, known) = ana_shares();
+    agrees(&world, &known, json!({ "team": "lux+thresh" }));
+    let key = linked(&world, ANA_AT, "NEW");
+    for body in [json!({ "team": "ahri+vi" }), json!({})] {
+        let answer = pc(&world, &key, "main-team", body);
+        assert_eq!((answer.status, &answer.body), (409, &json!({ "error": "not known" })));
+    }
+    assert_eq!(pc(&world, "0", "main-team", json!({ "team": "ahri+vi" })).status, 401);
+    assert_eq!(agrees(&world, &known, json!({})), "lux+thresh");
+
+    world.journal(CODED).execute_batch("DROP TABLE web_meta").unwrap();
+    world.restart();
+    assert_eq!(pc(&world, &known, "main-team", json!({ "team": "ahri+vi" })).status, 409, "no journal yet");
+    let made = "SELECT count(*) FROM sqlite_master WHERE name = 'web_meta'";
+    assert_eq!(world.journal(CODED).query_row(made, [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
+
+#[test]
+fn one_first_what_a_pc_tells_is_the_main_team_and_without_one_it_takes_the_webs() {
+    let (world, key) = ana_shares();
+    assert_eq!(agrees(&world, &key, json!({})), Value::Null, "nobody picked one");
+    world.set_meta(CODED, "main_team", "ahri+vi");
+    let rev = || world.meta(CODED, "rev").unwrap().parse::<i64>().unwrap();
+    let before = rev();
+    assert_eq!((agrees(&world, &key, json!({})), rev()), (json!("ahri+vi"), before), "only the web has one");
+    assert_eq!((agrees(&world, &key, json!({ "team": "lux+thresh" })), rev()), (json!("lux+thresh"), before + 1), "they differ");
+    assert_eq!((agrees(&world, &key, json!({ "team": "lux+thresh" })), rev()), (json!("lux+thresh"), before + 1), "they are the same");
+    assert_eq!(world.meta(CODED, "main_team").unwrap(), "lux+thresh");
 }
 
 #[test]

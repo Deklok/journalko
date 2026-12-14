@@ -27,7 +27,7 @@ const READS: [call: () => Promise<unknown>, name: string, args: Record<string, u
 
 // What only this shell has: each reaches the app by its own command.
 const SHELL = [
-  'about_info', 'cancel_link', 'check_for_updates', 'connect_startgg', 'dismiss_first_start_notice', 'dismiss_startup_notice', 'dismiss_trouble', 'dismiss_update',
+  'about_info', 'cancel_link', 'check_for_updates', 'connect_startgg', 'dismiss_first_start_notice', 'dismiss_past_games', 'dismiss_startup_notice', 'dismiss_trouble', 'dismiss_update',
   'install_update', 'leave_startgg', 'link_info', 'link_pc', 'mark_startgg', 'send_feedback', 'set_language', 'set_main_team', 'set_startup', 'shell_view',
   'startgg_info', 'startup_view', 'take_about_request', 'take_feedback_request', 'unlink_pc',
 ];

@@ -13,6 +13,7 @@ import type {
   HomeView,
   LabSessionsPage,
   LinkInfo,
+  PastGames,
   Range,
   RivalDetail,
   RivalSort,
@@ -139,6 +140,10 @@ export function onLinkChanged(cb: () => void): () => void {
   return onEvent('link-changed', cb);
 }
 
+export function onPastGames(cb: (past?: PastGames) => void): () => void {
+  return onEvent('past-games', cb);
+}
+
 export function onUpdateChanged(cb: () => void): () => void {
   return onEvent('update-changed', cb);
 }
@@ -224,6 +229,12 @@ export async function setStartup(on: boolean): Promise<StartupView> {
   return noApp();
 }
 
+export async function dismissPastGames(): Promise<void> {
+  if (inApp()) return invoke<void>('dismiss_past_games', { account });
+  if (import.meta.env.DEV) return (await import('../dev/mock')).dismissPastGames();
+  return noApp();
+}
+
 export async function dismissStartupNotice(): Promise<StartupView> {
   if (inApp()) return invoke<StartupView>('dismiss_startup_notice');
   if (import.meta.env.DEV) return (await import('../dev/mock')).startupView();
@@ -263,11 +274,11 @@ export function onStartupChanged(cb: () => void): () => void {
   return onEvent('startup-changed', cb);
 }
 
-function onEvent(name: string, cb: () => void): () => void {
+function onEvent<T>(name: string, cb: (payload?: T) => void): () => void {
   if (!inApp()) return () => {};
   let off: (() => void) | null = null;
   let stopped = false;
-  listen(name, cb)
+  listen<T>(name, (event) => cb(event.payload))
     .then((un) => {
       if (stopped) {
         un();

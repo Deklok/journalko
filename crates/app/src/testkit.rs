@@ -21,6 +21,10 @@ use tempfile::TempDir;
 
 use crate::runtime::{Clock, FetchOrder, Places, Runtime, Turn, Wake};
 
+/// Made-up past games, as the store's tests have them.
+#[path = "../../store/tests/common/past.rs"]
+pub mod site;
+
 pub const FIXTURE_SELF: &str = "00000000-0000-5000-8000-000000000001";
 
 #[derive(Clone)]
@@ -325,7 +329,6 @@ pub fn jobs(places: &Places) -> Vec<Job> {
 
 /// A whole test world: temp folders, the fake game, the clock, a fake Riot and the runtime.
 pub struct Rig {
-    _tmp: TempDir,
     pub places: Places,
     pub clock: ManualClock,
     pub riot: Arc<FakeRiot>,
@@ -334,6 +337,8 @@ pub struct Rig {
     turn: Option<Turn>,
     /// This rig's own trouble memory, so tests never share the app's.
     pub trouble: &'static Mutex<crate::trouble::Memory>,
+    /// Last: an open file in it would keep Windows from deleting it.
+    _tmp: TempDir,
 }
 
 impl Rig {

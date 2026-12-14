@@ -57,6 +57,8 @@ impl Sent {
 
 /// The setting that holds the link to a web account, as its user writes it.
 const LINK: &str = "link";
+/// The setting that says how many past games the player was told of. It goes with the link.
+pub const PAST_TOLD: &str = "past_games_told";
 
 /// Added at open when missing, without a version change: an older build names its six columns in every statement and never sees this one, so it can still open the file after a roll-back. The region key of the run the game was played in, or NULL.
 const REGION_COLUMN_EXISTS: &str = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('fetch_jobs') WHERE name = 'region')";
@@ -342,6 +344,15 @@ impl StateDb {
         self.setting(LINK)
     }
 
+    /// The link's sealed key. `None` too for a link the server does not take anymore.
+    pub fn link_key(&self) -> Result<Option<String>> {
+        #[derive(serde::Deserialize)]
+        struct Key {
+            key: Option<String>,
+        }
+        Ok(self.link()?.and_then(|link| serde_json::from_str::<Key>(&link).ok()?.key))
+    }
+
     /// Takes `link`, or none, in place of the one there is: nothing is sent yet, and no account is known. `instead_of`:
     /// only while that one still is the link. Answers whether it was taken.
     pub fn set_link(&mut self, link: Option<&str>, instead_of: Option<&str>) -> Result<bool> {
@@ -350,7 +361,7 @@ impl StateDb {
             return Ok(false);
         }
         tx.execute_batch("DELETE FROM pc_link; DELETE FROM sent_sets; DELETE FROM sent_lab;")?;
-        tx.execute("DELETE FROM settings WHERE key = ?1", [LINK])?;
+        tx.execute("DELETE FROM settings WHERE key IN (?1, ?2)", [LINK, PAST_TOLD])?;
         if let Some(link) = link {
             tx.execute("INSERT INTO settings(key, value) VALUES (?1, ?2)", [LINK, link])?;
         }

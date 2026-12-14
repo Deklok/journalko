@@ -176,14 +176,15 @@ impl Reader {
         names
     }
 
-    /// Every set with a game, whichever account the reader is on, the newest first.
+    /// Every set with a game the log showed, and those games, whichever account the reader is on, the newest first.
     pub fn grouped_sets(&self) -> Result<Vec<GroupedSet>> {
         let mut stmt = self.conn.prepare(&format!(
             "WITH {SURE_RUNS}, \
                here(id) AS MATERIALIZED (SELECT DISTINCT account FROM main.sets WHERE account <> '') \
              SELECT s.series_id, s.account, s.run IN (SELECT run FROM sure), s.closed_at, s.end, g.game_id, g.started_at, g.ended_at, \
-               EXISTS(SELECT 1 FROM here WHERE id <> s.account AND instr(g.record, id)) \
-             FROM main.sets s JOIN main.games g ON g.series_id = s.series_id ORDER BY s.started_at DESC, s.series_id, g.idx"
+               EXISTS(SELECT 1 FROM here WHERE id <> s.account AND g.self_id IS NOT NULL AND instr(g.record, id)) \
+             FROM main.sets s JOIN main.games g ON g.series_id = s.series_id WHERE g.past = 0 \
+             ORDER BY s.started_at DESC, s.series_id, g.idx"
         ))?;
         let rows = stmt.query_map([], |r| {
             let game = GroupedGame { id: r.get(5)?, started_at: r.get(6)?, ended_at: r.get(7)? };
@@ -313,6 +314,11 @@ impl Reader {
         let all: Vec<String> = self.conn.rows(all, params![], |r| r.get(0))?;
         let marks = if all.is_empty() { 0 } else { hash_of(&all) };
         Ok(ShellFacts { player, since_ms, sets: u32::try_from(sets).unwrap_or(u32::MAX), roster, series, marks })
+    }
+
+    /// How many games of this account only its web account had.
+    pub fn past_games(&self) -> Result<u32> {
+        self.conn.query_row("SELECT count(*) FROM games JOIN sets USING (series_id) WHERE past = 1", [], |r| r.get(0))
     }
 
     /// What a `series:` mode is called: its newest edition's word for it.

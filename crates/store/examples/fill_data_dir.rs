@@ -5,6 +5,8 @@
 
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/brackets.rs"]
+mod brackets;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -62,6 +64,7 @@ fn main() {
         state.set_setting(Lang::SETTING_KEY, lang.key()).unwrap();
     }
     drop(rebuild(&data, &state).unwrap());
+    brackets::mark(&data);
     drop(state);
 
     copy_all(tmp.path(), Path::new(&out));

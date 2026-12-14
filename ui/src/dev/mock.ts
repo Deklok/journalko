@@ -18,6 +18,7 @@ import type {
   HomeView,
   LabSessionsPage,
   LinkInfo,
+  PastGames,
   Range,
   RivalDetail,
   RivalEntry,
@@ -95,6 +96,7 @@ export async function shellView(account?: string | null): Promise<ShellView> {
     startggToConnect: startggInfo().startgg === null,
     // The preview is not a placed copy; `#notice=1` shows the first-start notice anyway.
     firstStartNotice: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('notice') === '1' && !noticeGone,
+    pastGames: mockPastGames(),
     // The preview has no feedback address either; `#feedback=1` shows the button anyway.
     canFeedback: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('feedback') === '1',
     // `#trouble=<text>` shows the trouble strip with that reason (its id is the text) until its × is pressed.
@@ -120,6 +122,16 @@ function mockTrouble(): { id: string; text: string } | null {
 
 export function dismissTrouble(id: string): void {
   troubleGone = id;
+}
+
+// `#past=<count>` shows the line that so many past games are in, until its button is pressed.
+let pastGone = false;
+function mockPastGames(): number {
+  return typeof window === 'undefined' || pastGone ? 0 : Number(new URLSearchParams(window.location.hash.slice(1)).get('past') ?? 0);
+}
+
+export function dismissPastGames(): void {
+  pastGone = true;
 }
 
 let updateGone = false;
@@ -151,7 +163,8 @@ export function aboutInfo(): AboutInfo {
   return { ...base, lastResult: pick === 'failed' ? 'failed' : 'newest' };
 }
 
-// `#link=asking|linking|late|failed|waiting|linked|refused|off` picks the link About shows.
+// `#link=asking|linking|late|failed|waiting|linked|refused|off` picks the link About shows; with `#getting=340/835` its past
+// games are on their way, with `#getting=none` the older ones are not imported.
 let link: LinkInfo | null = null;
 const linkAs = (state: LinkInfo['state'], failed: LinkInfo['failed'] = null): LinkInfo => ({
   canLink: true,
@@ -159,7 +172,13 @@ const linkAs = (state: LinkInfo['state'], failed: LinkInfo['failed'] = null): Li
   riotId: state === 'waiting' || state === 'linked' ? 'YourName#MX1' : null,
   address: state === 'asking' ? `https://journalko.com/app/?port=51734&proof=${'8f3a5c0e'.repeat(8)}&until=1800000000000` : null,
   failed,
+  past: mockPast(),
 });
+function mockPast(): PastGames {
+  const getting = typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('getting');
+  const [have, of] = (getting ?? '').split('/').map(Number);
+  return { getting: of ? { have, of } : null, importMore: getting === 'none' };
+}
 export function linkInfo(): LinkInfo {
   const pick = typeof window === 'undefined' ? null : new URLSearchParams(window.location.hash.slice(1)).get('link');
   const picked = pick === 'late' || pick === 'failed' ? linkAs('none', pick) : linkAs((pick ?? 'none') as LinkInfo['state']);

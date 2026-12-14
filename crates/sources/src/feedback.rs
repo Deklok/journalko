@@ -2,7 +2,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use crate::server::post;
+use crate::server::{post, SHORT};
 
 /// Why a report did not go out. The text is English, for logs; the window words the kind itself.
 /// `Timeout` alone does not say "Couldn't send": the report may have arrived.
@@ -28,7 +28,7 @@ impl fmt::Display for SendError {
 /// Posts `body` to `url` once, with `timeout` for the whole call.
 /// Any 2xx is `Ok`; nothing is retried, so a timeout may still have delivered the report.
 pub fn send(url: &str, body: &serde_json::Value, timeout: Duration) -> Result<(), SendError> {
-    match post(url, None, body, timeout)?.status {
+    match post(url, None, body, timeout, SHORT)?.status {
         200..=299 => Ok(()),
         429 => Err(SendError::TooMany),
         code => Err(SendError::Server(code)),

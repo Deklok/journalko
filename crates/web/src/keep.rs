@@ -27,7 +27,7 @@ impl<H: Host> Player<H> {
             return Ok(true);
         }
         let wanted = self.meta("rebuild")?.is_some();
-        Ok(wanted && !self.importing("listing")? && !(self.importing("fetching")? && self.left_to_import()? > 0))
+        Ok(wanted && !self.games_to_come()?)
     }
 
     /// Empties the journal. The matches it held are to be put back.
@@ -50,17 +50,14 @@ impl<H: Host> Player<H> {
 
     /// Puts the next matches back, oldest first.
     pub(crate) async fn rebuild_step(&self) -> Work<()> {
-        let life = self.life.get();
+        let (life, began) = (self.life.get(), self.host.now_ms());
         if self.meta("rebuild")?.as_deref() != Some("running") {
             self.begin_rebuild()?;
         }
         let next = format!("SELECT match_id FROM web_matches WHERE state = 'stored' ORDER BY started_ms, match_id LIMIT {STEP}");
         let ids: Vec<String> = self.db.rows(&next, [], |r| r.get(0))?;
-        let mut kept = Vec::new();
-        for id in &ids {
-            kept.push(self.kept_match(id).await?);
-            self.still(life)?;
-        }
+        let kept = self.kept_matches(&ids).await?;
+        self.still(life)?;
         let (own, now) = (exact_id(&self.own_id()?), self.host.now_ms());
         let mut matches = Vec::new();
         for (id, json) in ids.iter().zip(kept) {
@@ -85,6 +82,8 @@ impl<H: Host> Player<H> {
             }
             if ids.len() < STEP { self.end_rebuild() } else { Ok(()) }
         })?;
+        // A Worker's clock moves only while it waits: this is how long the reads took.
+        self.host.log(&format!("recount: {} games in {} ms", ids.len(), self.host.now_ms() - began));
         Ok(())
     }
 
@@ -138,6 +137,7 @@ impl<H: Host> Player<H> {
             let quoted = |id: &str| Param::Text(format!("\"{id}\""));
             let renamed = "UPDATE web_matches SET set_game = replace(set_game, ?1, ?2)";
             self.run(renamed, vec![quoted(player), quoted(alias)])?;
+            self.count_up("edition")?;
             self.begin_rebuild()
         })?;
         self.host.wake(self.host.now_ms()).await

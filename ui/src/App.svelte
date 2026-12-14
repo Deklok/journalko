@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import {
     dismissFirstStartNotice,
+    dismissPastGames,
     dismissTrouble,
     dismissUpdate,
     installUpdate,
@@ -35,6 +36,7 @@
   import { parseDeepLink } from './lib/deeplink';
   import SetDetail from './screens/SetDetail.svelte';
   import FirstStartNotice from './components/FirstStartNotice.svelte';
+  import Notice from './components/Notice.svelte';
   import FeedbackDialog from './components/FeedbackDialog.svelte';
   import AboutDialog from './components/AboutDialog.svelte';
   import TopBar from './components/TopBar.svelte';
@@ -284,6 +286,18 @@
     loadShell();
   }
 
+  // As with the update strip: an answer on its way still has the line.
+  async function hidePastGames() {
+    shells.start();
+    if (shell) shell = { ...shell, pastGames: 0 };
+    try {
+      await dismissPastGames();
+    } catch {
+      // Not kept: the line is back with the next answer, and can be put away again.
+    }
+    loadShell();
+  }
+
   // `Got it` stores the choice; the notice goes away for this run even if storing failed.
   async function gotIt() {
     if (await dismissFirstStart(dismissFirstStartNotice) && shell) shell = { ...shell, firstStartNotice: false };
@@ -356,6 +370,10 @@
 
 <svelte:window bind:innerWidth={width} {onkeydown} {oncontextmenu} />
 
+{#snippet pastGames()}
+  {#if shell?.pastGames}<Notice text={t().pastGamesIn(shell.pastGames)} button={t().gotIt} onbutton={hidePastGames} />{/if}
+{/snippet}
+
 <div class="app" class:wide>
   <TopBar {shell} tab={lit} ontab={(tab) => send({ t: 'tab', tab })} onaccount={pickAccount} onfeedback={() => (feedbackOpen = true)} onabout={() => openAbout()} note={web?.note} onfind={web?.onfind} finding={web?.finding} />
   {#if shell?.trouble}
@@ -378,7 +396,7 @@
     <main class="full">{@render web.cover()}</main>
   {:else if screen.tab === 'home'}
     <main class="full">
-      <Home onrival={(id) => send({ t: 'rival', id })} onhistory={(to) => send({ t: 'history', ...to })} onready={ready} />
+      <Home {pastGames} onrival={(id) => send({ t: 'rival', id })} onhistory={(to) => send({ t: 'history', ...to })} onready={ready} />
     </main>
   {:else if screen.tab === 'characters'}
     <main class="full">
@@ -410,6 +428,7 @@
       {#key screen.preset?.n ?? 0}
         <History
           bind:this={history}
+          {pastGames}
           {shell}
           compact={wide || phone.current}
           picked={wide ? (screen.set?.seriesId ?? null) : null}

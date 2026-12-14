@@ -19,9 +19,9 @@ use crate::{Result, StoreError};
 #[cfg(feature = "files")]
 mod file;
 
-pub const SCHEMA_VERSION: i64 = 12;
+pub const SCHEMA_VERSION: i64 = 13;
 // Bump when a table or its meaning changes: an older journal is then rebuilt once.
-const _: () = assert!(SCHEMA_VERSION >= 12);
+const _: () = assert!(SCHEMA_VERSION >= 13);
 
 /// Records bake in the names of `crates/core/roster.json`, so a change to it needs a rebuild:
 /// bump `SCHEMA_VERSION` and update this hash (the test below prints the new one).
@@ -48,10 +48,12 @@ CREATE TABLE games(
   started_at INTEGER NOT NULL, ended_at INTEGER, result TEXT, picks TEXT NOT NULL,
   summary TEXT NOT NULL DEFAULT 'none', won INTEGER, length_s INTEGER, swap INTEGER NOT NULL DEFAULT 0,
   record TEXT, account TEXT NOT NULL DEFAULT '',
-  self_id TEXT);  -- the own player id the game's summary was read as, lower case; NULL until recorded
+  self_id TEXT,  -- the own player id the game's summary was read as, lower case; NULL until recorded, and for a copy's stats
+  past INTEGER NOT NULL DEFAULT 0);  -- 1: the log never showed it, it came from the linked web account (past.rs)
 CREATE INDEX games_by_set ON games(series_id, idx);
 CREATE INDEX games_by_account_set ON games(account, series_id);  -- an account's games in set order: counted per set without a sort
 CREATE INDEX games_by_start ON games(account, started_at);
+CREATE INDEX games_past ON games(series_id) WHERE past = 1;  -- `past` itself lies behind the record
 CREATE INDEX games_by_summary_start ON games(account, summary, started_at, game_id);
 CREATE TABLE names(puuid TEXT PRIMARY KEY, name TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE anomalies(
@@ -772,8 +774,8 @@ mod tests {
     }
 
     #[test]
-    fn the_schema_is_version_12() {
-        assert_eq!(SCHEMA_VERSION, 12);
+    fn the_schema_is_version_13() {
+        assert_eq!(SCHEMA_VERSION, 13);
     }
 
     fn new_journal() -> (TempDir, Journal) {

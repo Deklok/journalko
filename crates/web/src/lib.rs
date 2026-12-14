@@ -18,6 +18,9 @@ mod marks;
 #[cfg(test)]
 mod marks_tests;
 pub mod pace;
+mod past;
+#[cfg(test)]
+mod past_tests;
 pub mod pc;
 #[cfg(test)]
 mod pc_tests;

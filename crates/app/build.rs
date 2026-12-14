@@ -10,6 +10,7 @@ fn main() {
                 "set_startup",
                 "dismiss_startup_notice",
                 "dismiss_first_start_notice",
+                "dismiss_past_games",
                 "shell_view",
                 "set_main_team",
                 "send_feedback",

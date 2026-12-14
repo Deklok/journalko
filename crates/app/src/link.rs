@@ -1,13 +1,14 @@
-//! The link to a web account on journalko.com: with it, the app sends which games make up each set, and the training.
+//! The link to a web account on journalko.com: with it, the app sends which games make up each set, and the training, and both
+//! have one main team.
 //!
 //! What goes out is found by comparing the journal with what the server already took, so there is no queue to lose: a
 //! failed send, a closed app or a journal made again all end in the next comparison.
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 use journal_sources::feedback::SendError;
-use journal_sources::server::{post, Reply};
+use journal_sources::server::{post, Reply, SHORT};
 use journal_store::journal::LabRow;
 use journal_store::paths::DataDir;
 use journal_store::state::{Sent, StateDb};
@@ -15,10 +16,12 @@ use journal_store::views::{GroupedSet, Reader};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::main_team::{self, MainTeam, Played};
 use crate::runtime::{Clock, SystemClock};
 use crate::startgg::SHARED_WITH;
 use crate::watcher::store_error_text;
-use crate::{applog, feedback};
+use crate::worker::{self, Handle};
+use crate::{applog, feedback, past_games};
 
 /// Where a placed copy sends.
 const LINK_URL: &str = "https://journalko.com/pc/v1/";
@@ -26,6 +29,9 @@ const LINK_URL: &str = "https://journalko.com/pc/v1/";
 const TEST_URL_VAR: &str = "JOURNALKO_LINK_URL";
 
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// The same for the account's games: the site may have a journal to count first.
+const GAMES_TIMEOUT: Duration = Duration::from_secs(60);
+const GAMES_MAX: u64 = 1024 * 1024;
 /// What the server takes in one call.
 const MOST: usize = 200;
 /// The size one call stays under, half of what the server takes.
@@ -33,7 +39,7 @@ const BATCH_BYTES: usize = 32 * 1024;
 
 pub(crate) const SECOND_MS: i64 = 1000;
 pub(crate) const MINUTE_MS: i64 = 60 * SECOND_MS;
-const TRY_AGAIN_MS: i64 = 10 * MINUTE_MS;
+pub(crate) const TRY_AGAIN_MS: i64 = 10 * MINUTE_MS;
 /// A game that has no end yet is being played until this long after its start: nothing is sent meanwhile.
 const PLAYING_MS: i64 = 15 * MINUTE_MS;
 /// A set or a training game has to be missing from the journal this long to be taken back: one that is still being read in
@@ -88,6 +94,7 @@ pub struct LinkInfo {
     /// The question's, while it waits for its answer.
     pub address: Option<String>,
     pub failed: Option<Failed>,
+    pub past: past_games::Said,
 }
 
 /// Why the last attempt ended without a link.
@@ -123,7 +130,8 @@ pub(crate) struct Site(pub String);
 
 impl Server for Site {
     fn ask(&self, path: &str, key: Option<&str>, body: &Value) -> Result<Reply, SendError> {
-        post(&format!("{}{path}", self.0), key, body, TIMEOUT)
+        let (timeout, most) = if path == past_games::PATH { (GAMES_TIMEOUT, GAMES_MAX) } else { (TIMEOUT, SHORT) };
+        post(&format!("{}{path}", self.0), key, body, timeout, most)
     }
 }
 
@@ -138,22 +146,24 @@ pub(crate) fn info(state: Option<&StateDb>, can_link: bool) -> LinkInfo {
         })
     };
     let (state, riot_id) = state.map(read).and_then(Result::ok).unwrap_or((LinkState::None, None));
-    LinkInfo { can_link, state, riot_id, address: None, failed: None }
+    LinkInfo { can_link, state, riot_id, address: None, failed: None, past: past_games::Said::default() }
 }
 
 /// A link whose games the server knows as its player's.
 pub(crate) struct KnownLink {
     /// As `state.db` keeps it.
     pub text: String,
-    sealed: String,
+    pub sealed: String,
+    /// The player, as this PC knows them.
+    pub account: String,
 }
 
 impl KnownLink {
     pub(crate) fn of(state: &StateDb) -> journal_store::Result<Option<KnownLink>> {
         let Some(text) = state.link()? else { return Ok(None) };
-        let Some(sealed) = Link::read(&text).and_then(|link| link.key) else { return Ok(None) };
-        let known = state.whose()?.values().any(|whose| whose == YOURS);
-        Ok(known.then_some(KnownLink { text, sealed }))
+        let Some(sealed) = state.link_key()? else { return Ok(None) };
+        let account = state.whose()?.into_iter().find(|(_, whose)| whose == YOURS).map(|(account, _)| account);
+        Ok(account.map(|account| KnownLink { text, sealed, account }))
     }
 
     /// Whether `text` was this link: its player may have had another name then.
@@ -189,7 +199,9 @@ pub(crate) fn link(state: &mut StateDb, server: &impl Server, code: &str, secret
 pub(crate) fn unlink(state: &mut StateDb, server: Option<&impl Server>) -> Result<(), String> {
     let link = state.link().map_err(|e| store_error_text(&e))?;
     state.set_link(None, None).map_err(|e| store_error_text(&e))?;
-    state.unset_setting(SHARED_WITH).map_err(|e| store_error_text(&e))?;
+    for with_it in [SHARED_WITH, main_team::AGREED] {
+        state.unset_setting(with_it).map_err(|e| store_error_text(&e))?;
+    }
     let key = link.as_deref().and_then(Link::read).and_then(|link| link.key).and_then(|key| secret::open(&key));
     if let (Some(server), Some(key)) = (server, key) {
         if let Err(e) = server.ask("unlink", Some(&key), &json!({})) {
@@ -288,7 +300,7 @@ fn differs(here: Vec<(String, String)>, sent: &HashMap<String, String>, missing:
 type Training<'a> = &'a dyn Fn(&str) -> Result<Option<Vec<LabRow>>, String>;
 
 /// Why a look ended before everything was sent.
-enum Stop {
+pub(crate) enum Stop {
     /// Another link, or none, took this one's place meanwhile.
     Replaced,
     Refused,
@@ -333,6 +345,7 @@ pub(crate) struct Sending<S> {
     failed: Option<String>,
     /// Sets went out since this was last asked.
     sent_sets: bool,
+    pub(crate) main_team: MainTeam,
 }
 
 impl<S: Server> Sending<S> {
@@ -347,13 +360,14 @@ impl<S: Server> Sending<S> {
             unsure: None,
             failed: None,
             sent_sets: false,
+            main_team: MainTeam::new(),
         }
     }
 
     /// Sends what the server does not have yet. Answers when to look again, if not only at the next change. `still_linked`:
     /// asks the server that too, also with nothing to send.
-    fn look(&mut self, state: &mut StateDb, sets: &[GroupedSet], training: Training, now: i64, still_linked: bool) -> Option<i64> {
-        let failed = match self.compare(state, sets, training, now, still_linked) {
+    pub(crate) fn look(&mut self, state: &mut StateDb, sets: &[GroupedSet], training: Training, played: Played, now: i64, still_linked: bool) -> Option<i64> {
+        let failed = match self.compare(state, sets, training, played, now, still_linked) {
             Ok(next) => {
                 self.failed = None;
                 return next;
@@ -368,7 +382,10 @@ impl<S: Server> Sending<S> {
         Some(now + TRY_AGAIN_MS)
     }
 
-    fn compare(&mut self, state: &mut StateDb, sets: &[GroupedSet], training: Training, now: i64, still_linked: bool) -> Result<Option<i64>, Stop> {
+    fn compare(&mut self, state: &mut StateDb, sets: &[GroupedSet], training: Training, played: Played, now: i64, still_linked: bool) -> Result<Option<i64>, Stop> {
+        if still_linked {
+            self.main_team.looked();
+        }
         let Some(text) = state.link()? else { return Ok(None) };
         let Some(link) = Link::read(&text) else { return Ok(None) };
         let Some(sealed) = &link.key else { return Ok(None) };
@@ -399,7 +416,8 @@ impl<S: Server> Sending<S> {
         }
         let proof = json!(own.iter().take(PROOF_SETS).map(|set| set.games[0]).collect::<Vec<&str>>());
         let next_lab = self.send_training(&mut to, &proof, training, &yours, now)?;
-        Ok(next.into_iter().chain(next_lab).min())
+        let next_team = self.main_team.agree(&self.server, &mut to, &yours, played, now)?;
+        Ok(next.into_iter().chain(next_lab).chain(next_team).min())
     }
 
     /// Sends the training the server does not have yet, once it is sure whose it is. Answers like `look`.
@@ -471,11 +489,9 @@ impl<S: Server> Sending<S> {
 
     /// One call, and what the server says when it took it.
     fn ask(&self, to: &mut To, path: &str, body: &Value) -> Result<Value, Stop> {
-        let reply = self.server.ask(path, Some(&to.key), body).map_err(|e| Stop::Failed(format!("{e:?}")))?;
-        match reply.status {
-            200 => Ok(reply.body),
-            401 => Err(refuse(to.state, &to.link)?),
-            status => Err(Stop::Failed(format!("the server said {status}"))),
+        match call(&self.server, to, path, body)? {
+            Reply { status: 200, body } => Ok(body),
+            Reply { status, .. } => Err(Stop::Failed(format!("the server said {status}"))),
         }
     }
 
@@ -494,7 +510,7 @@ impl<S: Server> Sending<S> {
             return Err(Stop::Replaced);
         }
         if !batch.is_empty() {
-            self.sent_sets = true;
+            (self.sent_sets, self.main_team.ask) = (true, true);
             applog::info(&format!("link: {} sets sent", batch.len()));
         }
         Ok(whose)
@@ -502,10 +518,16 @@ impl<S: Server> Sending<S> {
 }
 
 /// Where a call goes to.
-struct To<'a> {
-    state: &'a mut StateDb,
+pub(crate) struct To<'a> {
+    pub state: &'a mut StateDb,
     link: Link,
     key: String,
+}
+
+/// One call with the link's key. A key the server does not take is noted.
+pub(crate) fn call(server: &impl Server, to: &mut To, path: &str, body: &Value) -> Result<Reply, Stop> {
+    let reply = server.ask(path, Some(&to.key), body).map_err(|e| Stop::Failed(format!("{e:?}")))?;
+    if reply.status == 401 { Err(refuse(to.state, &to.link)?) } else { Ok(reply) }
 }
 
 /// Keeps the link without its key, for About to say so.
@@ -528,33 +550,24 @@ fn newest_played_until(sets: &[GroupedSet], now: i64) -> Option<i64> {
     playing_until(game.started_at, set.closed_at.is_some() || game.ended_at.is_some(), now)
 }
 
-/// Wakes the thread that sends.
-pub(crate) struct LinkHandle(mpsc::Sender<Wake>);
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Wake {
     /// The journal or the link changed.
     Changed,
-    /// About opened: it says whether the PC still is linked.
+    /// About opened, which says whether the PC still is linked, or the player is back at the window.
     Looked,
 }
 
-impl LinkHandle {
-    pub(crate) fn poke(&self, why: Wake) {
-        // Nobody listens only when the thread did not start, which was logged.
-        let _ = self.0.send(why);
-    }
-}
-
-/// Sends on a thread of its own, so a slow server never holds up tracking. `on_change`: About has something new to say.
+/// Sends on a thread of its own. `on_change`: About has something new to say.
+/// `on_team`: the main team is the one picked on the web.
 pub(crate) fn spawn(
     data: DataDir,
     server: impl Server + Send + 'static,
     on_change: impl Fn() + Send + 'static,
     on_sent: impl Fn() + Send + 'static,
-) -> LinkHandle {
-    let (tx, rx) = mpsc::channel();
-    let thread = std::thread::Builder::new().name("link".into()).spawn(move || {
+    on_team: impl Fn() + Send + 'static,
+) -> Handle<Wake> {
+    worker::spawn("link", move |rx| {
         let (mut sending, mut shown, mut looked) = (Sending::new(server), None, false);
         loop {
             let now = SystemClock.now().0;
@@ -564,6 +577,9 @@ pub(crate) fn spawn(
             });
             if std::mem::take(&mut sending.sent_sets) {
                 on_sent();
+            }
+            if std::mem::take(&mut sending.main_team.taken) {
+                on_team();
             }
             let says = open_state(&data).ok().map(|state| info(state.as_ref(), true));
             if shown.is_some() && shown != says {
@@ -580,11 +596,7 @@ pub(crate) fn spawn(
             // One look does for all that happened meanwhile.
             looked = woken.into_iter().chain(rx.try_iter()).filter(|wake| *wake == Wake::Looked).count() > 0;
         }
-    });
-    if let Err(e) = thread {
-        applog::error(&format!("the link thread did not start: {:?}", e.kind()));
-    }
-    LinkHandle(tx)
+    })
 }
 
 /// `None` without a `state.db`: nothing was ever linked, and reading creates none.
@@ -593,14 +605,25 @@ pub(crate) fn open_state(data: &DataDir) -> Result<Option<StateDb>, String> {
     path.exists().then(|| StateDb::open(&path)).transpose().map_err(|e| store_error_text(&e))
 }
 
-fn turn(sending: &mut Sending<impl Server>, data: &DataDir, now: i64, still_linked: bool) -> Result<Option<i64>, String> {
+pub(crate) fn turn(sending: &mut Sending<impl Server>, data: &DataDir, now: i64, still_linked: bool) -> Result<Option<i64>, String> {
     let Some(mut state) = open_state(data)? else { return Ok(None) };
     if state.link().map_err(|e| store_error_text(&e))?.is_none() {
         return Ok(None);
     }
-    let Some(sets) = read(data, |reader| reader.grouped_sets())? else { return Ok(Some(now + MINUTE_MS)) };
+    let sets = read(data, |reader| reader.grouped_sets());
+    // The next turn does not know that the player looked.
+    if still_linked && !matches!(sets, Ok(Some(_))) {
+        sending.main_team.looked();
+    }
+    let Some(sets) = sets? else { return Ok(Some(now + MINUTE_MS)) };
     let training = |account: &str| read(data, |reader| reader.training_of(account));
-    Ok(sending.look(&mut state, &sets, &training, now, still_linked))
+    let played = |account: &str, team: &str| {
+        read(data, |reader| {
+            reader.use_account(account)?;
+            reader.has_team(team)
+        })
+    };
+    Ok(sending.look(&mut state, &sets, &training, &played, now, still_linked))
 }
 
 /// The reader is gone before anything is sent: while it is open a rebuild can't replace the journal. `None` while one is made.

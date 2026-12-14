@@ -23,12 +23,14 @@ use journal_core::roster::Roster;
 use journal_sources::riot::{FetchResult, Riot};
 use journal_sources::tail::{Following, TailEvent, Tailer, ACTIVE_POLL_MS, ACTIVE_WINDOW_MS, IDLE_POLL_MS};
 use journal_store::journal::Journal;
+use journal_store::past::{self, Went};
 use journal_store::paths::DataDir;
 use journal_store::pipeline::{job_summary_state, settle_jobs, Pipeline};
 use journal_store::rawfiles::clean_tmp;
 use journal_store::rebuild::rebuild;
 use journal_store::runlog::{Record, RunHeader, RunLog, RunReader, RunSink};
 use journal_store::state::StateDb;
+use journal_store::views::Reader;
 use journal_store::{Result, StoreError};
 
 use names::Captures;
@@ -67,6 +69,8 @@ pub enum Wake {
     Rebuild,
     /// The bracket sets in `state.db` are others.
     Marks,
+    /// The link is another one, or what it gave (`journal_store::past`).
+    Past,
 }
 
 /// `FetchResult` carries a player id and a whole response body, so it is never printed.
@@ -79,6 +83,7 @@ impl fmt::Debug for Wake {
             Wake::FetchDone { game, result } => write!(f, "FetchDone({}, {:?})", game.0, result.outcome),
             Wake::Rebuild => f.write_str("Rebuild"),
             Wake::Marks => f.write_str("Marks"),
+            Wake::Past => f.write_str("Past"),
         }
     }
 }
@@ -156,6 +161,10 @@ pub enum Event {
     },
     NamesCaptured { game: GameId, names: usize },
     Rebuilt { runs: usize, ms: u64 },
+    /// What a journal that was made has from the linked web account.
+    PastGames(Went),
+    /// What another link left in `raw/past` and could not be removed.
+    PastKept { count: u32 },
     FetchAnomaly { game: GameId, state: &'static str, input: String },
     /// A log line batch or a rotation arrived with no run open, and was ignored.
     Ignored(&'static str),
@@ -279,6 +288,17 @@ pub struct Runtime {
     trouble: &'static std::sync::Mutex<crate::trouble::Memory>,
     /// Whether the last status saw a game active; a change reloads an open window's strip.
     was_active: bool,
+    /// The past games in the journal are still to be compared with the link's.
+    past_due: bool,
+}
+
+fn past_kept(count: u32) -> Option<Event> {
+    (count > 0).then_some(Event::PastKept { count })
+}
+
+fn past_games(journal: &Journal) -> Result<Option<Event>> {
+    let went = journal.past_went()?;
+    Ok((went != Went::default()).then_some(Event::PastGames(went)))
 }
 
 fn journal_of(journal: &mut Option<Journal>) -> Result<&mut Journal> {
@@ -303,12 +323,20 @@ impl Runtime {
         // An old run closed by repair holds lines the live journal never saw: derive it afresh.
         let repaired = run_log.repaired_old_runs() > 0;
         let sink = wrap(run_log);
-        let journal = match Journal::open(&data.journal_db())? {
-            Some(journal) if !repaired => journal,
-            other => {
-                // The old file must be closed before it is replaced.
-                drop(other);
-                rebuild(data, &state)?
+        let mut journal = Journal::open(&data.journal_db())?.filter(|_| !repaired);
+        let mut events = Vec::new();
+        if let Some(open) = &mut journal {
+            let settled = past::settle(open, data, &state)?;
+            events.extend(past_kept(settled.left));
+            journal = journal.filter(|_| !settled.remake);
+        }
+        // The old file is closed by now.
+        let journal = match journal {
+            Some(journal) => journal,
+            None => {
+                let journal = rebuild(data, &state)?;
+                events.extend(past_games(&journal)?);
+                journal
             }
         };
         let following = sink.position().map(|p| Following { file_id: p.file_id, pos: p.pos });
@@ -330,11 +358,12 @@ impl Runtime {
             blocked_reported: false,
             dropped_seen: 0,
             client_silent_until: None,
-            events: Vec::new(),
+            events,
             // The first turn always reads as changed: a window opened before it may be stale.
             changed: true,
             trouble: &crate::trouble::MEMORY,
             was_active: false,
+            past_due: false,
         };
         if skipped > 0 {
             rt.events.push(Event::RunFilesSkipped { count: skipped });
@@ -358,22 +387,13 @@ impl Runtime {
         let mut wakes = Vec::new();
         match wake {
             Wake::FetchDone { game, result } => self.finish_fetch(&game, result, now, &mut wakes)?,
-            Wake::Rebuild => {
-                // The old file must be closed before it is replaced.
-                self.journal = None;
-                let started = std::time::Instant::now();
-                let runs = journal_store::runlog::run_files(&self.places.data.logs())?.len();
-                self.journal = Some(rebuild(&self.places.data, &self.state)?);
-                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                self.events.push(Event::Rebuilt { runs, ms });
-                self.mark_changed();
-                self.put_marks(now)?;
-                self.queue_jobless()?;
-            }
+            Wake::Rebuild => self.make_again(now)?,
             Wake::Marks => self.put_marks(now)?,
+            Wake::Past => self.past_due = true,
             Wake::Log | Wake::Lockfile | Wake::Timer => {}
         }
         self.read_log(now)?;
+        self.settle_past(now)?;
         self.capture_names(now)?;
         let start_fetch = self.schedule(now, &mut wakes)?;
         let next_wake = self.next_wake(now, &wakes)?;
@@ -385,6 +405,38 @@ impl Runtime {
             events: std::mem::take(&mut self.events),
             changed: std::mem::take(&mut self.changed),
         })
+    }
+
+    fn make_again(&mut self, now: LogTime) -> Result<()> {
+        // The old file must be closed before it is replaced.
+        self.journal = None;
+        let started = std::time::Instant::now();
+        let runs = journal_store::runlog::run_files(&self.places.data.logs())?.len();
+        let journal = rebuild(&self.places.data, &self.state)?;
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.events.push(Event::Rebuilt { runs, ms });
+        self.events.extend(past_games(&journal)?);
+        self.journal = Some(journal);
+        self.mark_changed();
+        self.put_marks(now)?;
+        self.queue_jobless()
+    }
+
+    /// Makes the journal again when the link has other past games for it. Not while a game is played: until it is over this
+    /// looks again at every wake.
+    fn settle_past(&mut self, now: LogTime) -> Result<()> {
+        if !self.past_due || self.is_playing(now)? {
+            return Ok(());
+        }
+        self.past_due = false;
+        let settled = past::settle(journal_of(&mut self.journal)?, &self.places.data, &self.state)?;
+        self.events.extend(past_kept(settled.left));
+        if settled.remake { self.make_again(now) } else { Ok(()) }
+    }
+
+    fn is_playing(&self, now: LogTime) -> Result<bool> {
+        let Some(journal) = Reader::open_whole(&self.places.data.journal_db())? else { return Ok(false) };
+        Ok(crate::startgg::newest_played_until(&*journal, now.0)?.is_some())
     }
 
     /// Puts the bracket sets in the journal, if they are not there. A mark whose games are not one set any more goes.

@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use journal_core::ids::LogTime;
 use journal_store::feed::put_tourneys;
-use journal_store::journal::TourneyRow;
 use journal_store::paths::DataDir;
 use journal_store::rebuild::rebuild;
 use journal_store::state::StateDb;
@@ -18,6 +17,7 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 
 use crate::big::{civil, write_big, BigSpec, Showcase, DAY_MS, DEMO, DEMO_OTHER, DEMO_SELF};
+use crate::brackets::bracket_sets;
 
 pub const YOU: &str = "YourName#DEMO";
 /// Shares a profile, and is the demo player's opponent `big-opp-0001`, so their numbers show on the demo player's sets.
@@ -30,24 +30,6 @@ const HOUR_MS: i64 = 3_600_000;
 const RANGES: [&str; 3] = ["7d", "30d", "all"];
 const CHAR_SORTS: [&str; 5] = ["games", "sets", "winrate", "time", "recent"];
 const RIVAL_SORTS: [&str; 4] = ["games", "sets", "winrate", "recent"];
-
-/// A series' key and its name. None is a real tournament's.
-type Series = (&'static str, &'static str);
-const LADLE: Series = ("midnight ladle", "Midnight Ladle");
-const TEAPOT: Series = ("teapot open", "Teapot Open");
-/// The demo player's bracket sets: how many sets are newer, the series, its edition, and the rounds.
-const BRACKETS: [(usize, Series, u32, &[&str]); 10] = [
-    (2, LADLE, 41, &["Losers Quarter-Final"]),
-    (3, TEAPOT, 12, &["Winners Round 1"]),
-    (4, LADLE, 41, &["Winners Round 2"]),
-    (16, TEAPOT, 11, &["Grand Final", "Grand Final Reset"]),
-    (20, LADLE, 40, &["Winners Round 1"]),
-    (37, LADLE, 39, &["Grand Final"]),
-    (49, TEAPOT, 9, &["Losers Final"]),
-    (50, TEAPOT, 9, &["Losers Semi-Final"]),
-    (85, TEAPOT, 6, &["Winners Round 2"]),
-    (103, LADLE, 33, &["Winners Semi-Final"]),
-];
 
 /// The last Sunday 22:00 UTC at or before `ms`: the demo's now. Its sets end that Sunday evening.
 pub fn demo_now(ms: i64) -> i64 {
@@ -74,28 +56,6 @@ pub fn journal(spec: Option<BigSpec>, player: &'static str, now_ms: i64) -> (Tem
     }
     drop(journal);
     (tmp, data)
-}
-
-fn bracket_sets(data: &DataDir) -> Vec<TourneyRow> {
-    let db = rusqlite::Connection::open(data.journal_db()).unwrap();
-    let newest_first = "SELECT group_concat(game_id), max(started_at) FROM games GROUP BY series_id ORDER BY 2 DESC";
-    let sets: Vec<(String, i64)> = db.prepare(newest_first).unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
-    let mut marks = Vec::new();
-    for (newer, (key, name), edition, rounds) in BRACKETS {
-        for round in rounds {
-            marks.push(TourneyRow {
-                bracket_set: marks.len() as i64 + 1,
-                games: sets[newer].0.split(',').map(str::to_string).collect(),
-                series_key: key.into(),
-                series_name: name.into(),
-                tourney: format!("{name} #{edition}"),
-                round: round.to_string(),
-                url: "https://www.start.gg/".into(),
-                at: sets[newer].1,
-            });
-        }
-    }
-    marks
 }
 
 pub struct Demo {

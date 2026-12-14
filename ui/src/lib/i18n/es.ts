@@ -1,5 +1,5 @@
 // Every word the UI writes itself, in Latin American Spanish (tú). Typed by `en`, so every key is here.
-import { en, type Words } from './en';
+import { en, fmt, type Words } from './en';
 
 type Span = '7d' | '30d' | 'all';
 const spanEs = (span: Span) => (span === '7d' ? 'en los últimos 7 días' : span === '30d' ? 'en los últimos 30 días' : 'todavía');
@@ -8,7 +8,7 @@ export const es: Words = {
   tabs: { home: 'Inicio', history: 'Historial', characters: 'Personajes', training: 'Lab', rivals: 'Rivales', profile: 'Perfil' },
   // Kept in English on purpose: a label for screen readers only.
   tabsLabel: en.tabsLabel,
-  trackingSince: (date) => `Registrando desde el ${date}`,
+  trackingSince: (date) => `Partidas desde el ${date}`,
   accounts: 'Cuentas',
   reportBug: 'Reportar un error',
   language: 'Idioma',
@@ -196,6 +196,7 @@ export const es: Words = {
   noSetsAgainstPlayer: 'No hay sets contra este jugador en el diario.',
 
   startupText: 'El diario inicia con Windows para que no pierdas ninguna sesión.',
+  pastGamesIn: (n) => `Ya están ${fmt(n)} partidas anteriores de journalko.com. Tus estadísticas ya las cuentan.`,
   turnOff: 'Desactivar',
   close: 'Cerrar',
   firstTitle: 'Antes de empezar',
@@ -222,7 +223,7 @@ export const es: Words = {
   sourceCode: 'Código fuente:',
   downloadPage: 'Página de descarga:',
   linkTitle: 'Vincular con journalko.com',
-  linkWhat: 'Solo con invitación por ahora. Al vincular, la app envía qué partidas forman cada set, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse) y tu perfil de start.gg, si lo conectaste.',
+  linkWhat: 'Solo con invitación por ahora. Al vincular, la app envía qué partidas forman cada set, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse), tu equipo main y tu perfil de start.gg, si lo conectaste. Recibe las partidas que tu cuenta tiene y esta PC no, con los nombres de tus rivales. Al desvincular se borran de aquí.',
   link: 'Vincular',
   unlink: 'Desvincular',
   linkAsking: 'Termina en tu navegador: ahí presiona "Sí, vincular".',
@@ -234,6 +235,8 @@ export const es: Words = {
   },
   linkedTo: ['Vinculada con ', ''],
   linkWaiting: ['Vinculada con ', '. Esperando una partida de esa cuenta.'],
+  gettingPast: (have, of) => `Trayendo tus partidas anteriores: ${fmt(have)} de ${fmt(of)}`,
+  importMore: '¿Quieres también las más viejas? Impórtalas desde Perfil en journalko.com.',
   linkRefused: 'Esta PC ya no está vinculada.',
 
   feedbackTitle: 'Reportar un error',
@@ -380,6 +383,6 @@ export const es: Words = {
     unreachable: 'No se puede conectar con JournalKO.',
     retry: 'Reintentar',
     updatingTitle: 'Actualizando tu diario…',
-    updatingText: 'Tarda unos segundos y no vas a perder ninguna partida.',
+    updatingText: 'Puede tardar un minuto y no vas a perder ninguna partida.',
   },
 };

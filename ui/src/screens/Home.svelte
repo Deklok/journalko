@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/lang.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { homeView, onJournalChanged, setDetail, setMainTeam, teamList } from '../lib/api';
   import { latest } from '../lib/latest';
   import { caps } from '../lib/transport';
@@ -17,10 +17,12 @@
     onhistory,
     onrival,
     onready,
+    pastGames,
   }: {
     onhistory: (to: { filter?: HistoryFilter; seriesId?: string }) => void;
     onrival: (id: string) => void;
     onready: () => void;
+    pastGames: Snippet;
   } = $props();
 
   let view = $state<HomeView | null>(null);
@@ -107,6 +109,7 @@
 </script>
 
 <div class="home">
+  {@render pastGames()}
   {#if failed}
     <p class="note">{t().journalUnreadable}</p>
   {:else if view}
@@ -162,6 +165,9 @@
     gap: 14px;
     padding: 6px 16px 30px;
     box-sizing: border-box;
+  }
+  .home > :global(.notice) {
+    margin-bottom: 0;
   }
   .livebar {
     display: flex;

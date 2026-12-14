@@ -7,8 +7,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
 
 use journal_core::tourney::{profile_code, BracketSet, A_DAY_S, LAST_PAGE, NOT_A_PROFILE};
 use journal_sources::server::Reply;
@@ -27,6 +25,7 @@ use crate::applog;
 use crate::link::{open_state, playing_until, KnownLink, Server, MINUTE_MS, SECOND_MS};
 use crate::runtime::{Clock, SystemClock};
 use crate::watcher::store_error_text;
+use crate::worker::{self, Handle};
 
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 /// The longest sleep: a PC that was asleep does not count that time.
@@ -393,11 +392,13 @@ struct Looking<S, M> {
     ask_account_at: i64,
     /// Nor before this: the site said how long to wait.
     account_busy_until: i64,
+    /// The site did not take the link anymore.
+    refused: bool,
 }
 
 impl<S: Server, M: Fn()> Looking<S, M> {
     fn new(data: DataDir, server: S, on_marks: M) -> Looking<S, M> {
-        Looking { data, server, on_marks, failed: None, ask_account: true, ask_account_at: 0, account_busy_until: 0 }
+        Looking { data, server, on_marks, failed: None, ask_account: true, ask_account_at: 0, account_busy_until: 0, refused: false }
     }
 
     /// Shares the connection with the web account, notes which sets changed, and looks if it is time to. `asked`: as
@@ -457,7 +458,11 @@ impl<S: Server, M: Fn()> Looking<S, M> {
                 self.account_busy_until = now + busy_ms(&reply);
                 return Ok(Some(self.account_busy_until));
             }
-            Ok(reply) if reply.status == 401 => return contact.link.refuse(&self.data).map(|()| None),
+            Ok(reply) if reply.status == 401 => {
+                contact.link.refuse(&self.data)?;
+                self.refused = true;
+                return Ok(None);
+            }
             Ok(reply) => format!("the site said {}", reply.status),
             Err(e) => format!("{e:?}"),
         };
@@ -556,14 +561,11 @@ impl<S: Server, M: Fn()> Looking<S, M> {
 }
 
 /// `playing_until` of the game played last, whatever the account.
-fn newest_played_until(journal: &dyn Db, now: i64) -> journal_store::Result<Option<i64>> {
+pub(crate) fn newest_played_until(journal: &dyn Db, now: i64) -> journal_store::Result<Option<i64>> {
     let sql = "SELECT g.started_at, g.ended_at IS NOT NULL OR s.closed_at IS NOT NULL \
                FROM games g JOIN sets s ON s.series_id = g.series_id ORDER BY g.started_at DESC LIMIT 1";
     Ok(journal.query_row(sql, [], |r| Ok(playing_until(r.get(0)?, r.get(1)?, now))).optional()?.flatten())
 }
-
-/// Wakes the thread that looks.
-pub(crate) struct StartggHandle(mpsc::Sender<Wake>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Wake {
@@ -573,22 +575,14 @@ pub(crate) enum Wake {
     Asked,
 }
 
-impl StartggHandle {
-    pub(crate) fn poke(&self, why: Wake) {
-        // Nobody listens only when the thread did not start, which was logged.
-        let _ = self.0.send(why);
-    }
-}
-
 /// Looks on a thread of its own. `on_marks`: as in `Looking`. `on_change`: the window has something new to say.
 pub(crate) fn spawn(
     data: DataDir,
     server: impl Server + Send + 'static,
     on_marks: impl Fn() + Send + 'static,
     on_change: impl Fn() + Send + 'static,
-) -> StartggHandle {
-    let (tx, rx) = mpsc::channel();
-    let thread = std::thread::Builder::new().name("startgg".into()).spawn(move || {
+) -> Handle<Wake> {
+    worker::spawn("start.gg", move |rx| {
         let (mut looking, mut shown, mut asked) = (Looking::new(data.clone(), server, on_marks), info(&data, true), false);
         loop {
             let now = SystemClock.now().0;
@@ -597,42 +591,14 @@ pub(crate) fn spawn(
                 Some(now + LONGEST_MS)
             });
             let says = info(&data, true);
-            if says != shown {
+            if says != shown || std::mem::take(&mut looking.refused) {
                 on_change();
                 shown = says;
             }
-            asked = match sleep(&rx, now, next) {
-                Some(asked) => asked,
-                None => return,
-            };
+            let Some(wakes) = worker::sleep(&rx, now, next, LONGEST_MS, &Wake::Changed) else { return };
+            asked = !wakes.is_empty();
         }
-    });
-    if let Err(e) = thread {
-        applog::error(&format!("the start.gg thread did not start: {:?}", e.kind()));
-    }
-    StartggHandle(tx)
-}
-
-/// Until `next`, until the player asks, or until a minute after `now` once the journal changed. Answers whether the
-/// player asked; `None`: the app is gone.
-fn sleep(rx: &mpsc::Receiver<Wake>, now: i64, next: Option<i64>) -> Option<bool> {
-    let mut until = next.map(|at| at.clamp(now + SECOND_MS, now + LONGEST_MS));
-    loop {
-        let woken = match until {
-            Some(at) => rx.recv_timeout(Duration::from_millis((at - SystemClock.now().0).max(0).unsigned_abs())),
-            None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
-        };
-        match woken {
-            Ok(Wake::Changed) => until = Some(until.unwrap_or(i64::MAX).min(now + MINUTE_MS)),
-            Ok(Wake::Asked) => {
-                // One turn does for all that was asked meanwhile.
-                rx.try_iter().for_each(drop);
-                return Some(true);
-            }
-            Err(RecvTimeoutError::Timeout) => return Some(false),
-            Err(RecvTimeoutError::Disconnected) => return None,
-        }
-    }
+    })
 }
 
 #[cfg(test)]

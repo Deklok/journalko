@@ -20,6 +20,11 @@
       <p>{linked[0]}<b>{info.riotId}</b>{linked[1]}</p>
       <DialogButton quiet disabled={busy} onclick={onunlink}>{t().unlink}</DialogButton>
     </div>
+    {#if info.past.getting}
+      <p class="under" role="status">{t().gettingPast(info.past.getting.have, info.past.getting.of)}</p>
+    {:else if info.past.importMore}
+      <p class="under">{t().importMore}</p>
+    {/if}
   {:else}
     <h3>{t().linkTitle}</h3>
     {#if info.state === 'asking'}

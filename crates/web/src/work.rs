@@ -4,6 +4,7 @@
 //! Anything may happen while it waits: another request, a restart, the player leaving. So each step is
 //! safe to run twice, and after every wait it makes sure it is still wanted.
 
+use futures_util::stream::{self, StreamExt, TryStreamExt};
 use journal_core::api::{coded_id, exact_id, read_match, ApiMatch, DELETED};
 use journal_core::ids::LogTime;
 use journal_core::sets::SetGame;
@@ -29,9 +30,11 @@ pub(crate) const HOUR: i64 = 60 * MINUTE;
 const IMPORT_MAX: usize = 1_000;
 /// Matches, or names, asked for in one alarm.
 const BATCH: usize = 10;
+/// Kept matches read at a time: Cloudflare queues a seventh connection.
+const READS: usize = 6;
 /// A match that could not be fetched is tried again after this long.
 const RETRY_MS: i64 = 10 * MINUTE;
-/// How long a match may be listed and not there. Then it is given up.
+/// How long a match may be listed and not given. Then it is given up.
 const MISSING_FOR_MS: i64 = 6 * HOUR;
 const TRIES: i64 = 5;
 /// While games come in, names Riot could not give are asked for again after this long.
@@ -216,6 +219,11 @@ impl<H: Host> Player<H> {
         Ok(self.meta("import")?.as_deref() == Some(stage) && self.meta("import_paused")?.is_none())
     }
 
+    /// Whether an import that is not paused still has games to bring.
+    pub(crate) fn games_to_come(&self) -> Result<bool> {
+        Ok(self.importing("listing")? || (self.importing("fetching")? && self.left_to_import()? > 0))
+    }
+
     /// Whether the names of the import's games so far are asked for before its next games.
     fn names_come_first(&self, now: i64) -> Result<bool> {
         let retry_at = self.number("names_retry_at")?.unwrap_or(0);
@@ -226,11 +234,11 @@ impl<H: Host> Player<H> {
     async fn finish_import(&self) -> Work<()> {
         if self.importing("fetching")? && self.left_to_import()? == 0 && self.names_due()? == 0 {
             self.set("import", "done")?;
+            self.changed()?;
             Marks(self).look_now(0)?;
         }
         let names_wait = self.names_due()? > BATCH as i64;
-        let busy = self.importing("listing")? || (self.importing("fetching")? && self.left_to_import()? > 0);
-        if !busy && !names_wait {
+        if !self.games_to_come()? && !names_wait {
             self.leave_line(&self.own_id()?).await?;
         }
         Ok(())
@@ -370,11 +378,8 @@ impl<H: Host> Player<H> {
         if ids.is_empty() {
             return Ok(0);
         }
-        let mut kept = Vec::new();
-        for id in &ids {
-            kept.push(self.kept_match(id).await?);
-            self.still(life)?;
-        }
+        let kept = self.kept_matches(&ids).await?;
+        self.still(life)?;
         let missing = kept.iter().filter(|json| json.is_none()).count();
         let mut calls = match missing {
             0 => 0,
@@ -420,10 +425,13 @@ impl<H: Host> Player<H> {
             };
             fetched.push(Fetched { id: id.clone(), json, fresh });
         }
-        let polled = self.number("polled_at")?.is_some_and(|at| at >= alarm_at);
-        let riot_answers = polled || dealt > 0 || fetched.iter().any(|f| f.fresh);
+        let mut riot_answers = dealt > 0 || fetched.iter().any(|f| f.fresh);
         dealt += fetched.len();
         self.keep_and_feed(of, fetched, life).await?;
+        if !riot_answers && stop.is_none() && !down.is_empty() {
+            let polled = self.number("polled_at")?.is_some_and(|at| at >= alarm_at);
+            riot_answers = self.riot_gives_matches().await?.unwrap_or(polled);
+        }
         for (id, why) in down {
             if riot_answers {
                 self.failed(id, now)?;
@@ -437,10 +445,23 @@ impl<H: Host> Player<H> {
         }
     }
 
-    /// The copy kept of a match, if it names this player: one made while they were forgotten does not.
-    pub(crate) async fn kept_match(&self, id: &str) -> Result<Option<String>> {
-        let own = format!("\"{}\"", exact_id(&self.own_id()?));
-        Ok(self.host.kept_match(id).await?.filter(|json| json.contains(&own)))
+    /// Whether Riot answers for a match it has given before; `None` when there is none. If it does, one it fails to
+    /// give is at fault itself. An answered match list says nothing of that: it can work while no match does.
+    async fn riot_gives_matches(&self) -> Work<Option<bool>> {
+        let Some(known) = self.last_of("fed")? else { return Ok(None) };
+        self.calls(Kind::Visit, 1).await?;
+        match self.riot(&riot::one_match(&known.game)).await? {
+            Said::Found(_) | Said::Missing => Ok(Some(true)),
+            Said::Down(_) | Said::Wrong(_) => Ok(Some(false)),
+            said => Err(said.into()),
+        }
+    }
+
+    /// The copies kept of `ids`, in that order. Only one that names this player: one made while they were forgotten does not.
+    pub(crate) async fn kept_matches(&self, ids: &[String]) -> Result<Vec<Option<String>>> {
+        let own = &format!("\"{}\"", exact_id(&self.own_id()?));
+        let reads = ids.iter().map(|id| async move { Ok(self.host.kept_match(id).await?.filter(|json| json.contains(own))) });
+        stream::iter(reads).buffered(READS).try_collect().await
     }
 
     /// Keeps the matches for everyone in them, then puts them in the journal.
@@ -587,8 +608,9 @@ impl<H: Host> Player<H> {
     fn failed(&self, id: &str, now: i64) -> Result<()> {
         let sql = "UPDATE web_matches SET tries = tries + 1, retry_at = ?2 WHERE match_id = ?1";
         self.run(sql, vec![text(id), Param::Integer(now + RETRY_MS)])?;
-        let tries: i64 = self.db.query_row("SELECT tries FROM web_matches WHERE match_id = ?1", [id], |r| r.get(0))?;
-        if tries >= TRIES { self.unreadable(id, "Riot could not give it", now) } else { Ok(()) }
+        let given_up = "SELECT tries >= ?2 AND listed_at <= ?3 FROM web_matches WHERE match_id = ?1";
+        let params = vec![text(id), Param::Integer(TRIES), Param::Integer(now - MISSING_FOR_MS)];
+        if self.db.query_row(given_up, params, |r| r.get(0))? { self.unreadable(id, "Riot could not give it", now) } else { Ok(()) }
     }
 
     pub(crate) fn unreadable(&self, id: &str, why: &str, now: i64) -> Result<()> {
@@ -627,12 +649,22 @@ impl<H: Host> Player<H> {
         );
         let oldest = self.host.now_ms() - NAME_LASTS_MS;
         let players: Vec<String> = self.db.rows(&sql, [oldest], |r| r.get(0))?;
-        let mut asked = 0;
+        let (mut asked, mut down) = (0, Vec::new());
         for player in players {
-            self.ask_name(&player).await?;
-            asked += 1;
+            match self.ask_name(&player).await {
+                Ok(()) => asked += 1,
+                Err(Stop::Trouble(why)) => {
+                    down.push(why);
+                    // One name may be at fault; two before any other, and it is Riot.
+                    if down.len() > 1 && asked == 0 { break }
+                }
+                Err(stop) => return Err(stop),
+            }
         }
-        Ok(asked)
+        match down.pop() {
+            Some(why) if asked == 0 => Err(Stop::Trouble(why)),
+            _ => Ok(asked),
+        }
     }
 
     /// Asks Riot what a player is called now. The gate has let the call out.

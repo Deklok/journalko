@@ -1086,6 +1086,107 @@ fn wsg_again_a_mark_whose_games_are_not_one_set_goes_and_is_looked_for_again() {
     assert_eq!(count("SELECT json_array_length(value) FROM settings WHERE key = 'startgg_looks'"), 1);
 }
 
+/// The past games of the linked player, all of them the PC never saw.
+fn past_site(sets: u32) -> site::Site {
+    let set = |site: site::Site, n: u32| site.with(n, &[site::won(2 * n, -100 * i64::from(n)), site::lost(2 * n + 1, 4 - 100 * i64::from(n))]);
+    (1..=sets).fold(site::Site::new(FIXTURE_SELF), set)
+}
+
+fn past_in(rig: &Rig) -> i64 {
+    let journal = Reader::open_whole(&rig.places.data.journal_db()).unwrap().unwrap();
+    journal.query_row("SELECT count(*) FROM games WHERE past = 1", [], |r| r.get(0)).unwrap()
+}
+
+/// Whether the journal was made again because of it.
+fn settle_past(rig: &mut Rig) -> bool {
+    let turn = rig.rt().handle(Wake::Past).unwrap();
+    let made = turn.events.iter().any(|e| matches!(e, Event::Rebuilt { .. }));
+    rig.set_turn(turn);
+    made
+}
+
+/// PST-stamp: the journal is made again when the link has other past games for it, and only then.
+#[test]
+fn pst_stamp_the_journal_follows_what_the_link_gave() {
+    let (alone, mut rig) = uninterrupted(&fixture_lines(A));
+    assert!(!settle_past(&mut rig), "no link, nothing to do");
+    site::link(&mut open_state(&rig), site::SEALED);
+    let mut site = past_site(2);
+    site.keep(&rig.places.data);
+    assert!(settle_past(&mut rig));
+    assert!(rig.turn().changed);
+    assert_eq!(past_in(&rig), 4);
+    assert!(!settle_past(&mut rig), "it has them");
+    site.past.rev = 2;
+    site.keep(&rig.places.data);
+    assert!(!settle_past(&mut rig), "a newer list with the same games");
+
+    // At a start, before anything is read.
+    rig.kill();
+    past_site(3).keep(&rig.places.data);
+    rig.restart();
+    assert_eq!(past_in(&rig), 6);
+    let went = Went { new: 6, filled: 0, clashes: 0 };
+    assert!(rig.turn().events.contains(&Event::PastGames(went)), "{:?}", rig.turn().events);
+    rig.restart();
+    assert!(!rig.turn().events.iter().any(|e| matches!(e, Event::PastGames(_))), "made once");
+
+    assert!(open_state(&rig).set_link(None, None).unwrap());
+    assert!(settle_past(&mut rig));
+    assert_eq!(past_in(&rig), 0);
+    assert_eq!(std::fs::read_dir(rig.places.data.past()).unwrap().count(), 0, "gone from the disk");
+    assert_eq!(rig.report(), alone);
+}
+
+/// PST-fill: the site's stats of a game come in when this PC gives up on its own, without another list.
+#[test]
+fn pst_fill_a_game_this_pc_gives_up_on_gets_the_sites_stats() {
+    let lines = fixture_lines(A);
+    let (_, whole) = uninterrupted(&lines);
+    let last = whole.jobs().pop().unwrap().game;
+    let mut served = served();
+    let summary: serde_json::Value = serde_json::from_slice(&served.remove(&last.0).unwrap()).unwrap();
+    let mut rig = Rig::new(served);
+    rig.play(&lines, 1);
+    let job = rig.jobs().pop().unwrap();
+    assert_eq!(job.game, last);
+    let mut site = site::Site::new(FIXTURE_SELF);
+    let players = summary["GameInfo"]["Teams"].as_array().unwrap().iter().flat_map(|team| team["Players"].as_array().unwrap());
+    let mut players: Vec<String> = players.map(|player| player["PUUID"].as_str().unwrap().to_lowercase()).collect();
+    players.sort_by_key(|player| player != FIXTURE_SELF);
+    let players = players.iter().map(|player| site::site_id(player)).collect();
+    site.copies.insert(job.game.0.clone(), site::as_copy(&summary, &site::riot_id).to_string());
+    let game = past::PastGame { id: job.game.0.clone(), players };
+    site.past.sets.push(past::PastSet { id: summary["SeriesInfo"]["SeriesID"].as_str().unwrap().into(), games: vec![game] });
+    site::link(&mut open_state(&rig), site::SEALED);
+    site.keep(&rig.places.data);
+    assert!(!settle_past(&mut rig), "it is still asked for");
+
+    rig.drive_until(LogTime(job.ended_at.0 + 2_000_000));
+    assert_eq!(rig.jobs().pop().unwrap().state, FetchState::GaveUp(GiveUp::OutOfAttempts));
+    assert!(rig.report().contains("pending: 0  log-only: 0"), "{}", rig.report());
+}
+
+/// PST-playing: not while a game is played. It is done at the first wake after it.
+#[test]
+fn pst_playing_the_recount_waits_for_the_game_to_end() {
+    let lines = fixture_lines(A);
+    let (alone, _) = uninterrupted(&lines);
+    let second_start = story_lines(&lines).into_iter().filter(|(_, s)| s.iter().any(|s| started(&s.kind).is_some())).nth(1).unwrap().0;
+    let mut rig = Rig::new(served());
+    site::link(&mut open_state(&rig), site::SEALED);
+    past_site(2).keep(&rig.places.data);
+    rig.play(&lines[..=second_start], 1);
+    rig.drive_for(60_000);
+    assert!(!settle_past(&mut rig), "a game is on");
+    rig.drive_for(30_000);
+    assert_eq!(past_in(&rig), 0);
+    rig.play(&lines[second_start + 1..], 1);
+    rig.drive_until(finish_time(&lines));
+    assert_eq!(past_in(&rig), 4);
+    assert_eq!(rig.report(), alone.replace("past games: 0", "past games: 4"), "nothing of the set that was on is lost");
+}
+
 #[test]
 fn gvs_old_a_jobless_game_ended_days_ago_settles_log_only_with_no_request() {
     let (mut rig, lost) = rig_with_a_jobless_pending_game();
