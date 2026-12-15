@@ -243,17 +243,17 @@ fn wsg_when_a_score_that_comes_right_after_the_set_waits_for_the_report() {
     here.changed();
     here.plays("a", T, "ww", true);
     here.changed();
-    assert_eq!(here.next(), Some(15));
+    assert_eq!(here.next(), Some(5));
 }
 
 #[test]
-fn wsg_when_a_set_is_looked_for_fifteen_minutes_and_a_day_after_it_closed() {
+fn wsg_when_a_set_is_looked_for_five_minutes_and_a_day_after_it_closed() {
     let here = Here::new(T + 60 * MIN);
     here.look(&[]);
     here.plays("a", T, "ww", true);
     here.changed();
-    assert_eq!(here.next(), Some(15));
-    here.now.set(here.now.get() + 15 * MIN);
+    assert_eq!(here.next(), Some(5));
+    here.now.set(here.now.get() + 5 * MIN);
     assert_eq!((here.look(&[]), here.next()), (1, Some(24 * 60)));
     here.now.set(here.now.get() + 2 * DAY);
     assert_eq!((here.look(&[]), here.next()), (1, None), "due while nobody was there");
@@ -272,10 +272,49 @@ fn wsg_when_a_set_the_game_never_closed_is_over_after_fifteen_minutes() {
     assert_eq!(here.next(), None);
     here.now.set(T + 16 * MIN);
     here.changed();
-    assert_eq!(here.next(), Some(15));
+    assert_eq!(here.next(), Some(5));
     here.now.set(T + 31 * MIN);
     here.look(&[theirs(1, T + 3 * MIN, (2, 0), "bo")]);
     assert_eq!(here.marked(), ["a 1"]);
+}
+
+/// A set that closed at `T + 2 * MIN`, a minute and a bit after its last game, looked for once with no report.
+fn closed_and_looked_for() -> Here {
+    let here = Here::new(T + 2 * MIN);
+    here.look(&[]);
+    here.plays("a", T, "ww", true);
+    here.changed();
+    here.now.set(T + 7 * MIN);
+    assert_eq!(here.look(&[]), 1);
+    here
+}
+
+#[test]
+fn wsg_retry_a_set_with_no_mark_is_looked_for_again_five_minutes_later() {
+    let here = closed_and_looked_for();
+    assert_eq!(here.next(), Some(5), "the report may not be in yet");
+    here.now.set(T + 12 * MIN);
+    assert_eq!((here.look(&[]), here.next()), (1, Some(5)));
+}
+
+#[test]
+fn wsg_retry_cap_no_look_again_once_fifteen_minutes_have_passed_since_the_set() {
+    let here = closed_and_looked_for();
+    here.now.set(T + 12 * MIN);
+    here.look(&[]);
+    here.now.set(T + 17 * MIN);
+    assert_eq!((here.look(&[]), here.next()), (1, Some(24 * 60 - 10)), "only the look a day later");
+}
+
+#[test]
+fn wsg_retry_found_a_set_that_got_its_mark_is_not_looked_for_again() {
+    let here = Here::new(T + 2 * MIN);
+    here.look(&[]);
+    here.plays("a", T, "ww", true);
+    here.changed();
+    here.now.set(T + 7 * MIN);
+    assert_eq!(here.look(&[theirs(1, T + 3 * MIN, (2, 0), "bo")]), 1);
+    assert_eq!((here.marked(), here.next()), (vec!["a 1".to_string()], Some(24 * 60)));
 }
 
 #[test]

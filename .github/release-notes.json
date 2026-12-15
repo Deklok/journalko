@@ -1,4 +1,8 @@
 {
+  "1.2.1": {
+    "en": "Faster: tournament sets get their mark about 5 minutes after the score is on start.gg, checked again at 10 and 15.",
+    "es": "Más rápido: tus sets de torneo se marcan unos 5 minutos después de que el resultado está en start.gg, y se revisa a los 10 y 15."
+  },
   "1.2.0": {
     "en": "New: Home shows the tournament and round of your sets. Faster: the first start.gg check. Fixed: updates left old installers on your PC.",
     "es": "Nuevo: Inicio muestra el torneo y la ronda de tus sets. Más rápida: la primera búsqueda en start.gg. Ya no quedan instaladores viejos."

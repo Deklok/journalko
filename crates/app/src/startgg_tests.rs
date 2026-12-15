@@ -347,15 +347,15 @@ fn wsg_leave_an_answer_still_on_its_way_is_thrown_away() {
 }
 
 #[test]
-fn wsg_when_a_set_is_looked_for_after_fifteen_minutes_and_after_a_day_also_one_played_while_the_app_was_closed() {
+fn wsg_when_a_set_is_looked_for_after_five_minutes_and_after_a_day_also_one_played_while_the_app_was_closed() {
     let pc = Pc::new();
     pc.plays("a", now() - 3 * DAY_MS, "Bo", "ww", true);
     pc.connect();
     assert_eq!((pc.turn(now()), pc.site.asked().len()), (None, 2));
     pc.both("b", now() - 20 * MINUTE_MS, "Bo", "ww", 2);
     let back = now();
-    assert_eq!((pc.turn(back), pc.site.asked().len()), (Some(back + 15 * MINUTE_MS), 0));
-    let soon = back + 15 * MINUTE_MS;
+    assert_eq!((pc.turn(back), pc.site.asked().len()), (Some(back + 5 * MINUTE_MS), 0));
+    let soon = back + 5 * MINUTE_MS;
     assert_eq!((pc.turn(soon), pc.site.asked().len()), (Some(soon + DAY_MS), 1));
     assert_eq!(pc.marks(), ["b0 2"]);
     assert_eq!((pc.turn(soon + DAY_MS), pc.site.asked().len()), (None, 1));
@@ -374,8 +374,8 @@ fn wsg_when_a_set_that_never_closed_is_over_fifteen_minutes_after_its_last_game(
     pc.reported(2, start + 11 * MINUTE_MS, "Bo", "ww");
     let over = start + 25 * MINUTE_MS - SECOND_MS;
     assert_eq!(pc.turn(now()), Some(over));
-    assert_eq!(pc.turn(over), Some(over + 15 * MINUTE_MS));
-    pc.turn(over + 15 * MINUTE_MS);
+    assert_eq!(pc.turn(over), Some(over + 5 * MINUTE_MS));
+    pc.turn(over + 5 * MINUTE_MS);
     assert_eq!((pc.site.asked().len(), pc.marks()), (1, vec!["b0 2".to_string()]));
 }
 

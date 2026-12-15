@@ -326,7 +326,7 @@ fn sgg_when_a_private_set_is_looked_for_twice_after_it_closes() {
     assert!(world.next_alarm(), "the games come in, and the set is over");
     let closed = world.now_ms.get();
     world.restart();
-    assert_eq!(looked_at(&world, closed), [15, 24 * 60 + 15]);
+    assert_eq!(looked_at(&world, closed), [5, 24 * 60 + 5]);
 }
 
 #[test]
@@ -341,7 +341,7 @@ fn sgg_when_a_set_a_visit_finds_over_is_looked_for_too() {
     assert_eq!(world.meta(CODED, "startgg_looks").as_deref(), Some("[]"), "it may go on");
     world.now_ms.set(NOW + 40 * MIN);
     posts(&world, "view/history_page", &json!({}));
-    assert_eq!(looked_at(&world, NOW + 40 * MIN), [15, 24 * 60 + 15]);
+    assert_eq!(looked_at(&world, NOW + 40 * MIN), [5, 24 * 60 + 5]);
 }
 
 #[test]
@@ -367,14 +367,14 @@ fn sgg_when_sets_that_close_together_share_a_look() {
     world.run();
     plays(&world, "a", NOW + 10 * MIN, "Bo", "ww");
     plays(&world, "b", NOW + 22 * MIN, "Cy", "ww");
-    world.now_ms.set(NOW + 30 * MIN);
+    world.now_ms.set(NOW + 40 * MIN);
     visit(&world);
     world.next_alarm();
     let first = world.now_ms.get();
-    world.now_ms.set(NOW + 43 * MIN);
+    world.now_ms.set(first + 3 * MIN);
     posts(&world, "view/history_page", &json!({}));
     // Minutes after the first of them closed.
-    assert_eq!(looked_at(&world, first), [28, 24 * 60 + 28]);
+    assert_eq!(looked_at(&world, first), [8, 24 * 60 + 8]);
 }
 
 #[test]

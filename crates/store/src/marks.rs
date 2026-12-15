@@ -25,8 +25,11 @@ pub const TABLE: &str = "CREATE TABLE IF NOT EXISTS web_tourney(bracket_set INTE
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = A_DAY_S * 1000;
-/// A set is looked for this long after it closes, once its report is likely in.
-const SOON: i64 = 15 * MINUTE;
+/// The first look after a set closes, the wait between looks while it has no mark, how close looks are to be one, and when a
+/// score that comes late is in at start.gg.
+const SOON: i64 = 5 * MINUTE;
+/// A set with no mark is looked for again until this long after its last game.
+const AGAIN_UNTIL: i64 = 15 * MINUTE;
 /// A set the game never closed (it crashed) is over this long after its last game.
 pub const UNCLOSED_MS: i64 = 15 * MINUTE;
 /// The sets this long before the ones looked at are compared too, and keep the marks they have: a bracket set can be theirs.
@@ -493,6 +496,13 @@ impl<P: Place> Marks<'_, P> {
                 self.replace(&before, &fresh)?;
             }
             self.end_look(&page)?;
+            // A report can take some minutes.
+            let marks = self.rows()?;
+            let recent = self.0.now_ms() - AGAIN_UNTIL;
+            let unmarked = over[first..].iter().filter(|o| o.set.end * 1000 > recent && !marks.iter().any(|mark| of_any(mark, std::slice::from_ref(o))));
+            if let Some(start) = unmarked.map(|o| o.set.start * 1000).min() {
+                self.add_look(SOON, start)?;
+            }
             // A set this new may still be reported, and no other look may be due for it.
             let day_ago = self.0.now_ms() - DAY;
             let newest = over[first..].iter().filter(|o| o.set.end * 1000 > day_ago).map(|o| o.set.start * 1000).min();
