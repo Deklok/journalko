@@ -9,7 +9,9 @@ JournalKO-setup.exe for the page's button), SHA256SUMS.txt, _headers and robots.
 site --from-live rebuilds that folder around the live release, so a page-only deploy carries the
 release byte for byte. verify refuses a folder that would stop updates. Every answer from the
 live site that is not a 200, or is an HTML page, is a failure.
-page writes only the page and its pictures, for the web version's own site.
+page writes only the page and its pictures, for the web version's own site. login prints how that site signs
+people in (LOGIN in crates/web/wrangler.toml); pick keeps, in another page of it, the words of that way only, as
+the page itself does.
 
 The feed's "notes" (English) and "notes_es" come from release-notes.json next to this file,
 one entry per version: {"<version>": {"en": "...", "es": "..."}}. A version without a
@@ -43,6 +45,7 @@ SHOT_NAMES = ("home", "live", "history", "characters", "training", "rivals", "we
 # The link-preview card, beside en/ and es/ in the shots folder; served at /og.png.
 CARD_NAME = "og.png"
 SITE_FILES = ("index.html", "404.html", "latest.json", SUMS_NAME, "_headers", "robots.txt")
+LOGINS = ("access", "riot")
 PAGE_BLOCK_RE = re.compile(r"<!--if:(\w+)-->\n?(.*?)<!--end:\1-->\n?", re.S)
 # A release line shows in one strip of the app's window.
 NOTES_MAX = 140
@@ -85,11 +88,26 @@ HEADERS = "/*\n  Content-Security-Policy: " + CSP + "\n/latest.json\n  Cache-Con
 ROBOTS = "User-agent: *\nAllow: /\n"
 
 
-def fill_page(template, released, with_shots):
-    """The page before 1.0 (the testing line) or, released, from 1.0 on (the download button). It names
-    journalko.com as its own address, and its links are whole: it is served there and at the update site."""
-    keep = {"testing": not released, "release": released, "shots": with_shots}
+def read_login(start=HERE):
+    """LOGIN in the web version's crates/web/wrangler.toml, found from start up: access (an invite) or riot
+    (Riot sign-in). The pages say how to sign in by it."""
+    here = start
+    while True:
+        conf = os.path.join(here, "crates", "web", "wrangler.toml")
+        if os.path.isfile(conf):
+            with open(conf, encoding="utf-8") as f:
+                m = re.search(r'^LOGIN = "(\w+)"$', f.read(), re.M)
+            if not m or m.group(1) not in LOGINS:
+                raise FeedError(conf + " has no LOGIN of " + " or ".join(LOGINS))
+            return m.group(1)
+        up = os.path.dirname(here)
+        if up == here:
+            raise FeedError("no crates/web/wrangler.toml above " + start)
+        here = up
 
+
+def fill_blocks(template, keep):
+    """Each block kept or taken out as keep says; refused with a block keep does not name, or one left open."""
     def block(m):
         if m.group(1) not in keep:
             raise FeedError("the page has an unknown block " + m.group(1))
@@ -98,6 +116,21 @@ def fill_page(template, released, with_shots):
     if "<!--if:" in page or "<!--end:" in page or "{{" in page:
         raise FeedError("the page has an unclosed block or an unknown field")
     return page
+
+
+def login_blocks(login):
+    if login not in LOGINS:
+        raise FeedError("LOGIN " + str(login) + " is not " + " or ".join(LOGINS))
+    return {name: name == login for name in LOGINS}
+
+
+def fill_page(template, released, with_shots, login=None):
+    """The page before 1.0 (the testing line) or, released, from 1.0 on (the download button), with the
+    words of how the web version signs people in. It names journalko.com as its own address, and its links are
+    whole: it is served there and at the update site."""
+    keep = {"testing": not released, "release": released, "shots": with_shots}
+    keep.update(login_blocks(login or read_login()))
+    return fill_blocks(template, keep)
 
 
 def sha256(data):
@@ -424,6 +457,9 @@ def main(argv=None):
     pv.add_argument("--version", required=True)
     pv.add_argument("--out", required=True)
     pv.add_argument("--shots")
+    sub.add_parser("login")
+    pk = sub.add_parser("pick")
+    pk.add_argument("file")
     pg = sub.add_parser("page")
     pg.add_argument("--out", required=True)
     pg.add_argument("--shots", required=True)
@@ -450,6 +486,13 @@ def main(argv=None):
             live_unchanged(a.url.rstrip("/"), a.dir)
         elif a.cmd == "check-live":
             check_live(site_url(_load_conf(a.conf)), a.version)
+        elif a.cmd == "login":
+            print(read_login())
+        elif a.cmd == "pick":
+            # A page of the web version's own: only the words of how it signs people in stay.
+            with open(a.file, encoding="utf-8") as f:
+                picked = fill_blocks(f.read(), login_blocks(read_login()))
+            _write(a.file, picked)
         elif a.cmd == "page":
             # The web version's site has no release of its own, and the download it links is live.
             page = read_page(True, a.shots)

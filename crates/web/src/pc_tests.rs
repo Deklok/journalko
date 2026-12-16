@@ -6,7 +6,7 @@ use crate::access::KeyCache;
 use crate::host::{Act, Host};
 use crate::pc::{self, PcAsk, BODY_MAX};
 use crate::site::{answer, Answer, Ask};
-use crate::testworld::{block_on, login, token, World, NOW_S};
+use crate::testworld::{block_on, doors, token, World, NOW_S};
 use crate::tests::make_old;
 
 pub(super) const MIN: i64 = 60_000;
@@ -32,8 +32,8 @@ pub(super) fn two() -> World {
 pub(super) fn page(world: &World, email: &str, what: &str, body: Value) -> Answer {
     let token = token(json!({ "email": email, "exp": NOW_S * 2 }));
     let (method, path) = (if what == "me" { "GET" } else { "POST" }, format!("/api/{what}"));
-    let ask = Ask { method, path: &path, token: Some(&token), own_page: true, body: &body.to_string() };
-    block_on(answer(world, &login(), &KeyCache::new(), &ask)).0
+    let ask = Ask { method, path: &path, token: Some(&token), cookie: None, from: "", own_page: true, body: &body.to_string() };
+    block_on(answer(world, &doors(), &KeyCache::new(), &ask)).0
 }
 
 fn pc_from(world: &World, from: &str, key: Option<&str>, what: &str, body: Value) -> Answer {
@@ -480,7 +480,7 @@ fn wsg_pace_apps_leave_start_gg_a_third_for_the_web() {
     for i in 0..40 {
         assert_eq!(profile(i).0, 200);
     }
-    assert_eq!(profile(40), (429, json!({ "error": "busy", "wait": 60 })));
+    assert_eq!(profile(40), (429, json!({ "error": "busy", "wait": 61 })), "a second counts until its end");
     assert_eq!(world.startgg.borrow().asked.len(), 40);
     let of_the_web = |_| block_on(crate::startgg::player_of(&world, crate::pace::Kind::Visit, "a1b2c3d4"));
     assert_eq!((0..21).map(of_the_web).filter(Result::is_ok).count(), 20);

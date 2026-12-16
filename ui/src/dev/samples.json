@@ -460,6 +460,10 @@
          "best": false
         },
         {
+         "text": "6",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -496,6 +500,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "0",
          "best": false
         },
         {
@@ -540,6 +548,10 @@
          "best": false
         },
         {
+         "text": "16",
+         "best": false
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -577,6 +589,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "23",
+         "best": true
         },
         {
          "text": "2",
@@ -620,6 +636,12 @@
        "mine": "2",
        "theirs": "0",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "6",
+       "theirs": "39",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -708,6 +730,10 @@
          "best": false
         },
         {
+         "text": "1",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -745,6 +771,10 @@
         {
          "text": "1",
          "best": false
+        },
+        {
+         "text": "5",
+         "best": true
         },
         {
          "text": "0",
@@ -788,6 +818,10 @@
          "best": false
         },
         {
+         "text": "29",
+         "best": true
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -824,6 +858,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "7",
          "best": false
         },
         {
@@ -868,6 +906,12 @@
        "mine": "2",
        "theirs": "0",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "6",
+       "theirs": "36",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -1107,6 +1151,10 @@
          "best": true
         },
         {
+         "text": "0",
+         "best": false
+        },
+        {
          "text": "4",
          "best": false
         },
@@ -1144,6 +1192,10 @@
         {
          "text": "5",
          "best": false
+        },
+        {
+         "text": "1",
+         "best": true
         },
         {
          "text": "8",
@@ -1187,6 +1239,10 @@
          "best": false
         },
         {
+         "text": "28",
+         "best": true
+        },
+        {
          "text": "3",
          "best": false
         },
@@ -1226,6 +1282,10 @@
          "best": true
         },
         {
+         "text": "25",
+         "best": false
+        },
+        {
          "text": "5",
          "best": false
         },
@@ -1262,6 +1322,10 @@
         },
         {
          "text": "4",
+         "best": false
+        },
+        {
+         "text": "21",
          "best": false
         },
         {
@@ -1305,6 +1369,12 @@
        "label": "Throws",
        "mine": "15",
        "theirs": "19",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "1",
+       "theirs": "74",
        "lead": "them"
       },
       {
@@ -1394,6 +1464,10 @@
          "best": true
         },
         {
+         "text": "4",
+         "best": false
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -1431,6 +1505,10 @@
         {
          "text": "1",
          "best": false
+        },
+        {
+         "text": "27",
+         "best": true
         },
         {
          "text": "2",
@@ -1474,6 +1552,10 @@
          "best": false
         },
         {
+         "text": "22",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -1510,6 +1592,10 @@
         },
         {
          "text": "2",
+         "best": false
+        },
+        {
+         "text": "11",
          "best": false
         },
         {
@@ -1554,6 +1640,12 @@
        "mine": "4",
        "theirs": "4",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "31",
+       "theirs": "33",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -1642,6 +1734,10 @@
          "best": false
         },
         {
+         "text": "7",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -1679,6 +1775,10 @@
         {
          "text": "1",
          "best": true
+        },
+        {
+         "text": "3",
+         "best": false
         },
         {
          "text": "2",
@@ -1722,6 +1822,10 @@
          "best": false
         },
         {
+         "text": "10",
+         "best": false
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -1758,6 +1862,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "14",
          "best": true
         },
         {
@@ -1801,6 +1909,12 @@
        "label": "Throws",
        "mine": "1",
        "theirs": "3",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "10",
+       "theirs": "24",
        "lead": "them"
       },
       {
@@ -1890,6 +2004,10 @@
          "best": true
         },
         {
+         "text": "22",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -1926,6 +2044,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "11",
          "best": false
         },
         {
@@ -1970,6 +2092,10 @@
          "best": false
         },
         {
+         "text": "8",
+         "best": false
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -2006,6 +2132,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "12",
          "best": true
         },
         {
@@ -2050,6 +2180,12 @@
        "mine": "3",
        "theirs": "4",
        "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "33",
+       "theirs": "20",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -2138,6 +2274,10 @@
          "best": true
         },
         {
+         "text": "8",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -2175,6 +2315,10 @@
         {
          "text": "1",
          "best": false
+        },
+        {
+         "text": "11",
+         "best": true
         },
         {
          "text": "2",
@@ -2218,6 +2362,10 @@
          "best": false
         },
         {
+         "text": "7",
+         "best": false
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -2254,6 +2402,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "29",
          "best": true
         },
         {
@@ -2297,6 +2449,12 @@
        "label": "Throws",
        "mine": "4",
        "theirs": "5",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "19",
+       "theirs": "36",
        "lead": "them"
       },
       {
@@ -2386,6 +2544,10 @@
          "best": true
         },
         {
+         "text": "27",
+         "best": true
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -2422,6 +2584,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "6",
          "best": false
         },
         {
@@ -2466,6 +2632,10 @@
          "best": false
         },
         {
+         "text": "27",
+         "best": true
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -2503,6 +2673,10 @@
         {
          "text": "2",
          "best": true
+        },
+        {
+         "text": "11",
+         "best": false
         },
         {
          "text": "1",
@@ -2546,6 +2720,12 @@
        "mine": "3",
        "theirs": "3",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "33",
+       "theirs": "38",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -2747,6 +2927,10 @@
          "best": true
         },
         {
+         "text": "25",
+         "best": true
+        },
+        {
          "text": "3",
          "best": false
         },
@@ -2783,6 +2967,10 @@
         },
         {
          "text": "4",
+         "best": false
+        },
+        {
+         "text": "10",
          "best": false
         },
         {
@@ -2827,6 +3015,10 @@
          "best": false
         },
         {
+         "text": "7",
+         "best": false
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -2863,6 +3055,10 @@
         },
         {
          "text": "6",
+         "best": true
+        },
+        {
+         "text": "9",
          "best": true
         },
         {
@@ -2915,6 +3111,12 @@
        "label": "Throws",
        "mine": "9",
        "theirs": "8",
+       "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "35",
+       "theirs": "16",
        "lead": "me"
       },
       {
@@ -3018,6 +3220,10 @@
          "best": false
         },
         {
+         "text": "29",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -3055,6 +3261,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "23",
+         "best": false
         },
         {
          "text": "2",
@@ -3098,6 +3308,10 @@
          "best": false
         },
         {
+         "text": "16",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -3135,6 +3349,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "13",
+         "best": false
         },
         {
          "text": "1",
@@ -3187,6 +3405,12 @@
        "mine": "4",
        "theirs": "4",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "52",
+       "theirs": "29",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -3289,6 +3513,10 @@
          "best": true
         },
         {
+         "text": "7",
+         "best": false
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -3326,6 +3554,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "18",
+         "best": true
         },
         {
          "text": "2",
@@ -3369,6 +3601,10 @@
          "best": false
         },
         {
+         "text": "14",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -3405,6 +3641,10 @@
         },
         {
          "text": "1",
+         "best": true
+        },
+        {
+         "text": "26",
          "best": true
         },
         {
@@ -3458,6 +3698,12 @@
        "mine": "3",
        "theirs": "1",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "25",
+       "theirs": "40",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -3560,6 +3806,10 @@
          "best": false
         },
         {
+         "text": "13",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -3597,6 +3847,10 @@
         {
          "text": "1",
          "best": false
+        },
+        {
+         "text": "15",
+         "best": true
         },
         {
          "text": "0",
@@ -3641,6 +3895,10 @@
         },
         {
          "text": "2",
+         "best": false
+        },
+        {
+         "text": "2",
          "best": true
         },
         {
@@ -3676,6 +3934,10 @@
         },
         {
          "text": "2",
+         "best": true
+        },
+        {
+         "text": "14",
          "best": true
         },
         {
@@ -3729,6 +3991,12 @@
        "mine": "2",
        "theirs": "3",
        "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "28",
+       "theirs": "16",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -4320,6 +4588,10 @@
         },
         {
          "text": "18",
+         "best": false
+        },
+        {
+         "text": "18",
          "best": true
         },
         {
@@ -4355,6 +4627,10 @@
         },
         {
          "text": "26",
+         "best": true
+        },
+        {
+         "text": "25",
          "best": true
         },
         {
@@ -4399,6 +4675,10 @@
          "best": true
         },
         {
+         "text": "11",
+         "best": false
+        },
+        {
          "text": "20",
          "best": true
         },
@@ -4436,6 +4716,10 @@
         {
          "text": "15",
          "best": false
+        },
+        {
+         "text": "14",
+         "best": true
         },
         {
          "text": "15",
@@ -4487,6 +4771,12 @@
        "label": "Throws",
        "mine": "45",
        "theirs": "39",
+       "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "43",
+       "theirs": "25",
        "lead": "me"
       },
       {
@@ -4576,6 +4866,10 @@
          "best": false
         },
         {
+         "text": "18",
+         "best": true
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -4613,6 +4907,10 @@
         {
          "text": "1",
          "best": true
+        },
+        {
+         "text": "10",
+         "best": false
         },
         {
          "text": "0",
@@ -4656,6 +4954,10 @@
          "best": false
         },
         {
+         "text": "29",
+         "best": true
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -4693,6 +4995,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "22",
+         "best": false
         },
         {
          "text": "0",
@@ -4744,6 +5050,12 @@
        "label": "Throws",
        "mine": "1",
        "theirs": "5",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "28",
+       "theirs": "51",
        "lead": "them"
       },
       {
@@ -4833,6 +5145,10 @@
          "best": false
         },
         {
+         "text": "20",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -4869,6 +5185,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "14",
          "best": false
         },
         {
@@ -4913,6 +5233,10 @@
          "best": true
         },
         {
+         "text": "12",
+         "best": false
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -4950,6 +5274,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "24",
+         "best": true
         },
         {
          "text": "1",
@@ -5001,6 +5329,12 @@
        "label": "Throws",
        "mine": "0",
        "theirs": "3",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "34",
+       "theirs": "36",
        "lead": "them"
       },
       {
@@ -5090,6 +5424,10 @@
          "best": false
         },
         {
+         "text": "27",
+         "best": true
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -5127,6 +5465,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "25",
+         "best": false
         },
         {
          "text": "1",
@@ -5170,6 +5512,10 @@
          "best": true
         },
         {
+         "text": "2",
+         "best": false
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -5207,6 +5553,10 @@
         {
          "text": "2",
          "best": false
+        },
+        {
+         "text": "15",
+         "best": true
         },
         {
          "text": "0",
@@ -5259,6 +5609,12 @@
        "mine": "4",
        "theirs": "5",
        "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "52",
+       "theirs": "17",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -5347,6 +5703,10 @@
          "best": false
         },
         {
+         "text": "26",
+         "best": true
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -5390,6 +5750,10 @@
          "best": false
         },
         {
+         "text": "0",
+         "best": false
+        },
+        {
          "text": "1:02",
          "best": false
         }
@@ -5425,6 +5789,10 @@
         {
          "text": "3",
          "best": false
+        },
+        {
+         "text": "6",
+         "best": true
         },
         {
          "text": "1",
@@ -5463,6 +5831,10 @@
         },
         {
          "text": "3",
+         "best": false
+        },
+        {
+         "text": "4",
          "best": false
         },
         {
@@ -5516,6 +5888,12 @@
        "mine": "2",
        "theirs": "6",
        "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "26",
+       "theirs": "10",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -5604,6 +5982,10 @@
          "best": false
         },
         {
+         "text": "17",
+         "best": true
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -5640,6 +6022,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "5",
          "best": false
         },
         {
@@ -5684,6 +6070,10 @@
          "best": false
         },
         {
+         "text": "19",
+         "best": false
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -5721,6 +6111,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "25",
+         "best": true
         },
         {
          "text": "2",
@@ -5773,6 +6167,12 @@
        "mine": "0",
        "theirs": "0",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "22",
+       "theirs": "44",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -5861,6 +6261,10 @@
          "best": false
         },
         {
+         "text": "22",
+         "best": false
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -5897,6 +6301,10 @@
         },
         {
          "text": "1",
+         "best": true
+        },
+        {
+         "text": "27",
          "best": true
         },
         {
@@ -5941,6 +6349,10 @@
          "best": false
         },
         {
+         "text": "23",
+         "best": true
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -5977,6 +6389,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "0",
          "best": false
         },
         {
@@ -6030,6 +6446,12 @@
        "mine": "1",
        "theirs": "2",
        "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "49",
+       "theirs": "23",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -6118,6 +6540,10 @@
          "best": true
         },
         {
+         "text": "9",
+         "best": false
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -6155,6 +6581,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "16",
+         "best": true
         },
         {
          "text": "1",
@@ -6198,6 +6628,10 @@
          "best": true
         },
         {
+         "text": "15",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -6234,6 +6668,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "4",
          "best": false
         },
         {
@@ -6286,6 +6724,12 @@
        "label": "Throws",
        "mine": "2",
        "theirs": "1",
+       "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "25",
+       "theirs": "19",
        "lead": "me"
       },
       {
@@ -6375,6 +6819,10 @@
          "best": false
         },
         {
+         "text": "28",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -6412,6 +6860,10 @@
         {
          "text": "2",
          "best": true
+        },
+        {
+         "text": "27",
+         "best": false
         },
         {
          "text": "1",
@@ -6455,6 +6907,10 @@
          "best": true
         },
         {
+         "text": "3",
+         "best": false
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -6492,6 +6948,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "28",
+         "best": true
         },
         {
          "text": "0",
@@ -6543,6 +7003,12 @@
        "label": "Throws",
        "mine": "2",
        "theirs": "1",
+       "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "55",
+       "theirs": "31",
        "lead": "me"
       },
       {
@@ -6632,6 +7098,10 @@
          "best": false
         },
         {
+         "text": "3",
+         "best": false
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -6668,6 +7138,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "12",
          "best": true
         },
         {
@@ -6712,6 +7186,10 @@
          "best": false
         },
         {
+         "text": "1",
+         "best": false
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -6749,6 +7227,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "2",
+         "best": true
         },
         {
          "text": "2",
@@ -6800,6 +7282,12 @@
        "label": "Throws",
        "mine": "5",
        "theirs": "0",
+       "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "15",
+       "theirs": "3",
        "lead": "me"
       },
       {
@@ -6889,6 +7377,10 @@
          "best": false
         },
         {
+         "text": "14",
+         "best": false
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -6926,6 +7418,10 @@
         {
          "text": "3",
          "best": false
+        },
+        {
+         "text": "23",
+         "best": true
         },
         {
          "text": "1",
@@ -6969,6 +7465,10 @@
          "best": true
         },
         {
+         "text": "26",
+         "best": false
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -7006,6 +7506,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "29",
+         "best": true
         },
         {
          "text": "1",
@@ -7058,6 +7562,12 @@
        "mine": "6",
        "theirs": "3",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "37",
+       "theirs": "55",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -7146,6 +7656,10 @@
          "best": true
         },
         {
+         "text": "17",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -7182,6 +7696,10 @@
         },
         {
          "text": "2",
+         "best": false
+        },
+        {
+         "text": "9",
          "best": false
         },
         {
@@ -7226,6 +7744,10 @@
          "best": false
         },
         {
+         "text": "12",
+         "best": false
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -7262,6 +7784,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "29",
          "best": true
         },
         {
@@ -7315,6 +7841,12 @@
        "mine": "5",
        "theirs": "5",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "26",
+       "theirs": "41",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -7403,6 +7935,10 @@
          "best": true
         },
         {
+         "text": "16",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -7439,6 +7975,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "7",
          "best": false
         },
         {
@@ -7483,6 +8023,10 @@
          "best": true
         },
         {
+         "text": "5",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -7520,6 +8064,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "17",
+         "best": true
         },
         {
          "text": "1",
@@ -7571,6 +8119,12 @@
        "label": "Throws",
        "mine": "3",
        "theirs": "1",
+       "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "23",
+       "theirs": "22",
        "lead": "me"
       },
       {
@@ -7660,6 +8214,10 @@
          "best": false
         },
         {
+         "text": "16",
+         "best": true
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -7697,6 +8255,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "11",
+         "best": false
         },
         {
          "text": "2",
@@ -7741,6 +8303,10 @@
         },
         {
          "text": "2",
+         "best": false
+        },
+        {
+         "text": "2",
          "best": true
         },
         {
@@ -7777,6 +8343,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "7",
+         "best": true
         },
         {
          "text": "0",
@@ -7828,6 +8398,12 @@
        "label": "Throws",
        "mine": "4",
        "theirs": "2",
+       "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "27",
+       "theirs": "9",
        "lead": "me"
       },
       {
@@ -7917,6 +8493,10 @@
          "best": false
         },
         {
+         "text": "9",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -7954,6 +8534,10 @@
         {
          "text": "1",
          "best": true
+        },
+        {
+         "text": "9",
+         "best": false
         },
         {
          "text": "0",
@@ -7997,6 +8581,10 @@
          "best": false
         },
         {
+         "text": "5",
+         "best": false
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -8033,6 +8621,10 @@
         },
         {
          "text": "2",
+         "best": true
+        },
+        {
+         "text": "26",
          "best": true
         },
         {
@@ -8085,6 +8677,12 @@
        "label": "Throws",
        "mine": "1",
        "theirs": "2",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "18",
+       "theirs": "31",
        "lead": "them"
       },
       {
@@ -8174,6 +8772,10 @@
          "best": true
         },
         {
+         "text": "20",
+         "best": true
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -8210,6 +8812,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "10",
          "best": false
         },
         {
@@ -8254,6 +8860,10 @@
          "best": false
         },
         {
+         "text": "12",
+         "best": false
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -8290,6 +8900,10 @@
         },
         {
          "text": "1",
+         "best": true
+        },
+        {
+         "text": "28",
          "best": true
         },
         {
@@ -8343,6 +8957,12 @@
        "mine": "3",
        "theirs": "1",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "30",
+       "theirs": "40",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -8431,6 +9051,10 @@
          "best": false
         },
         {
+         "text": "15",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -8467,6 +9091,10 @@
         },
         {
          "text": "3",
+         "best": false
+        },
+        {
+         "text": "10",
          "best": false
         },
         {
@@ -8511,6 +9139,10 @@
          "best": true
         },
         {
+         "text": "27",
+         "best": true
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -8547,6 +9179,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "14",
          "best": false
         },
         {
@@ -8600,6 +9236,12 @@
        "mine": "6",
        "theirs": "2",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "25",
+       "theirs": "41",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -9311,6 +9953,10 @@
          "best": false
         },
         {
+         "text": "25",
+         "best": true
+        },
+        {
          "text": "19",
          "best": false
         },
@@ -9348,6 +9994,10 @@
         {
          "text": "40",
          "best": true
+        },
+        {
+         "text": "2",
+         "best": false
         },
         {
          "text": "31",
@@ -9391,6 +10041,10 @@
          "best": false
         },
         {
+         "text": "24",
+         "best": false
+        },
+        {
          "text": "3",
          "best": false
         },
@@ -9430,6 +10084,10 @@
          "best": false
         },
         {
+         "text": "29",
+         "best": true
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -9467,6 +10125,10 @@
         {
          "text": "36",
          "best": true
+        },
+        {
+         "text": "26",
+         "best": false
         },
         {
          "text": "23",
@@ -9510,6 +10172,10 @@
         },
         {
          "text": "20",
+         "best": false
+        },
+        {
+         "text": "25",
          "best": false
         },
         {
@@ -9563,6 +10229,12 @@
        "mine": "69",
        "theirs": "62",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "27",
+       "theirs": "104",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -9651,6 +10323,10 @@
          "best": false
         },
         {
+         "text": "8",
+         "best": false
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -9688,6 +10364,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "15",
+         "best": true
         },
         {
          "text": "1",
@@ -9731,6 +10411,10 @@
          "best": false
         },
         {
+         "text": "4",
+         "best": true
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -9767,6 +10451,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "3",
          "best": false
         },
         {
@@ -9811,6 +10499,12 @@
        "mine": "0",
        "theirs": "0",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "23",
+       "theirs": "7",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -9899,6 +10593,10 @@
          "best": false
         },
         {
+         "text": "21",
+         "best": true
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -9936,6 +10634,10 @@
         {
          "text": "2",
          "best": true
+        },
+        {
+         "text": "15",
+         "best": false
         },
         {
          "text": "2",
@@ -9979,6 +10681,10 @@
          "best": false
         },
         {
+         "text": "12",
+         "best": false
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -10016,6 +10722,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "12",
+         "best": false
         },
         {
          "text": "2",
@@ -10059,6 +10769,12 @@
        "mine": "2",
        "theirs": "3",
        "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "36",
+       "theirs": "24",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -10147,6 +10863,10 @@
          "best": false
         },
         {
+         "text": "0",
+         "best": false
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -10183,6 +10903,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "26",
          "best": true
         },
         {
@@ -10227,6 +10951,10 @@
          "best": false
         },
         {
+         "text": "8",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -10263,6 +10991,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "29",
          "best": true
         },
         {
@@ -10307,6 +11039,12 @@
        "mine": "5",
        "theirs": "3",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "26",
+       "theirs": "37",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -10395,6 +11133,10 @@
          "best": false
         },
         {
+         "text": "23",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -10431,6 +11173,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "2",
          "best": false
         },
         {
@@ -10475,6 +11221,10 @@
          "best": true
         },
         {
+         "text": "9",
+         "best": true
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -10516,6 +11266,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "2",
          "best": false
         },
         {
@@ -10568,6 +11322,12 @@
        "label": "Throws",
        "mine": "2",
        "theirs": "1",
+       "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "25",
+       "theirs": "11",
        "lead": "me"
       },
       {
@@ -10661,6 +11421,10 @@
          "best": false
         },
         {
+         "text": "1",
+         "best": false
+        },
+        {
          "text": "0:53",
          "best": true
         }
@@ -10693,6 +11457,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "14",
          "best": true
         },
         {
@@ -10737,6 +11505,10 @@
          "best": false
         },
         {
+         "text": "28",
+         "best": true
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -10779,6 +11551,10 @@
         {
          "text": "2",
          "best": true
+        },
+        {
+         "text": "1",
+         "best": false
         },
         {
          "text": "2",
@@ -10831,6 +11607,12 @@
        "mine": "4",
        "theirs": "2",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "15",
+       "theirs": "29",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -10919,6 +11701,10 @@
          "best": true
         },
         {
+         "text": "8",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -10955,6 +11741,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "5",
          "best": false
         },
         {
@@ -10999,6 +11789,10 @@
          "best": false
         },
         {
+         "text": "26",
+         "best": true
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -11040,6 +11834,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "15",
          "best": false
         },
         {
@@ -11093,6 +11891,12 @@
        "mine": "3",
        "theirs": "2",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "13",
+       "theirs": "41",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -11181,6 +11985,10 @@
          "best": false
         },
         {
+         "text": "18",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -11218,6 +12026,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "15",
+         "best": false
         },
         {
          "text": "2",
@@ -11261,6 +12073,10 @@
          "best": false
         },
         {
+         "text": "27",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -11302,6 +12118,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "15",
          "best": false
         },
         {
@@ -11355,6 +12175,12 @@
        "mine": "4",
        "theirs": "2",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "33",
+       "theirs": "42",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -11443,6 +12269,10 @@
          "best": false
         },
         {
+         "text": "1",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -11479,6 +12309,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "16",
          "best": true
         },
         {
@@ -11524,6 +12358,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "1",
          "best": true
         },
         {
@@ -11565,6 +12403,10 @@
         {
          "text": "1",
          "best": false
+        },
+        {
+         "text": "15",
+         "best": true
         },
         {
          "text": "0",
@@ -11616,6 +12458,12 @@
        "label": "Throws",
        "mine": "5",
        "theirs": "3",
+       "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "17",
+       "theirs": "16",
        "lead": "me"
       },
       {
@@ -11705,6 +12553,10 @@
          "best": false
         },
         {
+         "text": "26",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -11737,6 +12589,10 @@
         },
         {
          "text": "13+",
+         "best": false
+        },
+        {
+         "text": "2",
          "best": false
         },
         {
@@ -11785,6 +12641,10 @@
          "best": false
         },
         {
+         "text": "18",
+         "best": true
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -11827,6 +12687,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "14",
+         "best": false
         },
         {
          "text": "0",
@@ -11878,6 +12742,12 @@
        "label": "Throws",
        "mine": "4",
        "theirs": "5",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "28",
+       "theirs": "32",
        "lead": "them"
       },
       {
@@ -11967,6 +12837,10 @@
          "best": false
         },
         {
+         "text": "7",
+         "best": false
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -12004,6 +12878,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "24",
+         "best": true
         },
         {
          "text": "1",
@@ -12044,6 +12922,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "24",
          "best": true
         },
         {
@@ -12088,6 +12970,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "18",
          "best": false
         },
         {
@@ -12140,6 +13026,12 @@
        "label": "Throws",
        "mine": "0",
        "theirs": "3",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "31",
+       "theirs": "42",
        "lead": "them"
       },
       {
@@ -12229,6 +13121,10 @@
          "best": false
         },
         {
+         "text": "14",
+         "best": false
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -12265,6 +13161,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "22",
          "best": true
         },
         {
@@ -12309,6 +13209,10 @@
          "best": true
         },
         {
+         "text": "23",
+         "best": true
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -12350,6 +13254,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "8",
          "best": false
         },
         {
@@ -12402,6 +13310,12 @@
        "label": "Throws",
        "mine": "5",
        "theirs": "2",
+       "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "36",
+       "theirs": "31",
        "lead": "me"
       },
       {
@@ -12491,6 +13405,10 @@
          "best": true
         },
         {
+         "text": "21",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -12523,6 +13441,10 @@
         },
         {
          "text": "13+",
+         "best": false
+        },
+        {
+         "text": "2",
          "best": false
         },
         {
@@ -12571,6 +13493,10 @@
          "best": true
         },
         {
+         "text": "19",
+         "best": true
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -12612,6 +13538,10 @@
         },
         {
          "text": "2",
+         "best": false
+        },
+        {
+         "text": "0",
          "best": false
         },
         {
@@ -12665,6 +13595,12 @@
        "mine": "5",
        "theirs": "5",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "23",
+       "theirs": "19",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -12753,6 +13689,10 @@
          "best": true
         },
         {
+         "text": "1",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -12790,6 +13730,10 @@
         {
          "text": "1",
          "best": false
+        },
+        {
+         "text": "10",
+         "best": true
         },
         {
          "text": "0",
@@ -12830,6 +13774,10 @@
         },
         {
          "text": "2",
+         "best": true
+        },
+        {
+         "text": "24",
          "best": true
         },
         {
@@ -12874,6 +13822,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "20",
          "best": false
         },
         {
@@ -12927,6 +13879,12 @@
        "mine": "4",
        "theirs": "3",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "11",
+       "theirs": "44",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -13015,6 +13973,10 @@
          "best": false
         },
         {
+         "text": "26",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -13052,6 +14014,10 @@
         {
          "text": "2",
          "best": true
+        },
+        {
+         "text": "12",
+         "best": false
         },
         {
          "text": "1",
@@ -13092,6 +14058,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "13",
          "best": true
         },
         {
@@ -13136,6 +14106,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "11",
          "best": false
         },
         {
@@ -13189,6 +14163,12 @@
        "mine": "3",
        "theirs": "3",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "38",
+       "theirs": "24",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -13277,6 +14257,10 @@
          "best": false
         },
         {
+         "text": "1",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -13313,6 +14297,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "19",
          "best": true
         },
         {
@@ -13357,6 +14345,10 @@
          "best": true
         },
         {
+         "text": "29",
+         "best": true
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -13398,6 +14390,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "22",
          "best": false
         },
         {
@@ -13451,6 +14447,12 @@
        "mine": "5",
        "theirs": "3",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "20",
+       "theirs": "51",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -13539,6 +14541,10 @@
          "best": false
         },
         {
+         "text": "9",
+         "best": false
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -13575,6 +14581,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "19",
          "best": true
         },
         {
@@ -13619,6 +14629,10 @@
          "best": true
         },
         {
+         "text": "14",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -13660,6 +14674,10 @@
         },
         {
          "text": "2",
+         "best": false
+        },
+        {
+         "text": "9",
          "best": false
         },
         {
@@ -13713,6 +14731,12 @@
        "mine": "4",
        "theirs": "5",
        "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "28",
+       "theirs": "23",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -13801,6 +14825,10 @@
          "best": true
         },
         {
+         "text": "17",
+         "best": false
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -13838,6 +14866,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "26",
+         "best": true
         },
         {
          "text": "2",
@@ -13879,6 +14911,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "0",
+         "best": false
         },
         {
          "text": "2",
@@ -13923,6 +14959,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "25",
+         "best": true
         },
         {
          "text": "1",
@@ -13975,6 +15015,12 @@
        "mine": "3",
        "theirs": "3",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "43",
+       "theirs": "25",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -14063,6 +15109,10 @@
          "best": false
         },
         {
+         "text": "13",
+         "best": false
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -14099,6 +15149,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "28",
          "best": true
         },
         {
@@ -14143,6 +15197,10 @@
          "best": false
         },
         {
+         "text": "27",
+         "best": false
+        },
+        {
          "text": "2",
          "best": true
         },
@@ -14184,6 +15242,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "28",
          "best": true
         },
         {
@@ -14236,6 +15298,12 @@
        "label": "Throws",
        "mine": "4",
        "theirs": "5",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "41",
+       "theirs": "55",
        "lead": "them"
       },
       {
@@ -14325,6 +15393,10 @@
          "best": false
         },
         {
+         "text": "12",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -14361,6 +15433,10 @@
         },
         {
          "text": "1",
+         "best": false
+        },
+        {
+         "text": "0",
          "best": false
         },
         {
@@ -14405,6 +15481,10 @@
          "best": false
         },
         {
+         "text": "28",
+         "best": true
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -14447,6 +15527,10 @@
         {
          "text": "1",
          "best": true
+        },
+        {
+         "text": "21",
+         "best": false
         },
         {
          "text": "0",
@@ -14499,6 +15583,12 @@
        "mine": "2",
        "theirs": "1",
        "lead": "me"
+      },
+      {
+       "label": "Blocks",
+       "mine": "12",
+       "theirs": "49",
+       "lead": "them"
       },
       {
        "label": "Dyn. saves",
@@ -14587,6 +15677,10 @@
          "best": false
         },
         {
+         "text": "29",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -14624,6 +15718,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "11",
+         "best": false
         },
         {
          "text": "2",
@@ -14664,6 +15762,10 @@
         },
         {
          "text": "3",
+         "best": true
+        },
+        {
+         "text": "19",
          "best": true
         },
         {
@@ -14708,6 +15810,10 @@
         },
         {
          "text": "2",
+         "best": false
+        },
+        {
+         "text": "12",
          "best": false
         },
         {
@@ -14761,6 +15867,12 @@
        "mine": "3",
        "theirs": "5",
        "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "40",
+       "theirs": "31",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -14849,6 +15961,10 @@
          "best": false
         },
         {
+         "text": "29",
+         "best": true
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -14886,6 +16002,10 @@
         {
          "text": "1",
          "best": true
+        },
+        {
+         "text": "16",
+         "best": false
         },
         {
          "text": "2",
@@ -14927,6 +16047,10 @@
         {
          "text": "1",
          "best": true
+        },
+        {
+         "text": "0",
+         "best": false
         },
         {
          "text": "1",
@@ -14971,6 +16095,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "4",
+         "best": true
         },
         {
          "text": "1",
@@ -15023,6 +16151,12 @@
        "mine": "1",
        "theirs": "1",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "45",
+       "theirs": "4",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -15111,6 +16245,10 @@
          "best": true
         },
         {
+         "text": "8",
+         "best": true
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -15147,6 +16285,10 @@
         },
         {
          "text": "0",
+         "best": false
+        },
+        {
+         "text": "7",
          "best": false
         },
         {
@@ -15191,6 +16333,10 @@
          "best": true
         },
         {
+         "text": "15",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -15233,6 +16379,10 @@
         {
          "text": "0",
          "best": false
+        },
+        {
+         "text": "16",
+         "best": true
         },
         {
          "text": "1",
@@ -15284,6 +16434,12 @@
        "label": "Throws",
        "mine": "1",
        "theirs": "2",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "15",
+       "theirs": "31",
        "lead": "them"
       },
       {
@@ -15462,6 +16618,10 @@
          "best": true
         },
         {
+         "text": "10",
+         "best": false
+        },
+        {
          "text": "3",
          "best": false
         },
@@ -15498,6 +16658,10 @@
         },
         {
          "text": "3",
+         "best": false
+        },
+        {
+         "text": "10",
          "best": false
         },
         {
@@ -15542,6 +16706,10 @@
          "best": true
         },
         {
+         "text": "29",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -15578,6 +16746,10 @@
         },
         {
          "text": "4",
+         "best": false
+        },
+        {
+         "text": "7",
          "best": false
         },
         {
@@ -15621,6 +16793,12 @@
        "label": "Throws",
        "mine": "7",
        "theirs": "10",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "20",
+       "theirs": "36",
        "lead": "them"
       },
       {
@@ -15710,6 +16888,10 @@
          "best": false
         },
         {
+         "text": "21",
+         "best": true
+        },
+        {
          "text": "1",
          "best": false
         },
@@ -15747,6 +16929,10 @@
         {
          "text": "3",
          "best": true
+        },
+        {
+         "text": "18",
+         "best": false
         },
         {
          "text": "2",
@@ -15790,6 +16976,10 @@
          "best": true
         },
         {
+         "text": "10",
+         "best": false
+        },
+        {
          "text": "0",
          "best": false
         },
@@ -15827,6 +17017,10 @@
         {
          "text": "1",
          "best": false
+        },
+        {
+         "text": "15",
+         "best": true
         },
         {
          "text": "1",
@@ -15870,6 +17064,12 @@
        "mine": "4",
        "theirs": "4",
        "lead": "none"
+      },
+      {
+       "label": "Blocks",
+       "mine": "39",
+       "theirs": "25",
+       "lead": "me"
       },
       {
        "label": "Dyn. saves",
@@ -15958,6 +17158,10 @@
          "best": true
         },
         {
+         "text": "10",
+         "best": true
+        },
+        {
          "text": "2",
          "best": false
         },
@@ -15990,6 +17194,10 @@
         },
         {
          "text": "5+",
+         "best": false
+        },
+        {
+         "text": "0",
          "best": false
         },
         {
@@ -16038,6 +17246,10 @@
          "best": false
         },
         {
+         "text": "19",
+         "best": true
+        },
+        {
          "text": "1",
          "best": true
         },
@@ -16074,6 +17286,10 @@
         },
         {
          "text": "3",
+         "best": false
+        },
+        {
+         "text": "11",
          "best": false
         },
         {
@@ -16117,6 +17333,12 @@
        "label": "Throws",
        "mine": "3",
        "theirs": "6",
+       "lead": "them"
+      },
+      {
+       "label": "Blocks",
+       "mine": "10",
+       "theirs": "30",
        "lead": "them"
       },
       {
@@ -16168,6 +17390,10 @@
          "text": "1"
         },
         {
+         "text": "22",
+         "best": true
+        },
+        {
          "best": false,
          "text": "4"
         },
@@ -16214,6 +17440,10 @@
         {
          "best": false,
          "text": "0"
+        },
+        {
+         "text": "7",
+         "best": false
         },
         {
          "best": true,
@@ -16285,6 +17515,10 @@
          "text": "16"
         },
         {
+         "text": "10",
+         "best": false
+        },
+        {
          "best": true,
          "text": "8"
         },
@@ -16322,6 +17556,10 @@
         {
          "best": false,
          "text": "1"
+        },
+        {
+         "text": "29",
+         "best": true
         },
         {
          "best": false,
@@ -16380,6 +17618,12 @@
        "lead": "them",
        "mine": "1",
        "theirs": "17"
+      },
+      {
+       "label": "Blocks",
+       "lead": "them",
+       "mine": "29",
+       "theirs": "39"
       },
       {
        "label": "Dyn. saves",
@@ -16443,6 +17687,10 @@
          "text": "0"
         },
         {
+         "text": "1",
+         "best": false
+        },
+        {
          "best": true,
          "text": "2"
         },
@@ -16489,6 +17737,10 @@
         {
          "best": false,
          "text": "0"
+        },
+        {
+         "text": "27",
+         "best": true
         },
         {
          "best": false,
@@ -16560,6 +17812,10 @@
          "text": "3"
         },
         {
+         "text": "5",
+         "best": false
+        },
+        {
          "best": true,
          "text": "2"
         },
@@ -16597,6 +17853,10 @@
         {
          "best": false,
          "text": "0"
+        },
+        {
+         "text": "20",
+         "best": true
         },
         {
          "best": false,
@@ -16655,6 +17915,12 @@
        "lead": "them",
        "mine": "0",
        "theirs": "3"
+      },
+      {
+       "label": "Blocks",
+       "lead": "me",
+       "mine": "28",
+       "theirs": "25"
       },
       {
        "label": "Dyn. saves",
@@ -16718,6 +17984,10 @@
          "text": "1"
         },
         {
+         "text": "27",
+         "best": true
+        },
+        {
          "best": false,
          "text": "0"
         },
@@ -16764,6 +18034,10 @@
         {
          "best": false,
          "text": "0"
+        },
+        {
+         "text": "16",
+         "best": false
         },
         {
          "best": true,
@@ -16835,6 +18109,10 @@
          "text": "2"
         },
         {
+         "text": "23",
+         "best": true
+        },
+        {
          "best": true,
          "text": "2"
         },
@@ -16872,6 +18150,10 @@
         {
          "best": false,
          "text": "0"
+        },
+        {
+         "text": "3",
+         "best": false
         },
         {
          "best": false,
@@ -16930,6 +18212,12 @@
        "lead": "them",
        "mine": "1",
        "theirs": "2"
+      },
+      {
+       "label": "Blocks",
+       "lead": "me",
+       "mine": "43",
+       "theirs": "26"
       },
       {
        "label": "Dyn. saves",
@@ -16994,6 +18282,10 @@
          "text": "0"
         },
         {
+         "text": "26",
+         "best": true
+        },
+        {
          "best": false,
          "text": "1"
         },
@@ -17040,6 +18332,10 @@
         {
          "best": false,
          "text": "0"
+        },
+        {
+         "text": "23",
+         "best": false
         },
         {
          "best": false,
@@ -17111,6 +18407,10 @@
          "text": "5"
         },
         {
+         "text": "18",
+         "best": true
+        },
+        {
          "best": true,
          "text": "2"
         },
@@ -17148,6 +18448,10 @@
         {
          "best": false,
          "text": "0"
+        },
+        {
+         "text": "12",
+         "best": false
         },
         {
          "best": false,
@@ -17206,6 +18510,12 @@
        "lead": "them",
        "mine": "0",
        "theirs": "5"
+      },
+      {
+       "label": "Blocks",
+       "lead": "me",
+       "mine": "49",
+       "theirs": "30"
       },
       {
        "label": "Dyn. saves",

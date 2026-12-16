@@ -908,8 +908,8 @@ fn i18n_views_es_lux_detail_of_the_fixtures_in_spanish() {
     drop(rebuild(&data, &state).unwrap());
     let reader = spanish_reader(&data);
     let detail = reader.character_detail("lux", Range::All, LogTime(1_794_182_400_000), None).unwrap().unwrap();
-    let labels: Vec<&str> = detail.per_game.iter().take(5).map(|s| s.label.as_str()).collect();
-    assert_eq!(labels, ["Daño", "Golpes", "Castigos", "Agarres", "Dyn. saves"]);
+    let labels: Vec<&str> = detail.per_game.iter().take(6).map(|s| s.label.as_str()).collect();
+    assert_eq!(labels, ["Daño", "Golpes", "Castigos", "Agarres", "Bloqueos", "Dyn. saves"]);
     insta::assert_yaml_snapshot!(detail);
 }
 

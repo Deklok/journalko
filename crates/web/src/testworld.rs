@@ -15,11 +15,13 @@ use journal_store::{Result, StoreError};
 use rusqlite::Connection;
 use serde_json::json;
 
-use crate::access::Access;
+use crate::access::{to_base64url, Access};
 use crate::host::{Act, Host, PlayerCall, RiotAnswer, SigningKey};
 use crate::index::{self, SCHEMA};
-use crate::pace::{GateAnswer, GateAsk, Pace, Tries};
+use crate::pace::{GateAnswer, GateAsk, KeyKind, Pace, Tries};
 use crate::player::Player;
+use crate::rso::{Login, Rso};
+use crate::site::Doors;
 use crate::sample::match_json;
 
 pub const NOW_S: i64 = 1_797_000_000;
@@ -52,6 +54,20 @@ pub struct World {
 }
 
 type Meanwhile = Box<dyn FnOnce(&World)>;
+
+/// What Riot's sign-in knows.
+#[derive(Default)]
+pub struct SignIn {
+    /// A code Riot sends back → the token it trades for.
+    pub codes: BTreeMap<String, String>,
+    /// A token → `accounts/me`'s answer.
+    pub tokens: BTreeMap<String, serde_json::Value>,
+    pub down: bool,
+    pub posted: Vec<Posted>,
+}
+
+/// A form posted: the address, the form and the `Authorization`.
+pub type Posted = (String, Vec<(String, String)>, Option<String>);
 
 /// What Riot knows.
 #[derive(Default)]
@@ -145,12 +161,15 @@ pub struct Inner {
     pub slow_index: RefCell<Vec<Slow>>,
     pub wipe_fails: Cell<bool>,
     pub logged: RefCell<Vec<String>>,
+    pub sign_in: RefCell<SignIn>,
     pub index: Connection,
     /// What each address asked for.
     tries: RefCell<HashMap<String, Tries>>,
     drawn: Cell<u64>,
     /// Under the names of `GateAsk::door`.
     paces: RefCell<HashMap<&'static str, Pace>>,
+    /// `RIOT_KEY_KIND`.
+    pub key_kind: Cell<KeyKind>,
     alarms: RefCell<BTreeMap<String, i64>>,
     journals: RefCell<HashMap<String, Rc<Connection>>>,
     players: RefCell<HashMap<String, Rc<Player<World>>>>,
@@ -182,10 +201,12 @@ impl World {
             slow_index: RefCell::default(),
             wipe_fails: Cell::default(),
             logged: RefCell::default(),
+            sign_in: RefCell::default(),
             index,
             tries: RefCell::default(),
             drawn: Cell::default(),
             paces: RefCell::default(),
+            key_kind: Cell::new(KeyKind::Personal),
             alarms: RefCell::default(),
             journals: RefCell::default(),
             players: RefCell::default(),
@@ -206,6 +227,16 @@ impl World {
     /// Someone invited, whom Riot knows as `riot_id` with the exact id `puuid`.
     pub fn riot_knows(&self, email: &str, riot_id: &str, puuid: &str) {
         self.invited(email, riot_id);
+        self.riot.borrow_mut().accounts.insert(riot_id.into(), puuid.into());
+    }
+
+    /// Riot's sign-in answers `code` with the player `puuid`, named `riot_id`, and the app key knows them too.
+    pub fn signs_in(&self, code: &str, riot_id: &str, puuid: &str) {
+        let (name, tag) = riot_id.split_once('#').unwrap();
+        let token = format!("token-{code}");
+        let mut sign_in = self.sign_in.borrow_mut();
+        sign_in.codes.insert(code.into(), token.clone());
+        sign_in.tokens.insert(token, json!({ "puuid": puuid, "gameName": name, "tagLine": tag }));
         self.riot.borrow_mut().accounts.insert(riot_id.into(), puuid.into());
     }
 
@@ -411,7 +442,7 @@ impl Host for World {
 
     async fn gate(&self, ask: GateAsk) -> Result<GateAnswer> {
         let now = self.now_ms.get();
-        let answer = self.paces.borrow_mut().entry(ask.door()).or_default().ask(now, &ask);
+        let answer = self.paces.borrow_mut().entry(ask.door()).or_default().ask(now, self.key_kind.get(), &ask);
         if !matches!(ask, GateAsk::Startgg { .. }) {
             self.calls_out.borrow_mut().push((now, answer.granted));
         }
@@ -425,6 +456,36 @@ impl Host for World {
             meanwhile(self);
         }
         Ok(self.riot_answer(path))
+    }
+
+    async fn post_form(&self, url: &str, form: &[(&str, &str)], authorization: Option<&str>) -> Result<(u16, String)> {
+        let mut sign_in = self.sign_in.borrow_mut();
+        let form: Vec<(String, String)> = form.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let code = form.iter().find(|(k, _)| k == "code").map(|(_, v)| v.clone()).unwrap_or_default();
+        sign_in.posted.push((url.into(), form, authorization.map(str::to_string)));
+        if sign_in.down {
+            return Err(StoreError::Other("no answer".into()));
+        }
+        assert_eq!(url, crate::rso::TOKEN);
+        Ok(match sign_in.codes.get(&code) {
+            Some(token) => (200, json!({ "access_token": token, "token_type": "Bearer" }).to_string()),
+            None => (400, json!({ "error": "invalid_grant" }).to_string()),
+        })
+    }
+
+    async fn get_bearer(&self, url: &str, token: &str) -> Result<(u16, String)> {
+        let sign_in = self.sign_in.borrow();
+        if sign_in.down {
+            return Err(StoreError::Other("no answer".into()));
+        }
+        assert_eq!(url, crate::rso::ME);
+        Ok(sign_in.tokens.get(token).map_or((401, "{}".into()), |account| (200, account.to_string())))
+    }
+
+    async fn hmac(&self, key: &[u8], text: &[u8]) -> Result<Vec<u8>> {
+        let mut hash = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&(key, text), &mut hash);
+        Ok(std::hash::Hasher::finish(&hash).to_be_bytes().to_vec())
     }
 
     fn has_startgg(&self) -> bool {
@@ -533,6 +594,17 @@ impl Host for World {
     }
 }
 
+pub fn doors() -> Doors {
+    Doors { login: Ok(Login::Access), access: login(), rso: Rso::default() }
+}
+
+/// Riot sign-in, set up.
+pub fn riot_doors() -> Doors {
+    let set = |text: &str| Some(text.to_string());
+    let rso = Rso { client_id: set("client-1"), secret: set("secret-1"), assertion: None, session_key: set("session-key-1") };
+    Doors { login: Ok(Login::Riot), access: login(), rso }
+}
+
 pub fn login() -> Access {
     Access { team: "https://team.example".into(), audience: "this-app".into() }
 }
@@ -546,17 +618,6 @@ pub fn token_by(kid: &str, alg: &str, changed: serde_json::Value) -> String {
     let mut claims = json!({ "iss": login().team, "aud": ["this-app"], "email": "ana@example.com", "exp": NOW_S + 600, "nbf": NOW_S - 10 });
     claims.as_object_mut().unwrap().extend(changed.as_object().unwrap().clone());
     let header = json!({ "alg": alg, "kid": kid });
+    let encoded = |text: &str| to_base64url(text.as_bytes());
     format!("{}.{}.{}", encoded(&header.to_string()), encoded(&claims.to_string()), encoded(kid))
-}
-
-fn encoded(text: &str) -> String {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::new();
-    for three in text.as_bytes().chunks(3) {
-        let held = three.iter().fold(0u32, |held, b| (held << 8) | u32::from(*b)) << (8 * (3 - three.len()));
-        for i in 0..=three.len() {
-            out.push(LETTERS[(held >> (18 - 6 * i)) as usize & 63] as char);
-        }
-    }
-    out
 }

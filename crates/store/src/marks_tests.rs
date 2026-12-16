@@ -140,6 +140,18 @@ fn a_week_later() -> Here {
     here
 }
 
+#[test]
+fn sgg_relook_a_journal_from_before_a_rule_change_looks_at_everything_once() {
+    let here = a_week_later();
+    here.look(&[]);
+    assert_eq!(here.next(), None, "SGG-relook: the whole history is looked at again on every start, though already noted");
+    here.notes.borrow_mut().remove("startgg_rule");
+    assert_eq!(here.next(), Some(0), "SGG-relook: a journal from before the change does not look at its whole history");
+    assert_eq!(here.look(&[theirs(1, T + 3 * MIN, (2, 0), "bo")]), 1);
+    assert_eq!(here.marked(), ["a 1"]);
+    assert_eq!(here.next(), None, "SGG-relook: the whole history is looked at again on every start");
+}
+
 /// Reads pages until it has to wait: which ones, and for how many minutes it then waits.
 fn read_on(here: &Here, pages: i64) -> (Vec<i64>, Option<i64>) {
     let mut read = Vec::new();

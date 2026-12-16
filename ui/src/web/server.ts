@@ -30,12 +30,14 @@ export function showNothing(c: Choices): boolean {
 export type Pc = { id: string; name: string; seenAtMs: number };
 
 // Who is signed in, and what is around their journal. Mirrors the answers of crates/web/src/site.rs.
+// Under Riot sign-in there is no email, and `signin` is someone not signed in.
 export type Me =
+  | { state: 'signin' }
   | { state: 'invite'; email: string }
-  | { state: 'connect'; email: string; riotId: string }
+  | { state: 'connect'; email?: string; riotId: string }
   | {
       state: 'ready';
-      email: string;
+      email?: string;
       riotId: string;
       connectedAtMs: number;
       shell: Pick<ShellView, 'player' | 'sinceMs' | 'sets' | 'roster' | 'series' | 'marks'> | null;
@@ -52,7 +54,8 @@ export type Me =
       rev: number;
     };
 
-export type Trouble = 'signed-out' | 'unreachable';
+// `busy`: this address asked too often for a minute.
+export type Trouble = 'signed-out' | 'unreachable' | 'busy';
 
 // `refused`: the site answered, and the answer is no.
 export class Failed extends Error {
@@ -86,7 +89,8 @@ export async function request<T>(path: string, body?: unknown): Promise<T> {
   }
   // An expired login is sent to the login page: the redirect is never followed, only noticed.
   if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400) || res.status === 401 || res.status === 403) throw new Failed('signed-out');
-  if (res.status >= 500 || res.status === 429) throw new Failed('unreachable');
+  if (res.status === 429) throw new Failed('busy');
+  if (res.status >= 500) throw new Failed('unreachable');
   if (!res.ok) throw new Failed('refused', res.status);
   try {
     return (await res.json()) as T;

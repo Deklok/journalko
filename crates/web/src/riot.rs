@@ -81,7 +81,7 @@ pub fn match_ids(player: &str, start: usize, since_s: Option<i64>) -> String {
     format!("/2xko/match/v1/matches/by-puuid/{}/ids?start={start}&count={PAGE}{since}", escaped(&exact_id(player)))
 }
 
-fn escaped(text: &str) -> String {
+pub(crate) fn escaped(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
         match byte {

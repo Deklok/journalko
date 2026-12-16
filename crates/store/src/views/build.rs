@@ -310,7 +310,7 @@ mod tests {
             champ: named(slug),
             player,
             seconds,
-            stats: Stats { damage, clean_hits: 1, punish_hits: 0, max_combo: combo, throws: 0, saves: 0 },
+            stats: Stats { damage, clean_hits: 1, punish_hits: 0, max_combo: combo, throws: 0, blocked: 0, saves: 0 },
             special: vec![],
         }
     }
@@ -480,8 +480,9 @@ mod tests {
             assert_eq!(shown(2), sum(|c| c.stats.punish_hits, team).to_string());
             assert_eq!(shown(3), format!("{}+", best(team)));
             assert_eq!(shown(4), sum(|c| c.stats.throws, team).to_string());
-            assert_eq!(shown(5), sum(|c| c.stats.saves, team).to_string());
-            assert_eq!(shown(6), clock(sum(|c| c.seconds, team)));
+            assert_eq!(shown(5), sum(|c| c.stats.blocked, team).to_string());
+            assert_eq!(shown(6), sum(|c| c.stats.saves, team).to_string());
+            assert_eq!(shown(7), clock(sum(|c| c.seconds, team)));
         }
         assert_eq!(b.score, (record.me.rounds_won, record.them.rounds_won));
         assert!(b.meta.starts_with(&format!("Game {} of {} · {}", pos + 1, set.games.len(), clock(record.length_s))));
@@ -726,7 +727,27 @@ mod tests {
         assert_eq!(b.rows[0].theirs, "0.4k");
         assert_eq!(b.rows[3].mine, "21+");
         let labels: Vec<&str> = b.rows.iter().map(|r| r.label.as_str()).collect();
-        assert_eq!(labels, ["Damage", "Hits", "Punishes", "Best combo", "Throws", "Dyn. saves", "Time active"]);
+        assert_eq!(labels, ["Damage", "Hits", "Punishes", "Best combo", "Throws", "Blocks", "Dyn. saves", "Time active"]);
+    }
+
+    /// BLK-board: Blocks is row 5, each side's champions summed, led like every row; best combo and the clock keep their rows.
+    #[test]
+    fn blk_board_blocks_row_sums_each_side() {
+        let mut a = champ("a", 0, 900, 21, 70);
+        a.stats.blocked = 19;
+        a.stats.saves = 2;
+        let mut b = champ("b", 0, 500, 8, 65);
+        b.stats.blocked = 7;
+        let mut x = champ("x", 0, 400, 13, 60);
+        x.stats.blocked = 7;
+        let mut y = champ("y", 0, 300, 5, 75);
+        y.stats.blocked = 13;
+        let record = synth(true, solo(vec![a, b]), rival(vec![x, y]));
+        let board = whole(&open_set(vec![recorded(1, false, record)]));
+        let row = &board.rows[5];
+        assert_eq!((row.label.as_str(), row.mine.as_str(), row.theirs.as_str(), row.lead), ("Blocks", "26", "20", Lead::Me));
+        assert_eq!((board.rows[3].mine.as_str(), board.rows[3].theirs.as_str()), ("21+", "13+"));
+        assert_eq!((board.rows[6].mine.as_str(), board.rows[7].mine.as_str()), ("2", "2:15"));
     }
 
     #[test]

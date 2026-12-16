@@ -1,5 +1,6 @@
 // Every word the UI writes itself, in English. `es.ts` has the same keys, so a word missing there fails
 // svelte-check. Words the app builds (views, tray, status) come from the Rust side already worded.
+import { LOGIN } from '../../web/login';
 
 type Span = '7d' | '30d' | 'all';
 
@@ -234,7 +235,7 @@ export const en = {
   sourceCode: 'Source code:',
   downloadPage: 'Download page:',
   linkTitle: 'Link to journalko.com',
-  linkWhat: 'Invite-only for now. Once linked, the app sends which games make up each set, your training sessions (when, how long, characters and fuse), your main team and your start.gg profile, if you connected it. It gets the games your account has and this PC doesn\'t, with your rivals\' names. Unlink deletes them from here.',
+  linkWhat: 'Once linked, the app sends which games make up each set, your training sessions (when, how long, characters and fuse), your main team and your start.gg profile, if you connected it. It gets the games your account has and this PC doesn\'t, with your rivals\' names. Unlink deletes them from here.',
   link: 'Link',
   unlink: 'Unlink',
   linkAsking: 'Finish in your browser: press "Yes, link it" there.',
@@ -283,12 +284,21 @@ export const en = {
     // The demo's: where the real site says when it last checked, on its Connect card, and on its import.
     demoNote: 'Demo · made-up games',
     demoWhat: ['This is a demo with made-up games.', ' Nothing you do here is saved.'],
-    demoSignIn: 'Once this is open to everyone, you’ll sign in here with your Riot account. JournalKO doesn’t save any games until you connect.',
+    demoSignIn:
+      LOGIN === 'riot'
+        ? 'To keep your own journal here, sign in with your Riot account.'
+        : 'Once this is open to everyone, you’ll sign in here with your Riot account. JournalKO doesn’t save any games until you connect.',
     demoFast: 'In this demo it takes a few seconds.',
 
     connectTitle: 'Connect your games',
     // "You’re signed in as <email>, linked to <Riot ID>."
     signedInAs: ['You’re signed in as ', ', linked to ', '.'],
+    // "You’re signed in as <Riot ID>."
+    signedInAsRiot: ['You’re signed in as ', '.'],
+    signOut: 'Sign out',
+    signinTitle: 'Sign in to JournalKO',
+    signinWhy: 'JournalKO doesn’t save any games until you connect.',
+    signinRiot: 'Sign in with Riot',
     connectWhy: 'When you connect, JournalKO starts saving your new 2XKO games here, so you can see them on any device.',
     connectAsk:
       'If you share, other players can see your main team, stats, characters and last 20 sets. You can change this later in Profile.',
@@ -400,6 +410,7 @@ export const en = {
     signedOut: 'You’ve been signed out.',
     signIn: 'Sign in',
     unreachable: 'Can’t reach JournalKO right now.',
+    tooMany: 'Too many requests. Try again in a minute.',
     retry: 'Try again',
     updatingTitle: 'Updating your journal…',
     updatingText: 'This can take a minute and you won’t lose any games.',

@@ -13,12 +13,18 @@
     unknownPlayer,
     busy,
     onconnect,
+    onsignin = () => {},
+    onfind = () => {},
+    onsignout = () => {},
   }: {
     me: Exclude<Me, { state: 'ready' }>;
     left: boolean;
     unknownPlayer: boolean;
     busy: boolean;
     onconnect: (share: boolean) => void;
+    onsignin?: () => void;
+    onfind?: () => void;
+    onsignout?: () => void;
   } = $props();
 
   let w = $derived(t().web);
@@ -27,7 +33,13 @@
 </script>
 
 <main>
-  {#if me.state === 'invite'}
+  {#if me.state === 'signin'}
+    <Box title={w.signinTitle}>
+      <p>{w.signinWhy}</p>
+      <Button onclick={onsignin}>{w.signinRiot}</Button>
+      <Button kind="ghost" onclick={onfind}>{w.findTitle}</Button>
+    </Box>
+  {:else if me.state === 'invite'}
     <Box title={w.inviteTitle}>
       <p><b>{me.email}</b>{w.notOnList}</p>
       <Button href="https://{PAGE_ADDRESS}">{w.getApp}</Button>
@@ -44,7 +56,11 @@
         <p><b>{w.demoWhat[0]}</b>{w.demoWhat[1]}</p>
         <p>{w.demoSignIn}</p>
       {:else}
-        <p>{w.signedInAs[0]}<b>{me.email}</b>{w.signedInAs[1]}<b>{me.riotId}</b>{w.signedInAs[2]}</p>
+        {#if me.email === undefined}
+          <p>{w.signedInAsRiot[0]}<b>{me.riotId}</b>{w.signedInAsRiot[1]} <button class="out" onclick={onsignout}>{w.signOut}</button></p>
+        {:else}
+          <p>{w.signedInAs[0]}<b>{me.email}</b>{w.signedInAs[1]}<b>{me.riotId}</b>{w.signedInAs[2]}</p>
+        {/if}
         <p>{w.connectWhy}</p>
       {/if}
       <p>{w.connectAsk}</p>
@@ -83,6 +99,15 @@
   }
   .terms {
     margin-top: 14px;
+  }
+  .out {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--lime);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .terms a {
     display: inline;

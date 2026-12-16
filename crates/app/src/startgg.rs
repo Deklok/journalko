@@ -410,7 +410,10 @@ impl<S: Server, M: Fn()> Looking<S, M> {
         let Some(state) = open_state(&self.data)? else { return Ok(None) };
         let here = Here::new(&state, None, now);
         let marks = Marks(&here);
-        let waits = || marks.connected().and_then(|is| Ok(is || marks.next_look()?.is_some())).map_err(|e| store_error_text(&e));
+        // `next_look` can write notes: alone, so a disconnect cannot land between its read and its writes.
+        let waits = || {
+            state.alone(|| marks.connected().and_then(|is| Ok(is || marks.next_look()?.is_some()))).map_err(|e| store_error_text(&e))
+        };
         if waits()? || self.contact(&state, now)?.is_some() {
             let Some(journal) = self.journal()? else { return Ok(Some(now + MINUTE_MS)) };
             let playing = newest_played_until(&*journal, now).map_err(|e| store_error_text(&e))?;

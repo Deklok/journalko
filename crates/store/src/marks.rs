@@ -109,6 +109,9 @@ pub struct Shown {
 const UNKNOWN: &str = "unknown";
 /// When it is out of reach.
 const DOWN: &str = "1";
+/// Raised when reading start.gg finds sets an older reading missed: a journal noted with another looks at its whole
+/// history once.
+const RULE: &str = "2";
 
 /// A look still due. `from`: the start of the oldest set it is for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -225,7 +228,7 @@ impl<P: Place> Marks<'_, P> {
     }
 
     fn forget(&self) -> Result<()> {
-        for note in ["startgg_link", "startgg_user", "startgg_player", "startgg_looks", "startgg_page", "startgg_trouble"] {
+        for note in ["startgg_link", "startgg_user", "startgg_player", "startgg_looks", "startgg_page", "startgg_trouble", "startgg_rule"] {
             self.0.unset_note(note)?;
         }
         self.0.db().execute("DELETE FROM web_tourney", params![])?;
@@ -295,10 +298,15 @@ impl<P: Place> Marks<'_, P> {
         self.add_look(SOON + DAY, from)
     }
 
-    /// When the next look is due.
+    /// When the next look is due. Writes: queues the whole-history look once per `RULE`.
     pub fn next_look(&self) -> Result<Option<i64>> {
-        if !self.connected()? && self.0.note("startgg_link")?.is_none() {
+        let connected = self.connected()?;
+        if !connected && self.0.note("startgg_link")?.is_none() {
             return Ok(None);
+        }
+        if connected && self.0.note("startgg_rule")?.as_deref() != Some(RULE) {
+            self.look_now(0)?;
+            self.0.set_note("startgg_rule", RULE)?;
         }
         match self.under_way()? {
             Some(page) => Ok(Some(page.at)),

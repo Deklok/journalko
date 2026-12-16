@@ -7,7 +7,7 @@ use crate::access::KeyCache;
 use crate::host::{Act, Host, PlayerCall};
 use crate::index;
 use crate::site::{answer, every_half_hour, Answer, Ask};
-use crate::testworld::{block_on, login, token, Reads, Slow, World, NOW_S};
+use crate::testworld::{block_on, doors, token, Reads, Slow, World, NOW_S};
 
 const MIN: i64 = 60_000;
 const NOW: i64 = NOW_S * 1000;
@@ -18,8 +18,8 @@ const BO: &str = "Bo-2";
 fn posts(world: &World, email: &str, path: &str) -> Answer {
     let token = token(json!({ "email": email, "exp": NOW_S * 2 }));
     let method = if path == "/api/me" { "GET" } else { "POST" };
-    let ask = Ask { method, path, token: Some(&token), own_page: true, body: "{}" };
-    block_on(answer(world, &login(), &KeyCache::new(), &ask)).0
+    let ask = Ask { method, path, token: Some(&token), cookie: None, from: "", own_page: true, body: "{}" };
+    block_on(answer(world, &doors(), &KeyCache::new(), &ask)).0
 }
 
 /// Ana, connected, with `games` behind her: each match's id and how long ago it started, in minutes.
@@ -681,6 +681,36 @@ fn web_rebuild_an_old_journal_is_made_again_the_same() {
     assert_eq!(world.dump(CODED, false), before);
     assert_eq!(world.riot.borrow().asked.len(), asked, "nothing is asked of Riot again");
     assert_eq!(do_it(&world, "me")["rebuilding"], false);
+}
+
+/// BLK-web: a journal of the version before blocked hits is made again from the kept matches, and its boards show Blocks.
+#[test]
+fn blk_web_an_old_journal_is_made_again_with_the_blocks_row() {
+    let world = ana_played(3);
+    do_it(&world, "import");
+    world.run();
+    // As the previous version left it: records without the field, rows without the number, schema 13.
+    world
+        .journal(CODED)
+        .execute_batch(
+            "UPDATE games SET record = replace(record, '\"blocked\":', '\"older\":'); UPDATE game_champs SET blocked = 0; \
+             UPDATE meta SET value = '13' WHERE key = 'schema_version'",
+        )
+        .unwrap();
+    assert_eq!(do_it(&world, "me")["rebuilding"], true);
+    world.run();
+    assert_eq!(do_it(&world, "me")["rebuilding"], false);
+    let history = posts(&world, "ana@example.com", "/api/view/history_page").body;
+    let args = json!({ "args": { "seriesId": history["rows"][0]["seriesId"] } });
+    let detail = crate::pc_tests::page(&world, "ana@example.com", "view/set_detail", args).body;
+    let boards: Vec<&Value> = detail["boards"].as_array().unwrap().iter().filter(|b| !b.is_null()).collect();
+    assert!(!boards.is_empty(), "{detail}");
+    for board in boards {
+        let row = board["rows"].as_array().unwrap().iter().find(|r| r["label"] == "Blocks").expect("a Blocks row");
+        // Ana 6 + Bo 13 against 28 + 34, as the kept match has them.
+        assert_eq!((&row["label"], &row["mine"], &row["theirs"]), (&json!("Blocks"), &json!("19"), &json!("62")), "{board}");
+    }
+    assert_eq!(column(&world, "SELECT sum(blocked) FROM game_champs"), ["18"]);
 }
 
 /// Ana, whose 14 games are to be put back, two of them read long after the ones that follow. And her journal before.

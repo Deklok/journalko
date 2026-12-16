@@ -40,7 +40,7 @@ describe('WEB-session: what a failed request means', () => {
     ['a login asked for again', () => status(401), 'signed-out'],
     ['an error of the site', () => status(500), 'unreachable'],
     ['a site that is down', () => status(503), 'unreachable'],
-    ['a limit reached', () => status(429), 'unreachable'],
+    ['a limit reached', () => status(429), 'busy'],
     ['no network', () => site.mockRejectedValueOnce(new TypeError('failed to fetch')), 'unreachable'],
     ['a page that is not an answer', () => site.mockResolvedValueOnce(new Response('<html>')), 'unreachable'],
   ];

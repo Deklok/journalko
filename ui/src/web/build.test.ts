@@ -28,6 +28,17 @@ describe('ONE-seam: what each build carries', () => {
     for (const sample of ['YourName#MX1', '"seriesId"', '"series_id"', NOINDEX, ...DEMO]) expect(inIt(web, sample)).toEqual([sample, false]);
   }, 120_000);
 
+  it('TEXT-pick: a build holds the demo line of its own LOGIN only', async () => {
+    const ACCESS = 'Once this is open to everyone';
+    const RIOT = 'To keep your own journal here';
+    const access = await bundle('web');
+    expect([inIt(access, ACCESS), inIt(access, RIOT)]).toEqual([[ACCESS, true], [RIOT, false]]);
+    vi.stubEnv('VITE_LOGIN', 'riot');
+    const riot = await bundle('web');
+    vi.unstubAllEnvs();
+    expect([inIt(riot, ACCESS), inIt(riot, RIOT), inIt(riot, '/auth/riot/start')]).toEqual([[ACCESS, false], [RIOT, true], ['/auth/riot/start', true]]);
+  }, 240_000);
+
   it('DEMO-sealed: the demo’s build answers in the page and never asks the site', async () => {
     const demo = await bundle('demo');
     expect(inIt(demo, '/api/')).toEqual(['/api/', false]);

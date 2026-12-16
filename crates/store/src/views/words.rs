@@ -172,11 +172,13 @@ pub fn view_word(word: ViewWord, lang: Lang) -> &'static str {
     }
 }
 
-/// The board's stat rows, in order: damage, hits, punishes, best combo, throws, saves, time active.
-pub fn stat_labels(lang: Lang) -> [&'static str; 7] {
+pub const STAT_ROWS: usize = 8;
+
+/// The board's stat rows, in order: damage, hits, punishes, best combo, throws, blocks, saves, time active.
+pub fn stat_labels(lang: Lang) -> [&'static str; STAT_ROWS] {
     match lang {
-        Lang::En => ["Damage", "Hits", "Punishes", "Best combo", "Throws", "Dyn. saves", "Time active"],
-        Lang::Es => ["Daño", "Golpes", "Castigos", "Mejor combo", "Agarres", "Dyn. saves", "Tiempo activo"],
+        Lang::En => ["Damage", "Hits", "Punishes", "Best combo", "Throws", "Blocks", "Dyn. saves", "Time active"],
+        Lang::Es => ["Daño", "Golpes", "Castigos", "Mejor combo", "Agarres", "Bloqueos", "Dyn. saves", "Tiempo activo"],
     }
 }
 

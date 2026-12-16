@@ -23,7 +23,7 @@ pub(crate) fn champ(slug: &str, player: usize, combo: u32) -> ChampRecord {
         champ: named(slug),
         player,
         seconds: 60,
-        stats: Stats { damage: 1000, clean_hits: 10, punish_hits: 2, max_combo: combo, throws: 1, saves: 1 },
+        stats: Stats { damage: 1000, clean_hits: 10, punish_hits: 2, max_combo: combo, throws: 1, blocked: 3, saves: 1 },
         special: if slug == "thresh" { vec![("hooksuccess".into(), 3)] } else { vec![] },
     }
 }

@@ -52,7 +52,7 @@ pub async fn sets_since(host: &impl Host, kind: Kind, player: i64, since_s: i64,
     let query = "query($player: ID!, $since: Timestamp, $page: Int) { player(id: $player) { \
         sets(page: $page, perPage: 12, filters: { updatedAfter: $since, state: [3] }) { pageInfo { totalPages } \
         nodes { id startedAt completedAt fullRoundText \
-        slots { entrant { participants { player { id } connectedAccounts } } standing { stats { score { value } } } } \
+        slots { entrant { participants { gamerTag player { id } connectedAccounts } } standing { stats { score { value } } } } \
         event { slug videogame { id } tournament { id name } } } } } }";
     let data = ask(host, kind, query, json!({ "player": player, "since": since_s, "page": page })).await?;
     read_sets(&data, player)
@@ -82,8 +82,10 @@ fn bracket_set(node: Node, player: i64) -> Option<BracketSet> {
     let is_own = |slot: &Slot| slot.people().any(|person| person.player.as_ref().is_some_and(|p| p.id == player));
     let (own, others): (Vec<&Slot>, Vec<&Slot>) = node.slots.iter().partition(|slot| is_own(slot));
     let ([own], [other]) = (&own[..], &others[..]) else { return None };
-    let opponents = other.people().filter_map(|person| person.connected_accounts.as_ref()?["riot"]["value"].as_str());
-    let opponents: std::collections::BTreeSet<String> = opponents.map(folded).filter(|name| !name.is_empty()).collect();
+    // A linked Riot ID can be one the opponent has since renamed; the gamer tag is often the name they play under.
+    let riot_ids = other.people().filter_map(|person| person.connected_accounts.as_ref()?["riot"]["value"].as_str());
+    let tags = other.people().filter_map(|person| person.gamer_tag.as_deref());
+    let opponents: std::collections::BTreeSet<String> = riot_ids.chain(tags).map(folded).filter(|name| !name.is_empty()).collect();
     if opponents.is_empty() {
         return None;
     }
@@ -162,6 +164,7 @@ struct Entrant {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Person {
+    gamer_tag: Option<String>,
     player: Option<Numbered>,
     connected_accounts: Option<Value>,
 }
@@ -232,7 +235,7 @@ mod tests {
             ("no standing", node(|n| n["slots"][0]["standing"] = Value::Null)),
             ("another game", node(|n| n["event"]["videogame"]["id"] = json!(1))),
             ("no time", node(|n| n["completedAt"] = Value::Null)),
-            ("no Riot ID", node(|n| n["slots"][0] = side(json!(22), Value::Null, json!(1)))),
+            ("no Riot ID and no gamer tag", node(|n| n["slots"][0] = side(json!(22), Value::Null, json!(1)))),
             ("nobody there", node(|n| n["slots"][0]["entrant"] = Value::Null)),
             ("the player on no side", node(|n| n["slots"][1] = side(json!(33), json!("Cy#LAN"), json!(2)))),
             ("the player on both sides", node(|n| n["slots"][0] = side(json!(ANA), json!("Ana#LAN"), json!(1)))),
@@ -240,6 +243,27 @@ mod tests {
         for (what, node) in left_out {
             assert_eq!(read(vec![node]), [], "{what}");
         }
+    }
+
+    #[test]
+    fn sgg_tag_the_gamer_tag_is_a_name_beside_an_old_riot_id() {
+        let tagged = node(|n| {
+            n["slots"][0] = side(json!(22), json!("Mewoine#moon"), json!(1));
+            n["slots"][0]["entrant"]["participants"][0]["gamerTag"] = json!("Me Wo");
+        });
+        let names: std::collections::BTreeSet<String> = ["mewoine".to_string(), "mewo".to_string()].into();
+        assert_eq!(read(vec![tagged])[0].set.opponents, names, "SGG-tag: the gamer tag is not one of the opponent's names");
+    }
+
+    #[test]
+    fn sgg_tagonly_a_gamer_tag_without_a_riot_id_is_read() {
+        let tagged = node(|n| {
+            n["slots"][0] = side(json!(22), Value::Null, json!(1));
+            n["slots"][0]["entrant"]["participants"][0]["gamerTag"] = json!("OWOSEVEN");
+        });
+        let sets = read(vec![tagged]);
+        assert_eq!(sets.len(), 1, "SGG-tagonly: an opponent with only a gamer tag was left out");
+        assert_eq!(sets[0].set.opponents, ["owoseven".to_string()].into());
     }
 
     #[test]

@@ -7,7 +7,7 @@ use crate::index;
 use crate::host::Host;
 use crate::pace::{GateAsk, Kind};
 use crate::site::{answer, every_half_hour, refresh_names, Answer, Ask};
-use crate::testworld::{block_on, login, token, World, NOW_S};
+use crate::testworld::{block_on, doors, token, World, NOW_S};
 use crate::tests::{ana_bo_and_cy, make_old};
 
 const ANA: &str = "ana@example.com";
@@ -19,8 +19,8 @@ const MIN: i64 = 60_000;
 fn says(world: &World, email: &str, what: &str, body: Value) -> Answer {
     let token = token(json!({ "email": email, "exp": NOW_S * 2 }));
     let (path, body) = (format!("/api/{what}"), body.to_string());
-    let ask = Ask { method: if what == "me" { "GET" } else { "POST" }, path: &path, token: Some(&token), own_page: true, body: &body };
-    block_on(answer(world, &login(), &KeyCache::new(), &ask)).0
+    let ask = Ask { method: if what == "me" { "GET" } else { "POST" }, path: &path, token: Some(&token), cookie: None, from: "", own_page: true, body: &body };
+    block_on(answer(world, &doors(), &KeyCache::new(), &ask)).0
 }
 
 fn share(world: &World, email: &str, on: bool) -> Value {
@@ -283,7 +283,7 @@ fn pub_leave_each_way_of_leaving_hides_the_page_the_search_and_the_name() {
         let bos = share(&world, BO, true);
         assert_eq!(bos["shared"], true);
         let bos_set = first_set(&world, "Bo#LAN");
-        assert_eq!(numbers(&set(&world, "Bo#LAN", &bos_set), "Ana"), [7]);
+        assert_eq!(numbers(&set(&world, "Bo#LAN", &bos_set), "Ana"), [8]);
         sql(&world, gone);
         assert_eq!((find(&world, "ana").len(), page(&world, "Ana#LAN"), set(&world, "Ana#LAN", &id)), (0, Value::Null, Value::Null), "{gone}");
         let asked = gone.contains("forget_requests");
@@ -457,7 +457,7 @@ fn pub_names_the_numbers_of_whoever_shares_show_until_they_stop() {
     let world = ana_shares();
     let id = first_set(&world, "Ana#LAN");
     says(&world, CY, "connect", json!({ "share": true }));
-    assert_eq!(numbers(&set(&world, "Ana#LAN", &id), "Cy"), [7]);
+    assert_eq!(numbers(&set(&world, "Ana#LAN", &id), "Cy"), [8]);
     share(&world, CY, false);
     assert_eq!(numbers(&set(&world, "Ana#LAN", &id), "Cy"), [0]);
 }
@@ -470,7 +470,7 @@ fn name_all_who_never_signed_up_is_named_without_a_number_of_theirs() {
     // Cy never signed up; Bo, Ana's duo partner, is connected and doesn't share.
     let row = &page(&world, "Ana#LAN")["sets"]["rows"][0];
     assert_eq!((&row["theirNames"], &row["duoPartner"]), (&json!(["Cy"]), &json!("Bo")));
-    assert_eq!((numbers(&shown, "Cy"), numbers(&shown, "Bo"), numbers(&shown, "Ana")), (vec![0], vec![0], vec![7]));
+    assert_eq!((numbers(&shown, "Cy"), numbers(&shown, "Bo"), numbers(&shown, "Ana")), (vec![0], vec![0], vec![8]));
     for board in shown["boards"].as_array().unwrap() {
         assert!(board["score"].is_array());
         for row in board["rows"].as_array().unwrap() {
@@ -479,7 +479,7 @@ fn name_all_who_never_signed_up_is_named_without_a_number_of_theirs() {
     }
     share(&world, BO, true);
     let shown = set(&world, "Ana#LAN", &id);
-    assert_eq!(numbers(&shown, "Bo"), [7]);
+    assert_eq!(numbers(&shown, "Bo"), [8]);
     let row = &shown["boards"][0]["rows"][0];
     assert!(row["mine"].is_string() && row.get("theirs").is_none(), "{row}");
 }

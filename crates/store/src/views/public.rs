@@ -874,7 +874,7 @@ mod tests {
         for board in &all_boards {
             assert_eq!((&board["them"][0]["name"], &board["them"][0]["fuse"]), (&json!("Rook"), &json!("freestyle")));
             assert_eq!(cards(&board["right"]), [("akali", 0, 0), ("vi", 0, 0)]);
-            assert_eq!(cards(&board["left"]), [("thresh", 7, 1), ("lux", 7, 0)]);
+            assert_eq!(cards(&board["left"]), [("thresh", 8, 1), ("lux", 8, 0)]);
             for row in board["rows"].as_array().unwrap() {
                 assert!(row["mine"].is_string() && row.get("theirs").is_none(), "{row}");
                 assert_eq!(row["lead"], "none", "who leads says whose number is higher");
@@ -883,7 +883,7 @@ mod tests {
         assert_eq!(all_boards[0]["score"], json!([3, 2]));
         assert_eq!(page(&r, &all())["sets"]["rows"][3]["theirNames"], json!(["Rook"]));
         let shares = &boards(&r, &who(), T + 2 * HOUR)[0];
-        assert_eq!(cards(&shares["right"]), [("akali", 7, 0), ("vi", 7, 0)]);
+        assert_eq!(cards(&shares["right"]), [("akali", 8, 0), ("vi", 8, 0)]);
         assert!(shares["rows"].as_array().unwrap().iter().all(|row| row["theirs"].is_string()));
         assert_eq!(shares["rows"][1]["lead"], "none");
         assert_eq!(shares["rows"][3]["lead"], "me");
@@ -895,7 +895,7 @@ mod tests {
         let r = reader(&tmp);
         for board in boards(&r, &who(), T + 6 * HOUR) {
             assert_eq!(board["me"][1]["name"], "Pal");
-            assert_eq!(cards(&board["left"]), [("ekko", 0, 0), ("lux", 7, 0)]);
+            assert_eq!(cards(&board["left"]), [("ekko", 0, 0), ("lux", 8, 0)]);
             assert!(board["rows"].as_array().unwrap().iter().all(|row| row.get("mine").is_none() && row.get("theirs").is_none()), "{board}");
             assert!(!board["left"].to_string().contains("\"best\":true"), "a best cell is above the partner's");
         }
@@ -904,7 +904,7 @@ mod tests {
         both.sharing.insert("foe-left".into(), "Gone Away#LAN".into());
         let board = &boards(&r, &both, T + 6 * HOUR)[0];
         assert_eq!((&board["me"][1]["name"], &board["rows"][0]["mine"]), (&json!("Pal Now"), &json!("69.6k")));
-        assert_eq!(cards(&board["left"]), [("ekko", 7, 1), ("lux", 7, 0)]);
+        assert_eq!(cards(&board["left"]), [("ekko", 8, 1), ("lux", 8, 0)]);
         assert!(board["left"][0]["cells"][0]["best"].as_bool().unwrap());
         assert_eq!(cards(&board["right"]), [("akali", 0, 0), ("vi", 0, 0)], "who asked to be forgotten shares nothing");
     }

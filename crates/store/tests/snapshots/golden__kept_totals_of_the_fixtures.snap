@@ -25,6 +25,7 @@ chars:
     clean_hits: 4114
     punish_hits: 124
     throws: 40
+    blocked: 985
     saves: 52
     best_combo: 34
     length_s: 14915
@@ -39,6 +40,7 @@ chars:
     clean_hits: 5081
     punish_hits: 196
     throws: 32
+    blocked: 837
     saves: 76
     best_combo: 34
     length_s: 14915

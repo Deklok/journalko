@@ -26,6 +26,7 @@ pub mod pc;
 mod pc_tests;
 pub mod player;
 mod riot;
+pub mod rso;
 #[cfg(any(test, feature = "selfcheck"))]
 mod sample;
 mod sets;

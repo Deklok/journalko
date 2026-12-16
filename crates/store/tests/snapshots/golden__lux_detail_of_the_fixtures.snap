@@ -26,6 +26,8 @@ expression: all
       value: "2.0"
     - label: Throws
       value: "0.6"
+    - label: Blocks
+      value: "16"
     - label: Dyn. saves
       value: "0.8"
     - label: Geysers landed
@@ -302,6 +304,8 @@ expression: all
       value: "2.0"
     - label: Throws
       value: "0.6"
+    - label: Blocks
+      value: "16"
     - label: Dyn. saves
       value: "0.8"
     - label: Geysers landed
@@ -578,6 +582,8 @@ all:
       value: "2.0"
     - label: Throws
       value: "0.6"
+    - label: Blocks
+      value: "16"
     - label: Dyn. saves
       value: "0.8"
     - label: Geysers landed

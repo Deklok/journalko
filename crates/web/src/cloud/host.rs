@@ -10,6 +10,7 @@ use worker::{Bucket, Date, Env, Fetch, Headers, Method, Request, RequestInit, Sq
 use super::db;
 use crate::host::{Host, PlayerCall, RiotAnswer, SigningKey};
 use crate::pace::{GateAnswer, GateAsk};
+use crate::riot::escaped;
 
 #[wasm_bindgen]
 extern "C" {
@@ -31,6 +32,9 @@ extern "C" {
     #[wasm_bindgen(js_namespace = ["crypto", "subtle"], js_name = digest, catch)]
     fn digest(algorithm: &str, data: &js_sys::Uint8Array) -> std::result::Result<js_sys::Promise, JsValue>;
 
+    #[wasm_bindgen(js_namespace = ["crypto", "subtle"], js_name = sign, catch)]
+    fn sign(algorithm: &JsValue, key: &JsValue, data: &js_sys::Uint8Array) -> std::result::Result<js_sys::Promise, JsValue>;
+
     #[wasm_bindgen(js_namespace = ["crypto", "subtle"], js_name = verify, catch)]
     fn verify(
         algorithm: &JsValue,
@@ -41,11 +45,23 @@ extern "C" {
 }
 
 const RS256: &str = r#"{"name":"RSASSA-PKCS1-v1_5","hash":"SHA-256"}"#;
+const HMAC: &str = r#"{"name":"HMAC","hash":"SHA-256"}"#;
 
 const RIOT: &str = "https://americas.api.riotgames.com";
 const STARTGG: &str = "https://api.start.gg/gql/alpha";
 /// Riot's games wait while start.gg is asked.
 const STARTGG_WAIT_MS: u32 = 10_000;
+/// Someone waits on the page while Riot's sign-in is asked.
+const SIGN_IN_WAIT_MS: u32 = 10_000;
+const SIGN_IN_SAID_NOTHING: &str = "no answer from Riot's sign-in";
+
+/// Sends `init` to `url`, giving up after `wait_ms`. A failure says only `what`: the request can hold a key or a code.
+async fn sent(url: &str, init: &RequestInit, wait_ms: u32, what: &str) -> Result<(u16, String)> {
+    let no_answer = |_: worker::Error| StoreError::Other(what.into());
+    let req = Request::new_with_init(url, init).map_err(no_answer)?;
+    let mut answer = Fetch::Request(req).send_with_signal(&after_ms(wait_ms).into()).await.map_err(no_answer)?;
+    Ok((answer.status_code(), answer.text().await.map_err(no_answer)?))
+}
 
 pub struct CloudHost {
     env: Env,
@@ -138,6 +154,36 @@ impl Host for CloudHost {
         })
     }
 
+    async fn post_form(&self, url: &str, form: &[(&str, &str)], authorization: Option<&str>) -> Result<(u16, String)> {
+        // What went wrong can hold the code or the client's secret.
+        let no_answer = |_| StoreError::Other(SIGN_IN_SAID_NOTHING.into());
+        let headers = Headers::new();
+        headers.set("Content-Type", "application/x-www-form-urlencoded").map_err(no_answer)?;
+        if let Some(authorization) = authorization {
+            headers.set("Authorization", authorization).map_err(no_answer)?;
+        }
+        let body: Vec<String> = form.iter().map(|(key, value)| format!("{}={}", escaped(key), escaped(value))).collect();
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post).with_headers(headers).with_body(Some(body.join("&").into()));
+        sent(url, &init, SIGN_IN_WAIT_MS, SIGN_IN_SAID_NOTHING).await
+    }
+
+    async fn get_bearer(&self, url: &str, token: &str) -> Result<(u16, String)> {
+        let headers = Headers::new();
+        headers.set("Authorization", &format!("Bearer {token}")).map_err(|_| StoreError::Other(SIGN_IN_SAID_NOTHING.into()))?;
+        let mut init = RequestInit::new();
+        init.with_headers(headers);
+        sent(url, &init, SIGN_IN_WAIT_MS, SIGN_IN_SAID_NOTHING).await
+    }
+
+    async fn hmac(&self, key: &[u8], text: &[u8]) -> Result<Vec<u8>> {
+        let algorithm = js(HMAC)?;
+        let key = import_key("raw", &js_sys::Uint8Array::from(key).into(), &algorithm, false, &js(r#"["sign"]"#)?).map_err(thrown)?;
+        let key = JsFuture::from(key).await.map_err(thrown)?;
+        let signed = JsFuture::from(sign(&algorithm, &key, &text.into()).map_err(thrown)?).await.map_err(thrown)?;
+        Ok(js_sys::Uint8Array::new(&signed).to_vec())
+    }
+
     fn has_startgg(&self) -> bool {
         self.var("STARTGG_TOKEN").is_ok_and(|token| !token.is_empty())
     }
@@ -152,9 +198,7 @@ impl Host for CloudHost {
         let mut init = RequestInit::new();
         init.with_method(Method::Post).with_headers(headers).with_body(Some(body.into()));
         let base = self.var("STARTGG_BASE").unwrap_or_else(|_| STARTGG.into());
-        let req = Request::new_with_init(&base, &init).map_err(no_answer)?;
-        let mut answer = Fetch::Request(req).send_with_signal(&after_ms(STARTGG_WAIT_MS).into()).await.map_err(no_answer)?;
-        Ok((answer.status_code(), answer.text().await.map_err(no_answer)?))
+        sent(&base, &init, STARTGG_WAIT_MS, "no answer").await
     }
 
     async fn kept_match(&self, id: &str) -> Result<Option<String>> {

@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use crate::access::KeyCache;
 use crate::host::Act;
 use crate::site::{answer, every_half_hour, Answer, Ask};
-use crate::testworld::{block_on, login, token, World, NOW_S};
+use crate::testworld::{block_on, doors, token, World, NOW_S};
 
 const MIN: i64 = 60_000;
 const DAY: i64 = 24 * 60 * MIN;
@@ -19,8 +19,8 @@ const CODE: &str = "0a1b2c3d";
 fn posts(world: &World, path: &str, body: &Value) -> Answer {
     let token = token(json!({ "email": "ana@example.com", "exp": NOW_S * 2 }));
     let method = if path == "me" { "GET" } else { "POST" };
-    let ask = Ask { method, path: &format!("/api/{path}"), token: Some(&token), own_page: true, body: &body.to_string() };
-    block_on(answer(world, &login(), &KeyCache::new(), &ask)).0
+    let ask = Ask { method, path: &format!("/api/{path}"), token: Some(&token), cookie: None, from: "", own_page: true, body: &body.to_string() };
+    block_on(answer(world, &doors(), &KeyCache::new(), &ask)).0
 }
 
 fn startgg(world: &World, body: Value) -> Value {

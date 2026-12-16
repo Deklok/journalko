@@ -1,6 +1,7 @@
 -- The index database: who may sign in, who is connected, what they share, and who played in which match.
 CREATE TABLE IF NOT EXISTS invites(email TEXT PRIMARY KEY, riot_id TEXT NOT NULL);
--- `player`: the coded id of the player. `leaving`: a disconnect has begun.
+-- `player`: the coded id of the player. `email`: the login, an invited email or `riot:<player>` after a Riot sign-in.
+-- `leaving`: a disconnect has begun.
 CREATE TABLE IF NOT EXISTS players(player TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, puuid TEXT NOT NULL,
   name TEXT NOT NULL, tag TEXT NOT NULL, connected_at INTEGER NOT NULL, leaving INTEGER NOT NULL DEFAULT 0);
 -- Every player of every match kept. `holds`: this player's own journal holds the match.

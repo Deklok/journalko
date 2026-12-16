@@ -102,6 +102,32 @@ fn decoded<T: serde::de::DeserializeOwned>(part: &str) -> Result<T, Denied> {
     base64url(part).and_then(|bytes| serde_json::from_slice(&bytes).ok()).ok_or(Denied::Token("not a token"))
 }
 
+const URL_LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn encoded(bytes: &[u8], letters: &[u8; 64]) -> String {
+    let mut out = String::new();
+    for three in bytes.chunks(3) {
+        let held = three.iter().fold(0u32, |held, b| (held << 8) | u32::from(*b)) << (8 * (3 - three.len()));
+        for i in 0..=three.len() {
+            out.push(letters[(held >> (18 - 6 * i)) as usize & 63] as char);
+        }
+    }
+    out
+}
+
+/// Base64 in the URL alphabet, without padding.
+pub fn to_base64url(bytes: &[u8]) -> String {
+    encoded(bytes, URL_LETTERS)
+}
+
+/// Base64 as HTTP Basic writes it.
+pub fn to_base64(bytes: &[u8]) -> String {
+    let mut out = encoded(bytes, LETTERS);
+    out.extend(std::iter::repeat_n('=', (4 - out.len() % 4) % 4));
+    out
+}
+
 /// Base64 as tokens write it: the URL alphabet, with or without its padding.
 pub fn base64url(text: &str) -> Option<Vec<u8>> {
     let text = text.trim_end_matches('=');
@@ -200,6 +226,10 @@ mod tests {
     fn base64url_reads_every_length() {
         for (text, bytes) in [("", &b""[..]), ("YQ", b"a"), ("YWI", b"ab"), ("YWJj", b"abc"), ("_-8=", &[255, 239])] {
             assert_eq!(base64url(text).as_deref(), Some(bytes), "{text}");
+        }
+        for (bytes, text) in [(&b""[..], ""), (b"a", "YQ=="), (b"ab", "YWI="), (b"abc", "YWJj"), (&[255, 239], "/+8=")] {
+            assert_eq!(to_base64(bytes), text);
+            assert_eq!(base64url(&to_base64url(bytes)).as_deref(), Some(bytes));
         }
         assert_eq!(base64url("a+b/"), None);
         assert_eq!(base64url("YWJjZ"), None);

@@ -1,4 +1,8 @@
 {
+  "1.3.0": {
+    "en": "New: a Blocks row on every board and a Blocks average per character. Tournament sets now also match by start.gg gamer tag.",
+    "es": "Nuevo: fila de Bloqueos en cada tablero y promedio por personaje. Los sets de torneo también se reconocen por el gamer tag de start.gg."
+  },
   "1.2.1": {
     "en": "Faster: tournament sets get their mark about 5 minutes after the score is on start.gg, checked again at 10 and 15.",
     "es": "Más rápido: tus sets de torneo se marcan unos 5 minutos después de que el resultado está en start.gg, y se revisa a los 10 y 15."

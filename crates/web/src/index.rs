@@ -16,8 +16,9 @@ pub const SCHEMA: &str = include_str!("../index.sql");
 /// Someone who may sign in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Person {
+    /// `players.email`: the invited email, or `riot:<coded id>` for a Riot sign-in.
     pub email: String,
-    /// `Name#TAG`, as invited.
+    /// `Name#TAG`, as invited or as Riot's sign-in gave it.
     pub riot_id: String,
     /// `None` before connecting.
     pub player: Option<Connected>,
@@ -76,17 +77,18 @@ pub enum Whose {
     Unknown,
 }
 
-/// Who shares a profile: they chose to, they are connected and not leaving, they are still invited, and nobody asked
-/// that they be forgotten. Whatever shows one player to another starts here.
+/// Who shares a profile: they chose to, they are connected and not leaving, they signed in with Riot or are still
+/// invited, and nobody asked that they be forgotten. Whatever shows one player to another starts here.
 const PUBLIC: &str = "SELECT f.* FROM profiles f \
     JOIN players p ON p.player = f.player AND p.leaving = 0 \
-    JOIN invites i ON i.email = p.email \
-    WHERE f.shared = 1 AND NOT EXISTS(SELECT 1 FROM forget_requests r WHERE r.puuid = p.puuid)";
+    WHERE f.shared = 1 AND (p.email LIKE 'riot:%' OR EXISTS(SELECT 1 FROM invites i WHERE i.email = p.email)) \
+      AND NOT EXISTS(SELECT 1 FROM forget_requests r WHERE r.puuid = p.puuid)";
 
-/// Whom a PC can be linked to: connected and not leaving, still invited, and nobody asked that they be forgotten.
+/// Whom a PC can be linked to: connected and not leaving, signed in with Riot or still invited, and nobody asked that
+/// they be forgotten.
 const LINKABLE: &str = "SELECT p.player, p.name || '#' || p.tag AS riot_id FROM players p \
-    JOIN invites i ON i.email = p.email \
-    WHERE p.leaving = 0 AND NOT EXISTS(SELECT 1 FROM forget_requests r WHERE r.puuid = p.puuid)";
+    WHERE p.leaving = 0 AND (p.email LIKE 'riot:%' OR EXISTS(SELECT 1 FROM invites i WHERE i.email = p.email)) \
+      AND NOT EXISTS(SELECT 1 FROM forget_requests r WHERE r.puuid = p.puuid)";
 
 /// PCs one player can link.
 const PCS: usize = 5;
@@ -104,29 +106,57 @@ pub async fn person(host: &impl Host, email: &str) -> Result<Option<Person>> {
                WHERE i.email = ?1";
     let rows = host.index(sql, vec![Value::Text(email.to_string())]).await?;
     let Some(row) = rows.first() else { return Ok(None) };
-    let player = match row.get::<_, Option<String>>(1)? {
-        Some(player) => Some(Connected {
-            player,
-            name: row.get(2)?,
-            tag: row.get(3)?,
-            connected_at: row.get(4)?,
-            leaving: row.get(5)?,
-            shared: row.get(6)?,
-            choices: match row.get::<_, Option<String>>(7)? {
-                Some(choices) => read_choices(&choices)?,
-                None => Choices::default(),
-            },
-        }),
+    Ok(Some(Person { email: email.to_string(), riot_id: row.get(0)?, player: connected(row, 1)? }))
+}
+
+/// `player` signed in with Riot: a row connected through an invited email signs in with Riot from now on, its email
+/// gone.
+pub async fn signs_in_with_riot(host: &impl Host, player: &str) -> Result<()> {
+    let login = riot_login(player);
+    host.index("UPDATE players SET email = ?2 WHERE player = ?1 AND email <> ?2", vec![text(player), text(&login)]).await?;
+    Ok(())
+}
+
+/// Whoever signed in with Riot as `puuid`, named `riot_id`.
+pub async fn person_by_player(host: &impl Host, puuid: &str, riot_id: &str) -> Result<Person> {
+    let player = coded_id(puuid);
+    let sql = "SELECT p.player, p.name, p.tag, p.connected_at, p.leaving, coalesce(f.shared, 0), f.choices \
+               FROM players p LEFT JOIN profiles f ON f.player = p.player WHERE p.player = ?1";
+    let rows = host.index(sql, vec![text(&player)]).await?;
+    let player = match rows.first() {
+        Some(row) => connected(row, 0)?,
         None => None,
     };
-    Ok(Some(Person { email: email.to_string(), riot_id: row.get(0)?, player }))
+    Ok(Person { email: riot_login(&coded_id(puuid)), riot_id: riot_id.to_string(), player })
+}
+
+/// `players.email` of whoever signs in with Riot as `player`.
+fn riot_login(player: &str) -> String {
+    format!("riot:{player}")
+}
+
+/// From the columns from `first` on: player, name, tag, connected_at, leaving, shared, choices.
+fn connected(row: &Row, first: usize) -> Result<Option<Connected>> {
+    let Some(player) = row.get::<_, Option<String>>(first)? else { return Ok(None) };
+    Ok(Some(Connected {
+        player,
+        name: row.get(first + 1)?,
+        tag: row.get(first + 2)?,
+        connected_at: row.get(first + 3)?,
+        leaving: row.get(first + 4)?,
+        shared: row.get(first + 5)?,
+        choices: match row.get::<_, Option<String>>(first + 6)? {
+            Some(choices) => read_choices(&choices)?,
+            None => Choices::default(),
+        },
+    }))
 }
 
 fn read_choices(json: &str) -> Result<Choices> {
     serde_json::from_str(json).map_err(|e| StoreError::Other(format!("what a player shares: {e}")))
 }
 
-/// Connects a player to an email. Nothing changes when either is connected already.
+/// Connects a player to a login. Nothing changes when either is connected already.
 pub async fn connect(host: &impl Host, email: &str, puuid: &str, name: &str, tag: &str) -> Result<()> {
     // Whoever connects starts with nothing shared, whatever was left behind.
     let unshare = "DELETE FROM profiles WHERE player = ?1 AND NOT EXISTS(SELECT 1 FROM players WHERE player = ?1)";

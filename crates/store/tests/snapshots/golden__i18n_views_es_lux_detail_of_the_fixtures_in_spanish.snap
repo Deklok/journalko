@@ -25,6 +25,8 @@ perGame:
     value: "2.0"
   - label: Agarres
     value: "0.6"
+  - label: Bloqueos
+    value: "16"
   - label: Dyn. saves
     value: "0.8"
   - label: Géiseres acertados

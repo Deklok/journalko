@@ -130,7 +130,7 @@ async fn routed(host: &impl Host, ask: &PcAsk<'_>) -> Result<Answer> {
 }
 
 /// `Some`: this address has asked for `what` often enough for now.
-async fn too_often(host: &impl Host, what: &str, from: &str, most: usize) -> Result<Option<Answer>> {
+pub(crate) async fn too_often(host: &impl Host, what: &str, from: &str, most: usize) -> Result<Option<Answer>> {
     // One line gets a whole /64 of IPv6.
     let address = from.parse::<Ipv6Addr>().map_or(from.to_string(), |ip| format!("{:x}", ip.to_bits() >> 64));
     Ok(host.few(what, &address, most).await?.map(busy))

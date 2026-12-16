@@ -166,6 +166,7 @@ struct Numbers {
     clean_hits: i64,
     punish_hits: i64,
     throws: i64,
+    blocked: i64,
     saves: i64,
     best_combo: i64,
 }
@@ -288,7 +289,7 @@ impl Reader {
             .conn
             .query_row(
                 "SELECT sets_won, sets_lost, games_won, games_lost, seconds, damage, clean_hits, punish_hits, throws, \
-                   saves, best_combo FROM char_totals WHERE champ = ?1",
+                   blocked, saves, best_combo FROM char_totals WHERE champ = ?1",
                 [slug],
                 |r| {
                     Ok(Numbers {
@@ -301,8 +302,9 @@ impl Reader {
                         clean_hits: r.get(6)?,
                         punish_hits: r.get(7)?,
                         throws: r.get(8)?,
-                        saves: r.get(9)?,
-                        best_combo: r.get(10)?,
+                        blocked: r.get(9)?,
+                        saves: r.get(10)?,
+                        best_combo: r.get(11)?,
                     })
                 },
             )
@@ -342,7 +344,7 @@ impl Reader {
         let numbers = format!(
             "SELECT coalesce(sum(won), 0), coalesce(sum(1 - won), 0), coalesce(sum(seconds), 0), coalesce(sum(damage), 0), \
                coalesce(sum(clean_hits), 0), coalesce(sum(punish_hits), 0), coalesce(sum(throws), 0), \
-               coalesce(sum(saves), 0), coalesce(max(max_combo), 0) \
+               coalesce(sum(blocked), 0), coalesce(sum(saves), 0), coalesce(max(max_combo), 0) \
              FROM {rows}game_champs WHERE champ = ?1 AND started_at >= ?2 AND {of_mode}"
         );
         let mut n = self.conn.query_row(
@@ -357,8 +359,9 @@ impl Reader {
                     clean_hits: r.get(4)?,
                     punish_hits: r.get(5)?,
                     throws: r.get(6)?,
-                    saves: r.get(7)?,
-                    best_combo: r.get(8)?,
+                    blocked: r.get(7)?,
+                    saves: r.get(8)?,
+                    best_combo: r.get(9)?,
                     ..Numbers::default()
                 })
             },
@@ -435,12 +438,13 @@ impl Reader {
     fn detail(&self, slug: &str, n: &Numbers, of: i64, specials: &Pairs, partners: &Pairs, against: &Pairs, span: &Span) -> Result<CharacterDetail> {
         let games = n.games();
         let g = unsigned(games);
-        let [damage, hits, punishes, _, throws, saves, _] = stat_labels(self.lang);
+        let [damage, hits, punishes, _, throws, blocked, saves, _] = stat_labels(self.lang);
         let mut per_game = vec![
             Stat { label: damage.into(), value: average(unsigned(n.damage), g) },
             Stat { label: hits.into(), value: average(unsigned(n.clean_hits), g) },
             Stat { label: punishes.into(), value: average(unsigned(n.punish_hits), g) },
             Stat { label: throws.into(), value: average(unsigned(n.throws), g) },
+            Stat { label: blocked.into(), value: average(unsigned(n.blocked), g) },
             Stat { label: saves.into(), value: average(unsigned(n.saves), g) },
         ];
         for (name, total, games) in specials {
@@ -684,8 +688,25 @@ mod tests {
             let d = r.character_detail("akali", range, LogTime(NOW), None).unwrap().unwrap();
             let rows: Vec<(&str, &str)> = d.per_game.iter().map(|s| (s.label.as_str(), s.value.as_str())).collect();
             assert_eq!(rows[1].0, "Hits", "{range:?}");
-            assert_eq!(rows[5..], [("Kunai hits", "4.0")], "{range:?}");
+            assert_eq!(rows[6..], [("Kunai hits", "4.0")], "{range:?}");
         }
+    }
+
+    /// BLK-avg: Blocks is a per-game average after Throws, from the kept totals (All time) and from the game rows (7 days).
+    #[test]
+    fn blk_avg_blocks_average_follows_throws_in_every_range() {
+        let (tmp, mut j) = fresh();
+        three_ranges(&mut j);
+        j.connection().execute("UPDATE game_champs SET blocked = 9 WHERE series_id = 'new' AND champ = 'thresh'", []).unwrap();
+        let r = reader(&tmp);
+        let blocks = |range: Range| {
+            let d = r.character_detail("thresh", range, LogTime(NOW), None).unwrap().unwrap();
+            let at = d.per_game.iter().position(|s| s.label == "Blocks").expect("a Blocks stat");
+            assert_eq!(d.per_game[at - 1].label, "Throws");
+            d.per_game[at].value.clone()
+        };
+        assert_eq!(blocks(Range::All), "3.0", "kept totals: 3 a game");
+        assert_eq!(blocks(Range::Days7), "9.0", "game rows of the last 7 days");
     }
 
     #[test]
@@ -694,9 +715,9 @@ mod tests {
         three_ranges(&mut j);
         let d = reader(&tmp).character_detail("thresh", Range::All, LogTime(NOW), None).unwrap().unwrap();
         let labels: Vec<&str> = d.per_game.iter().map(|s| s.label.as_str()).collect();
-        assert_eq!(labels, ["Damage", "Hits", "Punishes", "Throws", "Dyn. saves", "Hooks landed"]);
+        assert_eq!(labels, ["Damage", "Hits", "Punishes", "Throws", "Blocks", "Dyn. saves", "Hooks landed"]);
         let values: Vec<&str> = d.per_game.iter().map(|s| s.value.as_str()).collect();
-        assert_eq!(values, ["1.0k", "10", "2.0", "1.0", "1.0", "3.0"]);
+        assert_eq!(values, ["1.0k", "10", "2.0", "1.0", "3.0", "1.0", "3.0"]);
         assert_eq!(d.on_point, "4m");
         assert_eq!(d.best_combo, "8+");
     }

@@ -32,7 +32,7 @@ pub struct Yours {
     pub opponents: BTreeSet<String>,
 }
 
-/// A reported bracket set of the player's, with a score for both sides and an opponent whose Riot ID start.gg has.
+/// A reported bracket set of the player's, with a score for both sides and an opponent start.gg names, by a linked Riot ID or a gamer tag.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Theirs {
     pub id: i64,

@@ -5,6 +5,7 @@
   import Button from './Button.svelte';
   import ImportBox from './ImportBox.svelte';
   import LinkBox from './LinkBox.svelte';
+  import { LOGIN } from './login';
   import RiotId from './RiotId.svelte';
   import type { Choices, Me } from './server';
   import Sharing from './Sharing.svelte';
@@ -23,6 +24,7 @@
     onunlink,
     startggFailed,
     onstartgg,
+    onsignout = () => {},
     asking = false,
   }: {
     me: Extract<Me, { state: 'ready' }>;
@@ -38,6 +40,8 @@
     onunlink: (id: string) => void;
     startggFailed: boolean;
     onstartgg: (ask: { link: string } | { leave: true }) => void;
+    // Riot sign-in only: ends the session, the journal stays.
+    onsignout?: () => void;
     // Opens on the question Disconnect asks.
     asking?: boolean;
   } = $props();
@@ -76,6 +80,7 @@
         <Button kind="ghost" onclick={() => (sure = true)}>{w.disconnect}</Button>
       </Box>
     {/if}
+    {#if LOGIN === 'riot'}<p class="out"><button onclick={onsignout}>{w.signOut}</button></p>{/if}
     </div>
   </div>
   <p class="foot"><a href="/privacy">{w.privacy}</a> · <a href="/terms">{w.terms}</a> · <button onclick={onabout}>{t().about}</button></p>
@@ -109,6 +114,19 @@
   .boxes {
     grid-template-columns: 1.3fr 1fr;
     align-items: start;
+  }
+  .out {
+    margin: -4px 2px 0;
+    text-align: right;
+  }
+  .out button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--dim);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .foot {
     margin-top: 20px;

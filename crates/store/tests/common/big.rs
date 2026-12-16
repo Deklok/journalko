@@ -502,6 +502,7 @@ fn summary(template: &Value, self_id: &str, set: &Set, game: &Game, roster: &Ros
             cs["PunishHits"] = Value::from(rng.below(30));
             cs["GroundThrowSuccesses"] = Value::from(rng.below(6));
             cs["AirThrowSuccesses"] = Value::from(rng.below(3));
+            cs["BlockedHitsTaken"] = Value::from(rng.below(30));
             cs["DynamicSaveSuccesses"] = Value::from(rng.below(12));
             cs["SecondsPlayed"] = Value::from(game.length_s / 2 + rng.below(30) as i64);
             let longest = [1, 2, 3, 5, 8, 13, 21, 34][rng.below(8) as usize];

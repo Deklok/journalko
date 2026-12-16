@@ -1,4 +1,5 @@
 // Every word the UI writes itself, in Latin American Spanish (tú). Typed by `en`, so every key is here.
+import { LOGIN } from '../../web/login';
 import { en, fmt, type Words } from './en';
 
 type Span = '7d' | '30d' | 'all';
@@ -223,7 +224,7 @@ export const es: Words = {
   sourceCode: 'Código fuente:',
   downloadPage: 'Página de descarga:',
   linkTitle: 'Vincular con journalko.com',
-  linkWhat: 'Solo con invitación por ahora. Al vincular, la app envía qué partidas forman cada set, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse), tu equipo main y tu perfil de start.gg, si lo conectaste. Recibe las partidas que tu cuenta tiene y esta PC no, con los nombres de tus rivales. Al desvincular se borran de aquí.',
+  linkWhat: 'Al vincular, la app envía qué partidas forman cada set, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse), tu equipo main y tu perfil de start.gg, si lo conectaste. Recibe las partidas que tu cuenta tiene y esta PC no, con los nombres de tus rivales. Al desvincular se borran de aquí.',
   link: 'Vincular',
   unlink: 'Desvincular',
   linkAsking: 'Termina en tu navegador: ahí presiona "Sí, vincular".',
@@ -269,12 +270,20 @@ export const es: Words = {
     checkedMinutes: (n) => `Revisado hace ${n} min`,
     demoNote: 'Demo · partidas inventadas',
     demoWhat: ['Esto es una demo con partidas inventadas.', ' Nada de lo que hagas aquí se guarda.'],
-    demoSignIn: 'Cuando esto abra para todos, aquí vas a entrar con tu cuenta de Riot. JournalKO no guarda ninguna partida hasta que te conectas.',
+    demoSignIn:
+      LOGIN === 'riot'
+        ? 'Para llevar tu propio diario aquí, entra con tu cuenta de Riot.'
+        : 'Cuando esto abra para todos, aquí vas a entrar con tu cuenta de Riot. JournalKO no guarda ninguna partida hasta que te conectas.',
     demoFast: 'En esta demo tarda unos segundos.',
     checkedHours: (n) => `Revisado hace ${n} h`,
 
     connectTitle: 'Conecta tus partidas',
     signedInAs: ['Entraste como ', ', vinculado a ', '.'],
+    signedInAsRiot: ['Entraste como ', '.'],
+    signOut: 'Salir',
+    signinTitle: 'Entra a JournalKO',
+    signinWhy: 'JournalKO no guarda partidas hasta que te conectes.',
+    signinRiot: 'Entrar con Riot',
     connectWhy: 'Al conectar, JournalKO empieza a guardar aquí tus nuevas partidas de 2XKO para que las veas en cualquier dispositivo.',
     connectAsk:
       'Si compartes, otros jugadores pueden ver tu equipo main, tus stats, tus personajes y tus últimos 20 sets. Puedes cambiarlo después en Perfil.',
@@ -380,6 +389,7 @@ export const es: Words = {
 
     signedOut: 'Se cerró tu sesión.',
     signIn: 'Entrar',
+    tooMany: 'Demasiadas consultas. Intenta de nuevo en un minuto.',
     unreachable: 'No se puede conectar con JournalKO.',
     retry: 'Reintentar',
     updatingTitle: 'Actualizando tu diario…',

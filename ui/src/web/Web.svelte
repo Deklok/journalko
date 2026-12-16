@@ -14,7 +14,8 @@
   import Profile from './Profile.svelte';
   import { addressOf, PLACES, placeAt, type Place } from './place';
   import PublicPage from './PublicPage.svelte';
-  import { ask, press, refresh, session } from './session.svelte';
+  import { LOGIN, signInAt } from './login';
+  import { ask, press, refresh, session, signOut } from './session.svelte';
   import Strip from './Strip.svelte';
   import Updating from './Updating.svelte';
 
@@ -94,6 +95,12 @@
     busy = false;
   }
 
+  // The email login is Cloudflare's page before this one: a reload goes through it.
+  function signIn() {
+    if (LOGIN === 'riot') location.assign(signInAt(location));
+    else location.reload();
+  }
+
   function look() {
     if (document.visibilityState === 'visible') refresh();
   }
@@ -111,7 +118,7 @@
 </script>
 
 {#snippet strip()}
-  {#if session.trouble}<Strip trouble={session.trouble} onsignin={() => location.reload()} onretry={refresh} />{/if}
+  {#if session.trouble}<Strip trouble={session.trouble} onsignin={signIn} onretry={refresh} />{/if}
 {/snippet}
 {#snippet note()}
   {#if me?.state === 'ready'}<small>{import.meta.env.MODE === 'demo' ? t().web.demoNote : checkedLabel(me.checkedAtMs, session.nowMs, t())}</small>{/if}
@@ -130,6 +137,7 @@
       onunlink={(id) => pressed('pc-unlink', { id })}
       startggFailed={session.startggFailed}
       onstartgg={(ask) => pressed('startgg', ask)}
+      onsignout={signOut}
     />{/if}
 {/snippet}
 {#snippet menu(tab: Tab | null, ontab: (tab: Tab) => void)}<PhoneMenu {tab} {ontab} />{/snippet}
@@ -153,8 +161,10 @@
     <LangSwitch />
   </header>
   {@render strip()}
-  {#if me}
-    <Outside {me} left={session.left} unknownPlayer={session.unknownPlayer} {busy} onconnect={(share) => pressed('connect', { share })} />
+  {#if LOGIN === 'riot' && over !== null && over !== 'link'}
+    {@render page()}
+  {:else if me}
+    <Outside {me} left={session.left} unknownPlayer={session.unknownPlayer} {busy} onconnect={(share) => pressed('connect', { share })} onsignin={signIn} onfind={find} onsignout={signOut} />
   {/if}
 {/if}
 

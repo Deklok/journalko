@@ -19,9 +19,9 @@ use crate::{Result, StoreError};
 #[cfg(feature = "files")]
 mod file;
 
-pub const SCHEMA_VERSION: i64 = 13;
+pub const SCHEMA_VERSION: i64 = 14;
 // Bump when a table or its meaning changes: an older journal is then rebuilt once.
-const _: () = assert!(SCHEMA_VERSION >= 13);
+const _: () = assert!(SCHEMA_VERSION >= 14);
 
 /// Records bake in the names of `crates/core/roster.json`, so a change to it needs a rebuild:
 /// bump `SCHEMA_VERSION` and update this hash (the test below prints the new one).
@@ -66,7 +66,7 @@ CREATE INDEX set_tags_by_value ON set_tags(kind, value);
 CREATE TABLE game_champs(game_id TEXT NOT NULL, series_id TEXT NOT NULL, started_at INTEGER NOT NULL,
   champ TEXT NOT NULL, team TEXT, partner TEXT, fuse TEXT, won INTEGER NOT NULL, seconds INTEGER NOT NULL,
   damage INTEGER NOT NULL, clean_hits INTEGER NOT NULL, punish_hits INTEGER NOT NULL, throws INTEGER NOT NULL,
-  saves INTEGER NOT NULL, max_combo INTEGER NOT NULL, length_s INTEGER NOT NULL, account TEXT NOT NULL DEFAULT '',
+  blocked INTEGER NOT NULL, saves INTEGER NOT NULL, max_combo INTEGER NOT NULL, length_s INTEGER NOT NULL, account TEXT NOT NULL DEFAULT '',
   PRIMARY KEY(game_id, champ)) WITHOUT ROWID;
 CREATE INDEX game_champs_by_champ ON game_champs(account, champ, started_at);
 CREATE INDEX game_champs_by_start ON game_champs(account, started_at);
@@ -95,8 +95,8 @@ CREATE TABLE team_fuses(account TEXT NOT NULL, team TEXT NOT NULL, fuse TEXT NOT
   PRIMARY KEY(account, team, fuse)) WITHOUT ROWID;
 CREATE TABLE char_totals(account TEXT NOT NULL, champ TEXT NOT NULL, sets_won INTEGER NOT NULL, sets_lost INTEGER NOT NULL,
   games_won INTEGER NOT NULL, games_lost INTEGER NOT NULL, seconds INTEGER NOT NULL, damage INTEGER NOT NULL,
-  clean_hits INTEGER NOT NULL, punish_hits INTEGER NOT NULL, throws INTEGER NOT NULL, saves INTEGER NOT NULL,
-  best_combo INTEGER NOT NULL, length_s INTEGER NOT NULL, last_at INTEGER NOT NULL,
+  clean_hits INTEGER NOT NULL, punish_hits INTEGER NOT NULL, throws INTEGER NOT NULL, blocked INTEGER NOT NULL,
+  saves INTEGER NOT NULL, best_combo INTEGER NOT NULL, length_s INTEGER NOT NULL, last_at INTEGER NOT NULL,
   PRIMARY KEY(account, champ)) WITHOUT ROWID;
 CREATE TABLE char_special(account TEXT NOT NULL, champ TEXT NOT NULL, name TEXT NOT NULL, total INTEGER NOT NULL,
   games INTEGER NOT NULL, PRIMARY KEY(account, champ, name)) WITHOUT ROWID;
@@ -773,9 +773,18 @@ mod tests {
         }
     }
 
+    /// BLK-schema: the journal carries blocked hits from version 14, and a version 13 journal is rebuilt.
     #[test]
-    fn the_schema_is_version_13() {
-        assert_eq!(SCHEMA_VERSION, 13);
+    fn blk_schema_the_schema_is_version_14_and_a_13_journal_asks_for_a_rebuild() {
+        assert_eq!(SCHEMA_VERSION, 14);
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("journal.db");
+        drop(Journal::create(&path).unwrap());
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE meta SET value = '13' WHERE key = 'schema_version'", [])
+            .unwrap();
+        assert!(Journal::open(&path).unwrap().is_none(), "a version 13 journal must be rebuilt");
     }
 
     fn new_journal() -> (TempDir, Journal) {

@@ -14,9 +14,13 @@ use crate::pace::{GateAsk, Kind};
 use crate::pc;
 use crate::player::text;
 use crate::riot::{self, account_by_id, account_by_riot_id, Account, Said};
+use crate::rso::{self, Login, Rso, Session};
 use crate::startgg;
 use crate::work::HOUR;
 
+/// Under Riot sign-in, how many searches, and how many profiles and sets, one address may ask for in a minute.
+const FINDS: usize = 30;
+const LOOKS: usize = 120;
 /// A sharing player's name is asked for again after this long, for this many players in one half hour.
 const NAME_LASTS_MS: i64 = 24 * 3_600_000;
 const NAMES_AT_ONCE: usize = 10;
@@ -35,11 +39,23 @@ pub const VIEWS: [&str; 10] = [
     "rival_detail",
 ];
 
+/// How people sign in, as the Worker was set up.
+pub struct Doors {
+    /// `Err`: the switches are not a pair, and the line for the log.
+    pub login: std::result::Result<Login, String>,
+    pub access: Access,
+    pub rso: Rso,
+}
+
 pub struct Ask<'a> {
     pub method: &'a str,
     pub path: &'a str,
-    /// The login's token.
+    /// Cloudflare Access's token.
     pub token: Option<&'a str>,
+    /// The `Cookie` header.
+    pub cookie: Option<&'a str>,
+    /// The address asking.
+    pub from: &'a str,
     /// Whether the request carries the header only this site's own pages send.
     pub own_page: bool,
     pub body: &'a str,
@@ -62,19 +78,86 @@ impl Answer {
 
 /// Answers one request. 403 is only ever the login's: the page shows it as "signed out".
 /// The second part, when there is one, is for the log.
-pub async fn answer(host: &impl Host, access: &Access, keys: &KeyCache, ask: &Ask<'_>) -> (Answer, Option<String>) {
-    let email = match signed_in(host, access, keys, ask.token).await {
-        Ok(email) => email,
-        Err(Denied::Token(why)) => return (Answer::error(403, "login"), Some(format!("login refused: {why}"))),
-        Err(Denied::Unavailable(why)) => return (Answer::error(503, "login check"), Some(why)),
+pub async fn answer(host: &impl Host, doors: &Doors, keys: &KeyCache, ask: &Ask<'_>) -> (Answer, Option<String>) {
+    let login = match &doors.login {
+        Ok(login) => *login,
+        Err(why) => return (Answer::error(503, "switches"), Some(why.clone())),
     };
-    match routed(host, &email, ask).await {
+    let who = match login {
+        Login::Access => match signed_in(host, &doors.access, keys, ask.token).await {
+            Ok(email) => Who::Email(email),
+            Err(Denied::Token(why)) => return (Answer::error(403, "login"), Some(format!("login refused: {why}"))),
+            Err(Denied::Unavailable(why)) => return (Answer::error(503, "login check"), Some(why)),
+        },
+        Login::Riot => match looked_up(host, ask).await {
+            Some(answered) => return answered,
+            None => match rso::session(host, doors.rso.session_key.as_deref(), ask.cookie).await {
+                Ok(Some(session)) => Who::Riot(session),
+                Ok(None) => return (Answer::error(403, "login"), None),
+                Err(e) => return (Answer::error(503, "login check"), Some(e.to_string())),
+            },
+        },
+    };
+    match routed(host, &who, ask).await {
         Ok(answer) => (answer, None),
         Err(e) => (Answer::error(500, "failed"), Some(format!("{}: {e}", ask.path))),
     }
 }
 
-async fn routed(host: &impl Host, email: &str, ask: &Ask<'_>) -> journal_store::Result<Answer> {
+/// Under Riot sign-in anyone may search and open shared profiles, signed in or not, a few times a minute from one
+/// address. Nothing of who asked is kept past that minute. `None`: not a look-up.
+async fn looked_up(host: &impl Host, ask: &Ask<'_>) -> Option<(Answer, Option<String>)> {
+    let route = ask.path.strip_prefix("/api/")?;
+    let (what, most) = match route {
+        "find" => ("find", FINDS),
+        "public" | "public-set" => ("look", LOOKS),
+        _ => return None,
+    };
+    let answered = async {
+        if ask.method != "POST" {
+            return Ok(Answer::error(405, "method"));
+        }
+        if !ask.own_page {
+            return Ok(Answer::error(400, "not from this site"));
+        }
+        if let Some(busy) = pc::too_often(host, what, ask.from, most).await? {
+            return Ok(busy);
+        }
+        look_up(host, route, &serde_json::from_str(ask.body).unwrap_or_default()).await
+    };
+    Some(match answered.await {
+        Ok(answer) => (answer, None),
+        Err(e) => (Answer::error(500, "failed"), Some(format!("{}: {e}", ask.path))),
+    })
+}
+
+/// Whoever signed in.
+enum Who {
+    Email(String),
+    Riot(Session),
+}
+
+impl Who {
+    /// The email, only to the person it is: a Riot sign-in has none.
+    fn email(&self) -> Option<&str> {
+        match self {
+            Who::Email(email) => Some(email),
+            Who::Riot(_) => None,
+        }
+    }
+
+    async fn person(&self, host: &impl Host) -> journal_store::Result<Option<Person>> {
+        match self {
+            Who::Email(email) => person(host, email).await,
+            Who::Riot(session) => {
+                let riot_id = format!("{}#{}", session.name, session.tag);
+                index::person_by_player(host, &session.puuid, &riot_id).await.map(Some)
+            }
+        }
+    }
+}
+
+async fn routed(host: &impl Host, who: &Who, ask: &Ask<'_>) -> journal_store::Result<Answer> {
     let route = ask.path.strip_prefix("/api/").unwrap_or_default();
     match (ask.method, route) {
         ("GET", "me") => {}
@@ -83,8 +166,8 @@ async fn routed(host: &impl Host, email: &str, ask: &Ask<'_>) -> journal_store::
         _ => return Ok(Answer::error(405, "method")),
     }
     let body: Value = serde_json::from_str(ask.body).unwrap_or_default();
-    let Some(mut person) = person(host, email).await? else {
-        return Ok(Answer::ok(json!({ "state": "invite", "email": email })));
+    let Some(mut person) = who.person(host).await? else {
+        return Ok(Answer::ok(json!({ "state": "invite", "email": who.email() })));
     };
     let gone = person.player.as_ref().filter(|player| player.leaving || route == "disconnect").map(|p| p.player.clone());
     if let Some(player) = gone {
@@ -92,7 +175,7 @@ async fn routed(host: &impl Host, email: &str, ask: &Ask<'_>) -> journal_store::
         person.player = None;
     }
     if route == "connect" && person.player.is_none() {
-        if let Err(refused) = connect(host, &mut person).await? {
+        if let Err(refused) = connect(host, who, &mut person).await? {
             return Ok(refused);
         }
     }
@@ -118,12 +201,12 @@ async fn routed(host: &impl Host, email: &str, ask: &Ask<'_>) -> journal_store::
             _ => {}
         }
         if matches!(route, "connect" | "share" | "choices") {
-            person.player = index::person(host, email).await?.and_then(|person| person.player);
+            person.player = who.person(host).await?.and_then(|person| person.player);
         }
     }
     let Some(connected) = &person.player else {
         return Ok(match route {
-            "me" | "disconnect" => Answer::ok(json!({ "state": "connect", "email": email, "riotId": person.riot_id })),
+            "me" | "disconnect" => Answer::ok(with_email(json!({ "state": "connect", "riotId": person.riot_id }), who)),
             _ => Answer::error(409, "not connected"),
         });
     };
@@ -154,9 +237,7 @@ async fn routed(host: &impl Host, email: &str, ask: &Ask<'_>) -> journal_store::
             Some(team) => return Ok(Answer::ok(call(Act::MainTeam { team }).await?)),
             None => return Ok(Answer::error(400, "which team")),
         },
-        "find" => return find(host, &said("text").unwrap_or_default()).await,
-        "public" => return shown(host, &body, Shows::Page { before: body["before"].as_i64() }).await,
-        "public-set" => return shown(host, &body, Shows::Set { id: said("set").unwrap_or_default() }).await,
+        "find" | "public" | "public-set" => return look_up(host, route, &body).await,
         _ => match route.strip_prefix("view/").filter(|name| VIEWS.contains(name)) {
             Some(name) => {
                 let view = Act::View { name: name.into(), args: body["args"].clone(), lang: said("lang") };
@@ -167,7 +248,7 @@ async fn routed(host: &impl Host, email: &str, ask: &Ask<'_>) -> journal_store::
     };
     let journal = call(act).await?;
     let pcs = index::pcs(host, &connected.player).await?;
-    Ok(Answer::ok(me(email, connected, &pcs, journal)))
+    Ok(Answer::ok(with_email(me(connected, &pcs, journal), who)))
 }
 
 async fn asked_of_startgg(host: &impl Host, body: &Value) -> Result<Startgg, Answer> {
@@ -195,27 +276,41 @@ async fn asked_of_startgg(host: &impl Host, body: &Value) -> Result<Startgg, Ans
     }
 }
 
-/// Connects the player of the Riot ID someone was invited with: from here on, their new games are kept.
-async fn connect(host: &impl Host, person: &mut Person) -> journal_store::Result<Result<(), Answer>> {
-    let path = account_by_riot_id(&person.riot_id).ok_or_else(|| StoreError::Other("an invite without a tag".into()))?;
-    let calls = GateAsk::Calls { player: String::new(), kind: Kind::Visit, count: 1 };
-    if host.gate(calls).await?.granted == 0 {
-        return Ok(Err(Answer::error(503, "busy")));
-    }
-    let account = match riot::ask(host, &path).await {
-        Said::Found(body) => serde_json::from_str::<Account>(&body).ok(),
-        Said::Missing => return Ok(Err(Answer::error(404, "no such player"))),
-        _ => None,
-    };
-    let Some(Account { puuid, game_name: Some(name), tag_line: Some(tag) }) = account else {
-        return Ok(Err(Answer::error(503, "no answer from Riot")));
+/// Connects the player who signed in with Riot, or of the Riot ID someone was invited with: from here on, their new
+/// games are kept.
+async fn connect(host: &impl Host, who: &Who, person: &mut Person) -> journal_store::Result<Result<(), Answer>> {
+    let (puuid, name, tag) = match who {
+        Who::Riot(session) => (session.puuid.clone(), session.name.clone(), session.tag.clone()),
+        Who::Email(_) => {
+            let path = account_by_riot_id(&person.riot_id).ok_or_else(|| StoreError::Other("an invite without a tag".into()))?;
+            let calls = GateAsk::Calls { player: String::new(), kind: Kind::Visit, count: 1 };
+            if host.gate(calls).await?.granted == 0 {
+                return Ok(Err(Answer::error(503, "busy")));
+            }
+            let account = match riot::ask(host, &path).await {
+                Said::Found(body) => serde_json::from_str::<Account>(&body).ok(),
+                Said::Missing => return Ok(Err(Answer::error(404, "no such player"))),
+                _ => None,
+            };
+            let Some(Account { puuid, game_name: Some(name), tag_line: Some(tag) }) = account else {
+                return Ok(Err(Answer::error(503, "no answer from Riot")));
+            };
+            (puuid, name, tag)
+        }
     };
     // Someone forgotten who comes back on purpose is known again.
     host.index("DELETE FROM forgotten WHERE id_hash = ?1", vec![text(&host.digest(&puuid).await?)]).await?;
     index::connect(host, &person.email, &puuid, &name, &tag).await?;
-    let found = index::person(host, &person.email).await?;
-    person.player = found.and_then(|found| found.player);
+    person.player = who.person(host).await?.and_then(|found| found.player);
     Ok(if person.player.is_some() { Ok(()) } else { Err(Answer::error(409, "someone else connected this player")) })
+}
+
+async fn look_up(host: &impl Host, route: &str, body: &Value) -> journal_store::Result<Answer> {
+    match route {
+        "find" => find(host, body["text"].as_str().unwrap_or_default()).await,
+        "public" => shown(host, body, Shows::Page { before: body["before"].as_i64() }).await,
+        _ => shown(host, body, Shows::Set { id: body["set"].as_str().unwrap_or_default().to_string() }).await,
+    }
 }
 
 /// The players who share a profile and whose Riot ID starts like `typed`. Nobody found reads the same whoever was meant.
@@ -297,11 +392,17 @@ pub(crate) async fn refresh_names(host: &impl Host) -> journal_store::Result<()>
     Ok(())
 }
 
+fn with_email(mut answer: Value, who: &Who) -> Value {
+    if let (Some(answer), Some(email)) = (answer.as_object_mut(), who.email()) {
+        answer.insert("email".into(), email.into());
+    }
+    answer
+}
+
 /// What the page shows around the views. `journal` is what the player's own journal says of itself.
-fn me(email: &str, connected: &Connected, pcs: &[Pc], journal: Value) -> Value {
+fn me(connected: &Connected, pcs: &[Pc], journal: Value) -> Value {
     let mut me = json!({
         "state": "ready",
-        "email": email,
         "riotId": format!("{}#{}", connected.name, connected.tag),
         "connectedAtMs": connected.connected_at,
         "profile": { "shared": connected.shared, "choices": connected.choices },
@@ -316,7 +417,7 @@ fn me(email: &str, connected: &Connected, pcs: &[Pc], journal: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testworld::{block_on, login, token, World};
+    use crate::testworld::{block_on, doors, riot_doors, token, World};
 
     struct Get<'a>(&'a str);
     struct Post<'a>(&'a str, Value);
@@ -326,8 +427,8 @@ mod tests {
     }
 
     fn sent(world: &World, token: &str, own_page: bool, method: &str, path: &str, body: &str) -> Answer {
-        let ask = Ask { method, path, token: Some(token), own_page, body };
-        block_on(answer(world, &login(), &KeyCache::new(), &ask)).0
+        let ask = Ask { method, path, token: Some(token), cookie: None, from: "", own_page, body };
+        block_on(answer(world, &doors(), &KeyCache::new(), &ask)).0
     }
 
     impl Request for Get<'_> {
@@ -351,6 +452,103 @@ mod tests {
         world.connected("ana@example.com", "player-a");
         world.connected("bo@example.com", "player-b");
         world
+    }
+
+    fn riot_asks(world: &World, doors: &Doors, method: &str, path: &str, cookie: Option<&str>, body: Value) -> Answer {
+        let body = body.to_string();
+        let ask = Ask { method, path, token: None, cookie, from: "203.0.113.9", own_page: true, body: &body };
+        block_on(answer(world, doors, &KeyCache::new(), &ask)).0
+    }
+
+    fn login_of(world: &World, player: &str) -> String {
+        world.index.query_row("SELECT email FROM players WHERE player = ?1", [player], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn rso_off_each_login_reads_only_its_own_proof() {
+        let world = two_players();
+        let cookie = crate::rso::cookie_of(&world, "PUUID-A", "Ana#LAN");
+        let access_with_a_key = Doors { login: Ok(Login::Access), ..riot_doors() };
+        assert_eq!(riot_asks(&world, &access_with_a_key, "GET", "/api/me", Some(&cookie), json!({})).status, 403, "RSO-off");
+        let ask = Ask { method: "GET", path: "/api/me", token: Some(&of("ana@example.com")), cookie: None, from: "", own_page: true, body: "" };
+        assert_eq!(block_on(answer(&world, &riot_doors(), &KeyCache::new(), &ask)).0.status, 403, "RSO-off: no Access under riot");
+        assert_eq!(Get("/api/me").ask(&world, &of("ana@example.com"), true).body["state"], "ready", "RSO-off: access as today");
+    }
+
+    #[test]
+    fn rso_connect_a_riot_sign_in_connects_its_own_player() {
+        let world = World::new();
+        let cookie = crate::rso::cookie_of(&world, "PUUID-A", "Ana#LAN");
+        let me = riot_asks(&world, &riot_doors(), "GET", "/api/me", Some(&cookie), json!({}));
+        assert_eq!(me.body, json!({ "state": "connect", "riotId": "Ana#LAN" }), "RSO-connect: no email");
+        let ready = riot_asks(&world, &riot_doors(), "POST", "/api/connect", Some(&cookie), json!({ "share": true }));
+        assert_eq!((ready.status, &ready.body["state"], &ready.body["riotId"]), (200, &json!("ready"), &json!("Ana#LAN")), "RSO-connect");
+        assert!(ready.body.get("email").is_none(), "RSO-connect: no email");
+        let player = journal_core::api::coded_id("PUUID-A");
+        assert_eq!(login_of(&world, &player), format!("riot:{player}"), "RSO-login");
+        assert!(world.riot.borrow().asked.is_empty(), "RSO-connect: the session names the player");
+        assert_eq!(block_on(index::public_at(&world, "ana#lan")).unwrap().map(|p| p.player), Some(player), "RSO-login: shared");
+
+        world.riot_knows("bo@example.com", "Ana#LAN", "PUUID-A");
+        let taken = Post("/api/connect", json!({})).ask(&world, &of("bo@example.com"), true);
+        assert_eq!(taken.status, 409, "RSO-login: a second account can't take the same player");
+    }
+
+    /// Riot sign-in, and Ana connected and sharing.
+    fn ana_shares_under_riot() -> World {
+        let world = World::new();
+        let cookie = crate::rso::cookie_of(&world, "PUUID-A", "Ana#LAN");
+        riot_asks(&world, &riot_doors(), "POST", "/api/connect", Some(&cookie), json!({ "share": true }));
+        world
+    }
+
+    fn look(world: &World, doors: &Doors, from: &str, path: &str, body: Value) -> Answer {
+        let body = body.to_string();
+        let ask = Ask { method: "POST", path, token: None, cookie: None, from, own_page: true, body: &body };
+        block_on(answer(world, doors, &KeyCache::new(), &ask)).0
+    }
+
+    #[test]
+    fn look_open_anyone_searches_and_opens_shared_profiles() {
+        let world = ana_shares_under_riot();
+        let before = world.everything();
+        let found = look(&world, &riot_doors(), "203.0.113.9", "/api/find", json!({ "text": "ana" }));
+        assert_eq!((found.status, &found.body["players"][0]["riotId"]), (200, &json!("Ana#LAN")), "LOOK-open");
+        let page = look(&world, &riot_doors(), "203.0.113.9", "/api/public", json!({ "riotId": "Ana#LAN" }));
+        assert_eq!((page.status, page.body.is_object()), (200, true), "LOOK-open: {page:?}");
+        let set = look(&world, &riot_doors(), "203.0.113.9", "/api/public-set", json!({ "riotId": "Ana#LAN", "set": "none" }));
+        assert_eq!(set.status, 200, "LOOK-open");
+        assert_eq!(world.everything(), before, "LOOK-open: nothing about who asked is kept");
+        assert_eq!(riot_asks(&world, &riot_doors(), "GET", "/api/find", None, json!({})).status, 405);
+        let ask = Ask { method: "POST", path: "/api/find", token: None, cookie: None, from: "", own_page: false, body: "{}" };
+        assert_eq!(block_on(answer(&world, &riot_doors(), &KeyCache::new(), &ask)).0.status, 400);
+        assert_eq!(riot_asks(&world, &riot_doors(), "POST", "/api/view/home_view", None, json!({})).status, 403, "the rest still asks");
+    }
+
+    #[test]
+    fn look_limit_one_address_asks_a_few_times_a_minute() {
+        let world = ana_shares_under_riot();
+        let find = |from| look(&world, &riot_doors(), from, "/api/find", json!({ "text": "ana" }));
+        for i in 0..30 {
+            assert_eq!(find(if i % 2 == 0 { "2001:db8::1" } else { "2001:db8::2" }).status, 200, "{i}");
+        }
+        assert_eq!(find("2001:db8::2"), Answer { status: 429, body: json!({ "error": "busy", "wait": 60 }) }, "LOOK-limit: one /64");
+        assert_eq!(find("2001:db8:0:1::1").status, 200, "LOOK-limit: another /64");
+        let open = |from| look(&world, &riot_doors(), from, "/api/public", json!({ "riotId": "Ana#LAN" })).status;
+        for _ in 0..120 {
+            assert_eq!(open("203.0.113.9"), 200);
+        }
+        assert_eq!(open("203.0.113.9"), 429, "LOOK-limit: views");
+        world.now_ms.set(world.now_ms.get() + 60_000);
+        assert_eq!(find("2001:db8::1").status, 200, "a minute later");
+    }
+
+    #[test]
+    fn look_off_under_access_only_testers_look() {
+        let world = two_players();
+        world.invited("cy@example.com", "Cy#LAN");
+        assert_eq!(look(&world, &doors(), "203.0.113.9", "/api/find", json!({ "text": "ana" })).status, 403, "LOOK-off");
+        assert_eq!(Post("/api/find", json!({ "text": "ana" })).ask(&world, &of("cy@example.com"), true).status, 409, "LOOK-off");
     }
 
     #[test]

@@ -321,8 +321,8 @@ describe('LINK-shown: linking the two apps', () => {
   });
 
   it('LINK-shown: About, not linked, refused, and what can go wrong', () => {
-    const en = 'Link to journalko.com\nInvite-only for now. Once linked, the app sends which games make up each set, your training sessions (when, how long, characters and fuse), your main team and your start.gg profile, if you connected it. It gets the games your account has and this PC doesn\'t, with your rivals\' names. Unlink deletes them from here.\nLink';
-    const es = 'Vincular con journalko.com\nSolo con invitación por ahora. Al vincular, la app envía qué partidas forman cada set, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse), tu equipo main y tu perfil de start.gg, si lo conectaste. Recibe las partidas que tu cuenta tiene y esta PC no, con los nombres de tus rivales. Al desvincular se borran de aquí.\nVincular';
+    const en = 'Link to journalko.com\nOnce linked, the app sends which games make up each set, your training sessions (when, how long, characters and fuse), your main team and your start.gg profile, if you connected it. It gets the games your account has and this PC doesn\'t, with your rivals\' names. Unlink deletes them from here.\nLink';
+    const es = 'Vincular con journalko.com\nAl vincular, la app envía qué partidas forman cada set, tus sesiones de lab (cuándo, cuánto duraron, personajes y fuse), tu equipo main y tu perfil de start.gg, si lo conectaste. Recibe las partidas que tu cuenta tiene y esta PC no, con los nombres de tus rivales. Al desvincular se borran de aquí.\nVincular';
     expect(about('none')).toEqual({ en, es });
     expect(about('refused')).toEqual({ en: `${en}\nThis PC isn't linked anymore.`, es: `${es}\nEsta PC ya no está vinculada.` });
     expect(about('none', { failed: 'late' })).toEqual({

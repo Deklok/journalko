@@ -1,6 +1,6 @@
 //! The stat board of one game or of a whole set: cards, totals and the formatting of both.
 use super::build::{face, fuse_text, lobby_kind, lobby_text, name_of, team_faces};
-use super::words::{self, special_label, stat_labels, view_word, Lang, ViewWord};
+use super::words::{self, special_label, stat_labels, view_word, Lang, ViewWord, STAT_ROWS as ROWS};
 use super::{Board, Card, Cell, GameFacts, HeaderPlayer, Lead, Names, StatRow};
 use journal_core::roster::Named;
 use journal_core::summary::{GameRecord, TeamRecord};
@@ -8,12 +8,13 @@ use journal_core::summary::{GameRecord, TeamRecord};
 pub(super) type Scope<'a> = [(&'a GameFacts, &'a GameRecord)];
 
 const COMBO: usize = 3;
+const CLOCK: usize = ROWS - 1;
 
 struct Total {
     player: usize,
     champ: Named,
     games: Vec<u32>,
-    values: [u32; 7],
+    values: [u32; ROWS],
     special: Vec<(String, i64)>,
 }
 
@@ -39,8 +40,8 @@ pub(super) fn board(scope: &Scope, whole: bool, set_games: usize, marked: bool, 
         let (game, _) = scope[0];
         words::game_of(game.idx, set_games, &clock(last.length_s), lang)
     };
-    let side_sum = |side: &[Total]| -> [u32; 7] {
-        let mut sum = [0u32; 7];
+    let side_sum = |side: &[Total]| -> [u32; ROWS] {
+        let mut sum = [0u32; ROWS];
         for t in side {
             for (i, v) in t.values.iter().enumerate() {
                 sum[i] = join(i, sum[i], *v);
@@ -108,7 +109,7 @@ fn totals(scope: &Scope, team: fn(&GameRecord) -> &TeamRecord) -> Vec<Total> {
                         player: c.player,
                         champ: c.champ.clone(),
                         games: Vec::new(),
-                        values: [0; 7],
+                        values: [0; ROWS],
                         special: Vec::new(),
                     });
                     out.len() - 1
@@ -117,7 +118,7 @@ fn totals(scope: &Scope, team: fn(&GameRecord) -> &TeamRecord) -> Vec<Total> {
             let t = &mut out[at];
             t.games.push(game.idx);
             let s = &c.stats;
-            let values = [s.damage, s.clean_hits, s.punish_hits, s.max_combo, s.throws, s.saves, c.seconds];
+            let values = [s.damage, s.clean_hits, s.punish_hits, s.max_combo, s.throws, s.blocked, s.saves, c.seconds];
             for (i, v) in values.into_iter().enumerate() {
                 t.values[i] = join(i, t.values[i], v);
             }
@@ -184,7 +185,7 @@ fn format_value(row: usize, v: u32) -> String {
     match row {
         0 => kilo(v),
         COMBO => combo(v),
-        6 => clock(v),
+        CLOCK => clock(v),
         _ => v.to_string(),
     }
 }

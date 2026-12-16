@@ -129,6 +129,12 @@ pub trait Host {
     async fn gate(&self, ask: GateAsk) -> Result<GateAnswer>;
     /// One call to the Riot API; only after the gate let it out.
     async fn riot(&self, path: &str) -> Result<RiotAnswer>;
+    /// One form POST: the answer's status and body.
+    async fn post_form(&self, url: &str, form: &[(&str, &str)], authorization: Option<&str>) -> Result<(u16, String)>;
+    /// One GET with a bearer token: the answer's status and body.
+    async fn get_bearer(&self, url: &str, token: &str) -> Result<(u16, String)>;
+    /// The HMAC-SHA256 of `text` under `key`.
+    async fn hmac(&self, key: &[u8], text: &[u8]) -> Result<Vec<u8>>;
     /// Whether there is a key to ask start.gg with.
     fn has_startgg(&self) -> bool;
     /// One question to start.gg, only after the gate let it out: the answer's status and body.

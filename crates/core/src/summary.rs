@@ -19,6 +19,7 @@ pub struct Stats {
     pub punish_hits: u32,
     pub max_combo: u32,
     pub throws: u32,
+    pub blocked: u32,
     pub saves: u32,
 }
 
@@ -268,6 +269,7 @@ fn normalize_champ(entry: &Value, player: usize, roster: &Roster) -> Res<ChampRe
         max_combo,
         throws: counter(cs, "GroundThrowSuccesses", "GroundThrowSuccesses")?
             .saturating_add(counter(cs, "AirThrowSuccesses", "AirThrowSuccesses")?),
+        blocked: counter(cs, "BlockedHitsTaken", "BlockedHitsTaken")?,
         saves: counter(cs, "DynamicSaveSuccesses", "DynamicSaveSuccesses")?,
     };
     let seconds = counter(cs, "SecondsPlayed", "SecondsPlayed")?;
@@ -452,7 +454,7 @@ mod tests {
             champ: Named::Known { slug: slug.into(), name: slug.into() },
             player,
             seconds: 0,
-            stats: Stats { damage: 0, clean_hits: 0, punish_hits: 0, max_combo: 0, throws: 0, saves: 0 },
+            stats: Stats { damage: 0, clean_hits: 0, punish_hits: 0, max_combo: 0, throws: 0, blocked: 0, saves: 0 },
             special: vec![],
         }
     }
@@ -610,20 +612,21 @@ mod tests {
                 c.stats.throws,
                 c.stats.saves,
                 c.seconds,
+                c.stats.blocked,
             )
         };
         assert_eq!(
             g.me.champs.iter().map(row).collect::<Vec<_>>(),
             vec![
-                ("lux".into(), 2741, 96, 2, 21, 0, 0, 145),
-                ("thresh".into(), 1838, 78, 0, 34, 0, 2, 116)
+                ("lux".into(), 2741, 96, 2, 21, 0, 0, 145, 20),
+                ("thresh".into(), 1838, 78, 0, 34, 0, 2, 116, 1)
             ]
         );
         assert_eq!(
             g.them.champs.iter().map(row).collect::<Vec<_>>(),
             vec![
-                ("caitlyn".into(), 1156, 12, 1, 3, 0, 1, 108),
-                ("blitzcrank".into(), 1242, 38, 2, 13, 0, 1, 115)
+                ("caitlyn".into(), 1156, 12, 1, 3, 0, 1, 108, 30),
+                ("blitzcrank".into(), 1242, 38, 2, 13, 0, 1, 115, 47)
             ]
         );
         assert_eq!(
@@ -800,6 +803,25 @@ mod tests {
     /// Mutable CombatStats of self's (team 1) first champion (Lux).
     fn self_lux_stats(v: &mut serde_json::Value) -> &mut serde_json::Value {
         &mut v["Stats"]["PlayerData"][1]["ChampionData"][0]["CombatStats"]
+    }
+
+    /// BLK-read: the champ's own BlockedHitsTaken (the other side's hits it blocked) is its blocked count.
+    #[test]
+    fn blocked_is_read_from_blocked_hits_taken() {
+        let mut v = base();
+        self_lux_stats(&mut v)["BlockedHitsTaken"] = serde_json::json!(19);
+        self_lux_stats(&mut v)["BlockedHits"] = serde_json::json!(4);
+        assert_eq!(norm(&v).unwrap().me.champs[0].stats.blocked, 19);
+    }
+
+    /// BLK-missing: a champ without BlockedHitsTaken, or with a string there, fails the game like any counter.
+    #[test]
+    fn a_missing_or_string_blocked_hits_taken_fails_the_game() {
+        let mut v = base();
+        self_lux_stats(&mut v).as_object_mut().unwrap().remove("BlockedHitsTaken");
+        assert_eq!(norm(&v), Err(NormalizeError::MissingField("BlockedHitsTaken")));
+        self_lux_stats(&mut v)["BlockedHitsTaken"] = serde_json::json!("12");
+        assert_eq!(norm(&v), Err(NormalizeError::MissingField("BlockedHitsTaken")));
     }
 
     #[test]

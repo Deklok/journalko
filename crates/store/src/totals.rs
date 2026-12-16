@@ -56,6 +56,7 @@ pub struct CharTotal {
     pub clean_hits: i64,
     pub punish_hits: i64,
     pub throws: i64,
+    pub blocked: i64,
     pub saves: i64,
     pub best_combo: i64,
     pub length_s: i64,
@@ -157,6 +158,7 @@ struct ChampRow {
     clean_hits: i64,
     punish_hits: i64,
     throws: i64,
+    blocked: i64,
     saves: i64,
     max_combo: i64,
 }
@@ -215,6 +217,7 @@ fn game_rows(record: &GameRecord) -> GameRows {
             clean_hits: i64::from(c.stats.clean_hits),
             punish_hits: i64::from(c.stats.punish_hits),
             throws: i64::from(c.stats.throws),
+            blocked: i64::from(c.stats.blocked),
             saves: i64::from(c.stats.saves),
             max_combo: i64::from(c.stats.max_combo),
         });
@@ -274,6 +277,7 @@ fn contribution(records: &[GameRecord], starts: &[i64], closed: bool) -> (Contri
                 t.clean_hits += c.clean_hits;
                 t.punish_hits += c.punish_hits;
                 t.throws += c.throws;
+                t.blocked += c.blocked;
                 t.saves += c.saves;
                 t.best_combo = t.best_combo.max(c.max_combo);
                 t.length_s += length;
@@ -439,6 +443,7 @@ fn change(conn: &dyn Db, account: &str, old: Option<&Contrib>, new: Option<&Cont
         d.clean_hits += sign * t.clean_hits;
         d.punish_hits += sign * t.punish_hits;
         d.throws += sign * t.throws;
+        d.blocked += sign * t.blocked;
         d.saves += sign * t.saves;
         d.length_s += sign * t.length_s;
         if sign > 0 {
@@ -448,23 +453,23 @@ fn change(conn: &dyn Db, account: &str, old: Option<&Contrib>, new: Option<&Cont
     }
     let mut stmt = conn.prepare(
         "INSERT INTO char_totals(account, champ, sets_won, sets_lost, games_won, games_lost, seconds, damage, clean_hits, \
-           punish_hits, throws, saves, best_combo, length_s, last_at) \
-         VALUES (?15, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) ON CONFLICT(account, champ) DO UPDATE SET \
+           punish_hits, throws, blocked, saves, best_combo, length_s, last_at) \
+         VALUES (?16, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) ON CONFLICT(account, champ) DO UPDATE SET \
          sets_won = sets_won + excluded.sets_won, sets_lost = sets_lost + excluded.sets_lost, \
          games_won = games_won + excluded.games_won, games_lost = games_lost + excluded.games_lost, \
          seconds = seconds + excluded.seconds, damage = damage + excluded.damage, \
          clean_hits = clean_hits + excluded.clean_hits, punish_hits = punish_hits + excluded.punish_hits, \
-         throws = throws + excluded.throws, saves = saves + excluded.saves, \
+         throws = throws + excluded.throws, blocked = blocked + excluded.blocked, saves = saves + excluded.saves, \
          best_combo = max(best_combo, excluded.best_combo), length_s = length_s + excluded.length_s, \
          last_at = max(last_at, excluded.last_at)",
     )?;
     for d in chars.values() {
         let counts = [d.sets_won, d.sets_lost, d.games_won, d.games_lost, d.seconds, d.damage, d.clean_hits];
-        let more = [d.punish_hits, d.throws, d.saves, d.length_s];
+        let more = [d.punish_hits, d.throws, d.blocked, d.saves, d.length_s];
         if counts.iter().chain(more.iter()).any(|v| *v != 0) {
             stmt.execute(params![
                 d.champ, d.sets_won, d.sets_lost, d.games_won, d.games_lost, d.seconds, d.damage, d.clean_hits,
-                d.punish_hits, d.throws, d.saves, d.best_combo, d.length_s, d.last_at, account
+                d.punish_hits, d.throws, d.blocked, d.saves, d.best_combo, d.length_s, d.last_at, account
             ])?;
         }
     }
@@ -627,8 +632,8 @@ pub(crate) fn put_set_totals(j: &mut Journal, series: &SeriesId, started_at: Log
     {
         let mut champs = conn.prepare(
             "INSERT INTO game_champs(game_id, series_id, started_at, champ, team, partner, fuse, won, seconds, damage, \
-               clean_hits, punish_hits, throws, saves, max_combo, length_s, account) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+               clean_hits, punish_hits, throws, blocked, saves, max_combo, length_s, account) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         )?;
         let mut versus = conn.prepare(
             "INSERT INTO game_versus(game_id, started_at, champ, their_champ, won, account) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -642,7 +647,7 @@ pub(crate) fn put_set_totals(j: &mut Journal, series: &SeriesId, started_at: Log
             for c in &game.champs {
                 champs.execute(params![
                     record.game.0, series.0, at, c.champ, c.team, c.partner, c.fuse, won, c.seconds, c.damage,
-                    c.clean_hits, c.punish_hits, c.throws, c.saves, c.max_combo, record.length_s, account
+                    c.clean_hits, c.punish_hits, c.throws, c.blocked, c.saves, c.max_combo, record.length_s, account
                 ])?;
             }
             for (mine, theirs) in &game.versus {
@@ -827,7 +832,7 @@ fn read_kept_of(conn: &dyn Db, account: &str) -> Result<KeptTotals> {
             conn,
             account,
             "SELECT champ, sets_won, sets_lost, games_won, games_lost, seconds, damage, clean_hits, punish_hits, \
-               throws, saves, best_combo, length_s, last_at FROM char_totals WHERE account = ?1 ORDER BY champ",
+               throws, blocked, saves, best_combo, length_s, last_at FROM char_totals WHERE account = ?1 ORDER BY champ",
             char_total,
         )?,
         specials: rows(conn, account, "SELECT champ, name, total, games FROM char_special WHERE account = ?1 ORDER BY champ, name", |r| {
@@ -868,10 +873,11 @@ fn char_total(r: &Row) -> Result<CharTotal> {
         clean_hits: r.get(7)?,
         punish_hits: r.get(8)?,
         throws: r.get(9)?,
-        saves: r.get(10)?,
-        best_combo: r.get(11)?,
-        length_s: r.get(12)?,
-        last_at: r.get(13)?,
+        blocked: r.get(10)?,
+        saves: r.get(11)?,
+        best_combo: r.get(12)?,
+        length_s: r.get(13)?,
+        last_at: r.get(14)?,
     })
 }
 
@@ -917,7 +923,7 @@ fn recompute_of(conn: &dyn Db, account: &str) -> Result<KeptTotals> {
                (SELECT count(*) FROM (SELECT DISTINCT series_id FROM game_champs x WHERE x.champ = c.champ AND x.account = ?1) d \
                   JOIN set_summary s ON s.series_id = d.series_id WHERE s.result = 'l'), \
                sum(won), sum(1 - won), sum(seconds), sum(damage), sum(clean_hits), sum(punish_hits), sum(throws), \
-               sum(saves), max(max_combo), sum(length_s), max(started_at) \
+               sum(blocked), sum(saves), max(max_combo), sum(length_s), max(started_at) \
              FROM game_champs c WHERE c.account = ?1 GROUP BY c.champ ORDER BY c.champ",
             char_total,
         )?,
@@ -1389,6 +1395,26 @@ mod tests {
         put(&mut j, "s1", DAY, &[rec("g1", "s1", LT, OPP, true, 100)]);
         let k = kept(&j);
         assert_eq!(char_row(&k, "lux").map(|c| (c.best_combo, c.last_at)), Some((5, DAY)));
+        assert_eq!(k, recomputed(&j));
+    }
+
+    /// BLK-store: blocked hits reach game_champs and char_totals, and a replaced game takes its own back out.
+    #[test]
+    fn blk_store_a_replaced_game_takes_its_blocked_hits_back() {
+        let (_t, mut j) = fresh();
+        log_set(&mut j, "s1", &["g1", "g2"], DAY, true);
+        put(&mut j, "s1", DAY, &[rec("g1", "s1", LT, OPP, true, 100), rec("g2", "s1", LT, OPP, true, 100)]);
+        assert_eq!(char_row(&kept(&j), "lux").map(|c| c.blocked), Some(6));
+        let mut fewer = rec("g2", "s1", LT, OPP, true, 100);
+        fewer.me.champs[0].stats.blocked = 1;
+        put(&mut j, "s1", DAY, &[rec("g1", "s1", LT, OPP, true, 100), fewer]);
+        let k = kept(&j);
+        assert_eq!(char_row(&k, "lux").map(|c| c.blocked), Some(4), "g1's 3 + the new g2's 1");
+        let rows: i64 = j
+            .connection()
+            .query_row("SELECT blocked FROM game_champs WHERE game_id = 'g2' AND champ = 'lux'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "game_champs keeps the game's own blocked hits");
         assert_eq!(k, recomputed(&j));
     }
 

@@ -5,6 +5,7 @@ import { language } from '../lib/i18n/lang.svelte';
 import { latest } from '../lib/latest';
 import { training } from '../lib/training.svelte';
 import type { ShellView } from '../lib/types';
+import { LOGIN } from './login';
 import { Failed, request, type Me, type Trouble } from './server';
 
 export const session = $state({
@@ -34,10 +35,25 @@ function take(me: Me) {
   if (before !== null && moved) journalChanged();
 }
 
-// What a failed request says about the whole page.
+// What a failed request says about the whole page. Under Riot sign-in, someone with no journal on the page signs in
+// on it; the email login is a page of Cloudflare's, so they are sent to it.
 function failed(e: unknown) {
   if (!(e instanceof Failed)) throw e;
-  if (e.why !== 'refused') session.trouble = e.why;
+  if (e.why === 'signed-out' && LOGIN === 'riot' && session.me?.state !== 'ready') {
+    session.me = { state: 'signin' };
+    session.trouble = null;
+  } else if (e.why !== 'refused') session.trouble = e.why;
+}
+
+// Riot sign-in only: the cookie goes, and the page shows the Sign-in card.
+export async function signOut(): Promise<void> {
+  const out = await fetch('/auth/out', { method: 'POST', headers: { 'x-journalko': '1' } }).then((res) => res.ok, () => false);
+  if (!out) {
+    session.trouble = 'unreachable';
+    return;
+  }
+  session.me = { state: 'signin' };
+  session.trouble = null;
 }
 
 export async function refresh(): Promise<void> {

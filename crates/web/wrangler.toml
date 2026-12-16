@@ -8,10 +8,16 @@ compatibility_date = "2026-11-01"
 workers_dev = false
 preview_urls = false
 
+[vars]
+# access: Cloudflare Access stands before /app, /api and /u. riot: Riot sign-in. Each goes with its key: access with personal,
+# riot with production; any other pair answers 503.
+LOGIN = "access"
+RIOT_KEY_KIND = "personal"
+
 [assets]
 directory = "../../target/web-site"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/u/*", "/pc/*"]
+run_worker_first = ["/api/*", "/u/*", "/pc/*", "/auth/*"]
 
 [triggers]
 crons = ["*/30 * * * *"]

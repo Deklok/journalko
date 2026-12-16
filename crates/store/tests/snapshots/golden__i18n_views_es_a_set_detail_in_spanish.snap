@@ -80,6 +80,8 @@ boards:
             best: true
           - text: "0"
             best: false
+          - text: "23"
+            best: true
           - text: "1"
             best: false
           - text: "2:51"
@@ -105,6 +107,8 @@ boards:
             best: false
           - text: "1"
             best: true
+          - text: "13"
+            best: false
           - text: "2"
             best: true
           - text: "3:13"
@@ -131,6 +135,8 @@ boards:
             best: true
           - text: "0"
             best: false
+          - text: "7"
+            best: false
           - text: "1"
             best: false
           - text: "3:13"
@@ -156,6 +162,8 @@ boards:
             best: false
           - text: "0"
             best: false
+          - text: "11"
+            best: true
           - text: "2"
             best: true
           - text: "2:08"
@@ -185,6 +193,10 @@ boards:
       - label: Agarres
         mine: "1"
         theirs: "0"
+        lead: me
+      - label: Bloqueos
+        mine: "36"
+        theirs: "18"
         lead: me
       - label: Dyn. saves
         mine: "3"
@@ -236,6 +248,8 @@ boards:
             best: true
           - text: "0"
             best: false
+          - text: "23"
+            best: true
           - text: "1"
             best: false
           - text: "2:07"
@@ -263,6 +277,8 @@ boards:
             best: false
           - text: "1"
             best: false
+          - text: "1"
+            best: false
           - text: "1:38"
             best: false
         special:
@@ -286,6 +302,8 @@ boards:
           - text: 8+
             best: true
           - text: "0"
+            best: false
+          - text: "2"
             best: false
           - text: "0"
             best: false
@@ -312,6 +330,8 @@ boards:
             best: false
           - text: "0"
             best: false
+          - text: "11"
+            best: true
           - text: "1"
             best: true
           - text: "1:08"
@@ -342,6 +362,10 @@ boards:
         mine: "0"
         theirs: "0"
         lead: none
+      - label: Bloqueos
+        mine: "24"
+        theirs: "13"
+        lead: me
       - label: Dyn. saves
         mine: "2"
         theirs: "1"
@@ -394,6 +418,8 @@ boards:
             best: false
           - text: "0"
             best: false
+          - text: "0"
+            best: false
           - text: "0:44"
             best: false
         special:
@@ -416,6 +442,8 @@ boards:
           - text: 21+
             best: false
           - text: "1"
+            best: true
+          - text: "12"
             best: true
           - text: "1"
             best: true
@@ -443,6 +471,8 @@ boards:
             best: false
           - text: "0"
             best: false
+          - text: "5"
+            best: true
           - text: "1"
             best: false
           - text: "0:59"
@@ -465,6 +495,8 @@ boards:
           - text: "1"
             best: false
           - text: 3+
+            best: false
+          - text: "0"
             best: false
           - text: "0"
             best: false
@@ -497,6 +529,10 @@ boards:
       - label: Agarres
         mine: "1"
         theirs: "0"
+        lead: me
+      - label: Bloqueos
+        mine: "12"
+        theirs: "5"
         lead: me
       - label: Dyn. saves
         mine: "1"

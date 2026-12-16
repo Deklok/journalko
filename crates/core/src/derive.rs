@@ -116,7 +116,7 @@ mod tests {
                     champ: named(s),
                     player: 0,
                     seconds: 0,
-                    stats: Stats { damage: 0, clean_hits: 0, punish_hits: 0, max_combo: 0, throws: 0, saves: 0 },
+                    stats: Stats { damage: 0, clean_hits: 0, punish_hits: 0, max_combo: 0, throws: 0, blocked: 0, saves: 0 },
                     special: vec![],
                 })
                 .collect(),
@@ -191,7 +191,7 @@ mod tests {
                 champ: u.clone(),
                 player: 0,
                 seconds: 0,
-                stats: Stats { damage: 0, clean_hits: 0, punish_hits: 0, max_combo: 0, throws: 0, saves: 0 },
+                stats: Stats { damage: 0, clean_hits: 0, punish_hits: 0, max_combo: 0, throws: 0, blocked: 0, saves: 0 },
                 special: vec![],
             });
         }

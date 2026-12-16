@@ -54,6 +54,24 @@ fn a_small_big_journal_adds_up() {
     assert!(report.contains("lab: 30 sessions, "), "{}", report.lines().take(4).collect::<Vec<_>>().join("\n"));
 }
 
+/// BLK-demo: generated games vary BlockedHitsTaken instead of repeating the template's.
+#[test]
+fn blk_demo_generated_games_vary_blocked_hits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = DataDir::at(tmp.path());
+    write_big(&data, &BigSpec { sets: 4, games: 12, teams: 2, lab_sessions: 0, seed: 3, ..FULL });
+    let mut seen = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(data.summaries_dir()).unwrap() {
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(entry.unwrap().path()).unwrap()).unwrap();
+        for player in v["Stats"]["PlayerData"].as_array().unwrap() {
+            for champ in player["ChampionData"].as_array().unwrap() {
+                seen.insert(champ["CombatStats"]["BlockedHitsTaken"].as_u64().unwrap());
+            }
+        }
+    }
+    assert!(seen.len() > 10, "only {} different blocked counts: {seen:?}", seen.len());
+}
+
 #[test]
 fn the_opponents_have_a_long_tail() {
     let mut per: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();

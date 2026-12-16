@@ -12,7 +12,7 @@ JournalKO sits in your tray while you play. When you finish an online set, it sa
 
 There's no overlay, and it never shows another player's rank.
 
-JournalKO saves your journal on your PC, in `%LOCALAPPDATA%\JournalKO`. Your games are only ever sent to me when you send a bug report, which includes a list of your sets, and if you're invited to the web version and link the app.
+JournalKO saves your journal on your PC, in `%LOCALAPPDATA%\JournalKO`. Your games are only ever sent to me when you send a bug report, which includes a list of your sets, and if you link the app to the web version.
 
 ## The screens
 
@@ -96,7 +96,7 @@ JournalKO se queda en la bandeja mientras juegas. Cuando terminas un set en lín
 
 No tiene overlay y nunca muestra el rango de otro jugador.
 
-JournalKO guarda tu diario en tu PC, en `%LOCALAPPDATA%\JournalKO`. Tus partidas solo me llegan en dos casos: cuando mandas un reporte de error, que incluye una lista de tus sets, y si tienes invitación a la versión web y vinculas la app.
+JournalKO guarda tu diario en tu PC, en `%LOCALAPPDATA%\JournalKO`. Tus partidas solo me llegan en dos casos: cuando mandas un reporte de error, que incluye una lista de tus sets, y si vinculas la app a la versión web.
 
 ## Las pantallas
 

@@ -182,7 +182,8 @@
     <a class="btn" href="https://journalko.pages.dev/JournalKO-setup.exe" download>Download for Windows</a>
     <p class="meta">Latest version · <a href="https://journalko.pages.dev/SHA256SUMS.txt">SHA-256 checksums</a></p>
 <!--end:release-->
-    <a class="soon" href="#web-en"><span class="wip">In progress</span><span>Web version: <u>see what's coming</u></span></a>
+    <!--if:access--><a class="soon" href="#web-en"><span class="wip">In progress</span><span>Web version: <u>see what's coming</u></span></a><!--end:access-->
+    <!--if:riot--><a class="soon" href="#web-en"><span>Web version: <u>take a look</u></span></a><!--end:riot-->
     <p class="note">Seen working on the Americas servers. Playing in another region? Open an issue and tell us if it works.</p>
   </div>
 <!--if:shots-->
@@ -207,13 +208,15 @@
   </div>
   <section class="web" id="web-en">
     <div class="say">
-      <span class="wip">In progress</span>
+      <!--if:access--><span class="wip">In progress</span><!--end:access-->
       <h2>JournalKO on the web</h2>
-      <p>I'm building a web version so you can check your history, characters and rivals from your phone or any computer. You'll sign in with your Riot account, and you decide if other players can see your profile.</p>
-      <p>It isn't open to everyone yet, but you can look around the demo.</p>
+      <!--if:access--><p>I'm building a web version so you can check your history, characters and rivals from your phone or any computer. You'll sign in with your Riot account, and you decide if other players can see your profile.</p><!--end:access-->
+      <!--if:riot--><p>There's a web version too, so you can check your history, characters and rivals from your phone or any computer. You sign in with your Riot account, and you decide if other players can see your profile.</p><!--end:riot-->
+      <!--if:access--><p>It isn't open to everyone yet, but you can look around the demo.</p><!--end:access-->
       <a class="ghost" href="https://journalko.com/demo/">Try the demo</a>
       <p class="small">The games in it are made up and you don't need to sign in.</p>
-      <p class="small"><a href="https://journalko.com/app/">Got an invite? Sign in</a></p>
+      <!--if:access--><p class="small"><a href="https://journalko.com/app/">Got an invite? Sign in</a></p><!--end:access-->
+      <!--if:riot--><p class="small"><a href="https://journalko.com/app/">Sign in with your Riot account</a></p><!--end:riot-->
     </div>
 <!--if:shots-->
     <div class="phones"><img src="shots/en/web-home.png" alt="" width="780" height="1688" loading="lazy"><img src="shots/en/web-history.png" alt="" width="780" height="1688" loading="lazy"></div>
@@ -224,7 +227,7 @@
       <h2>What is JournalKO?</h2>
       <p>JournalKO sits in your tray while you play. When you finish an online set, it saves every game with both teams and the score. Open the window whenever you want to look back.</p>
       <p>There's no overlay, and it never shows another player's rank.</p>
-      <p>The Windows app saves your journal on your PC, in <code>%LOCALAPPDATA%\JournalKO</code>. Your games are only ever sent to me when you send a bug report, which includes a list of your sets, and if you're invited to the web version and link the app.</p>
+      <p>The Windows app saves your journal on your PC, in <code>%LOCALAPPDATA%\JournalKO</code>. Your games are only ever sent to me when you send a bug report, which includes a list of your sets, and if you link the app to the web version.</p>
     </section>
     <section class="card">
       <h2>What does the Windows app do?</h2>
@@ -275,7 +278,8 @@
     <a class="btn" href="https://journalko.pages.dev/JournalKO-setup.exe" download>Descargar para Windows</a>
     <p class="meta">Última versión · <a href="https://journalko.pages.dev/SHA256SUMS.txt">Sumas SHA-256</a></p>
 <!--end:release-->
-    <a class="soon" href="#web-es"><span class="wip">En desarrollo</span><span>Versión web: <u>mira lo que viene</u></span></a>
+    <!--if:access--><a class="soon" href="#web-es"><span class="wip">En desarrollo</span><span>Versión web: <u>mira lo que viene</u></span></a><!--end:access-->
+    <!--if:riot--><a class="soon" href="#web-es"><span>Versión web: <u>échale un vistazo</u></span></a><!--end:riot-->
     <p class="note">Probado en los servidores de América. ¿Juegas en otra región? Abre un issue y cuéntanos si funciona.</p>
   </div>
 <!--if:shots-->
@@ -300,13 +304,15 @@
   </div>
   <section class="web" id="web-es">
     <div class="say">
-      <span class="wip">En desarrollo</span>
+      <!--if:access--><span class="wip">En desarrollo</span><!--end:access-->
       <h2>JournalKO en la web</h2>
-      <p>Estoy haciendo una versión web para que revises tu historial, tus personajes y tus rivales desde el teléfono o cualquier computadora. Vas a entrar con tu cuenta de Riot, y tú decides si otros jugadores pueden ver tu perfil.</p>
-      <p>Todavía no está abierta para todos, pero puedes darle una vuelta a la demo.</p>
+      <!--if:access--><p>Estoy haciendo una versión web para que revises tu historial, tus personajes y tus rivales desde el teléfono o cualquier computadora. Vas a entrar con tu cuenta de Riot, y tú decides si otros jugadores pueden ver tu perfil.</p><!--end:access-->
+      <!--if:riot--><p>También hay versión web, para que revises tu historial, tus personajes y tus rivales desde el teléfono o cualquier computadora. Entras con tu cuenta de Riot, y tú decides si otros jugadores pueden ver tu perfil.</p><!--end:riot-->
+      <!--if:access--><p>Todavía no está abierta para todos, pero puedes darle una vuelta a la demo.</p><!--end:access-->
       <a class="ghost" href="https://journalko.com/demo/">Prueba la demo</a>
       <p class="small">Las partidas son inventadas y no necesitas iniciar sesión.</p>
-      <p class="small"><a href="https://journalko.com/app/">¿Tienes invitación? Entra</a></p>
+      <!--if:access--><p class="small"><a href="https://journalko.com/app/">¿Tienes invitación? Entra</a></p><!--end:access-->
+      <!--if:riot--><p class="small"><a href="https://journalko.com/app/">Entra con tu cuenta de Riot</a></p><!--end:riot-->
     </div>
 <!--if:shots-->
     <div class="phones"><img src="shots/es/web-home.png" alt="" width="780" height="1688" loading="lazy"><img src="shots/es/web-history.png" alt="" width="780" height="1688" loading="lazy"></div>
@@ -317,7 +323,7 @@
       <h2>¿Qué es JournalKO?</h2>
       <p>JournalKO se queda en la bandeja mientras juegas. Cuando terminas un set en línea, guarda cada partida con los dos equipos y el marcador. Abre la ventana cuando quieras repasar.</p>
       <p>No tiene overlay y nunca muestra el rango de otro jugador.</p>
-      <p>La app de Windows guarda tu diario en tu PC, en <code>%LOCALAPPDATA%\JournalKO</code>. Tus partidas solo me llegan en dos casos: cuando mandas un reporte de error, que incluye una lista de tus sets, y si tienes invitación a la versión web y vinculas la app.</p>
+      <p>La app de Windows guarda tu diario en tu PC, en <code>%LOCALAPPDATA%\JournalKO</code>. Tus partidas solo me llegan en dos casos: cuando mandas un reporte de error, que incluye una lista de tus sets, y si vinculas la app a la versión web.</p>
     </section>
     <section class="card">
       <h2>¿Qué hace la app de Windows?</h2>

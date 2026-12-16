@@ -11,7 +11,7 @@
   {#if trouble === 'signed-out'}
     {w.signedOut} <Button kind="gold" onclick={onsignin}>{w.signIn}</Button>
   {:else}
-    {w.unreachable} <Button kind="gold" onclick={onretry}>{w.retry}</Button>
+    {trouble === 'busy' ? w.tooMany : w.unreachable} <Button kind="gold" onclick={onretry}>{w.retry}</Button>
   {/if}
 </div>
 
