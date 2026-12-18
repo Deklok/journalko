@@ -404,9 +404,9 @@ fn bracket() -> World {
                 "standing": { "stats": { "score": { "value": score } } } })
     };
     let set = json!({
-        "id": 900, "startedAt": TODAY_S, "completedAt": TODAY_S + 600, "fullRoundText": "Winners Round 1",
+        "id": 900, "startedAt": TODAY_S, "completedAt": TODAY_S + 600, "fullRoundText": "Winners Round 1", "round": 1, "phaseGroup": { "id": 5 },
         "slots": [side(77, "Ana#LAN", 2), side(5, "Bo Bo#LAN", 1)],
-        "event": { "slug": "tournament/cup-3/event/2xko", "videogame": { "id": 64423 }, "tournament": { "id": 9, "name": "The Cup #3" } },
+        "event": { "id": 3, "name": "2XKO", "slug": "tournament/cup-3/event/2xko", "videogame": { "id": 64423 }, "tournament": { "id": 9, "name": "The Cup #3" } },
     });
     world.startgg.borrow_mut().users.insert("a1b2c3d4".into(), 77);
     world.startgg.borrow_mut().sets.insert(77, vec![(TODAY_S + 600, set)]);
@@ -419,9 +419,9 @@ fn wsg_route_a_profile_is_its_player_and_a_player_their_sets_with_no_key() {
     assert_eq!(startgg(&world, "::1", json!({ "profile": "a1b2c3d4" })), (200, json!({ "player": 77 })));
     assert_eq!(startgg(&world, "::1", json!({ "profile": "00000000" })), (404, json!({ "error": "not a profile" })));
     let sets = json!([{
-        "set": { "id": 900, "called": TODAY_S, "reported": TODAY_S + 600, "won": 2, "lost": 1, "opponents": ["bobo"], "tourney": 9 },
+        "set": { "id": 900, "called": TODAY_S, "reported": TODAY_S + 600, "won": 2, "lost": 1, "opponents": ["bobo"], "tourney": 9, "round_no": 1, "phase_group": 5 },
         "series": { "key": "cup", "name": "The Cup" }, "tourney": "The Cup #3", "round": "Winners Round 1",
-        "url": "https://www.start.gg/tournament/cup-3/event/2xko/set/900",
+        "url": "https://www.start.gg/tournament/cup-3/event/2xko/set/900", "event": "2XKO", "event_id": 3,
     }]);
     assert_eq!(startgg(&world, "::1", json!({ "player": 77, "since": TODAY_S, "page": 1 })), (200, json!({ "sets": sets, "pages": 1 })));
     assert!(!world.everything().contains("a1b2c3d4"), "nothing is kept of it");
@@ -692,4 +692,72 @@ fn wsg_both_leave_disconnect_not_this_one_and_undo_from_either_side() {
     shares(&world, &key, json!({ "first": false, "mine": mine }));
     assert_eq!(shares(&world, &key, json!({ "first": false, "mine": null })), holds(None, &[]));
     assert_eq!(page(&world, ANA_AT, "me", json!({})).body["startgg"], Value::Null);
+}
+
+// --- merges and splits ------------------------------------------------------------------------------------------------
+
+/// Ana's two lobbies against Bo, 20 minutes apart, reported by her PC as the game logged them: two sets.
+fn ana_halves() -> (World, String, [Value; 2]) {
+    let world = ana_holds(&[("m1", 100), ("m2", 95), ("m3", 90), ("n1", 70), ("n2", 65)]);
+    let key = linked(&world, ANA_AT, "PC");
+    let logged = [set("m1", &["m1", "m2", "m3"], NOW - 88 * MIN, "over"), set("n1", &["n1", "n2"], NOW - 63 * MIN, "over")];
+    assert_eq!(report(&world, &key, &logged).body["whose"], "yours");
+    world.run();
+    (world, key, logged)
+}
+
+fn ana_sets(world: &World) -> Vec<String> {
+    let sql = "SELECT series_id || ':' || (SELECT count(*) FROM games g WHERE g.series_id = s.series_id) FROM sets s ORDER BY started_at";
+    let db = world.journal(CODED);
+    let mut statement = db.prepare(sql).unwrap();
+    let rows = statement.query_map([], |r| r.get(0)).unwrap();
+    rows.map(|row| row.unwrap()).collect()
+}
+
+#[test]
+fn sync_merge_a_merge_told_by_a_pc_is_kept_and_every_choice_by_hand_comes_back() {
+    let (world, key, _) = ana_halves();
+    assert_eq!(ana_sets(&world), ["m1:3", "n1:2"]);
+    let merge = json!({ "at": 5, "kind": "merge", "by": "hand", "groups": [["m1", "m2", "m3"], ["n1", "n2"]] });
+    let by_startgg = json!({ "at": 6, "kind": "merge", "by": "startgg", "groups": [["m1"], ["m2"]] });
+    let answer = pc(&world, &key, "choices", json!({ "choices": [merge.clone(), by_startgg] }));
+    assert_eq!((answer.status, answer.body), (200, json!({ "choices": [merge.clone()] })), "SYNC-merge: not every choice by hand kept here");
+    world.run();
+    assert_eq!(ana_sets(&world), ["m1:5"], "SYNC-merge: the web journal does not follow the PC's merge");
+    assert_eq!(pc(&world, &key, "choices", json!({ "choices": [] })).body, json!({ "choices": [merge] }));
+    assert_eq!(pc(&world, &key, "choices", json!({ "choices": [{ "at": 1 }] })).status, 400);
+    assert_eq!(pc(&world, "0", "choices", json!({ "choices": [] })).status, 401);
+}
+
+#[test]
+fn sync_web_groups_the_pcs_report_of_the_lobbies_does_not_undo_the_merge() {
+    let (world, key, logged) = ana_halves();
+    let merge = json!({ "at": 5, "kind": "merge", "by": "hand", "groups": [["m1", "m2", "m3"], ["n1", "n2"]] });
+    pc(&world, &key, "choices", json!({ "choices": [merge] }));
+    world.run();
+    let rev = world.meta(CODED, "rev");
+    // The PC says again what the game logged: a check of the sets follows.
+    report(&world, &key, &[set("n1", &["n1", "n2"], NOW - 62 * MIN, "over"), logged[0].clone()]);
+    world.run();
+    assert_eq!(ana_sets(&world), ["m1:5"]);
+    assert_eq!(world.meta(CODED, "rev"), rev, "SYNC-web-groups: the check of the sets made the merged journal again");
+}
+
+#[test]
+fn sync_web_groups_games_that_come_after_the_merge_go_straight_into_the_merged_set() {
+    let world = ana_holds(&[("m1", 20), ("m2", 15), ("m3", 10)]);
+    let key = linked(&world, ANA_AT, "PC");
+    assert_eq!(report(&world, &key, &[set("m1", &["m1", "m2", "m3"], NOW - 8 * MIN, "over")]).body["whose"], "yours");
+    let merge = json!({ "at": 5, "kind": "merge", "by": "hand", "groups": [["m1", "m2", "m3"], ["n1", "n2"]] });
+    assert_eq!(pc(&world, &key, "choices", json!({ "choices": [merge] })).status, 200);
+    world.run();
+    assert_eq!(ana_sets(&world), ["m1:3"], "a choice whose games are not here yet waits");
+    // The second lobby, 15 minutes after the first: by the gap alone a set of its own.
+    for (id, from_now) in [("n1", 5), ("n2", 10)] {
+        world.plays(id, NOW + from_now * MIN, ["p1", "p2", BO, ANA]);
+    }
+    world.now_ms.set(NOW + 60 * MIN);
+    world.ask(CODED, Act::Poll).unwrap();
+    world.run();
+    assert_eq!(ana_sets(&world), ["m1:5"], "SYNC-web-groups: the games of the second lobby came in as a set of their own");
 }

@@ -749,3 +749,56 @@ fn sgg_down_riots_games_do_not_wait_and_neither_does_start_gg() {
     world.run();
     assert_eq!((world.meta(CODED, "riot_refused").as_deref(), marks(&world).len()), (Some("1"), 1));
 }
+
+/// BRK-event: a journal whose `web_tourney` was made before the event columns gets them, and keeps its marks.
+#[test]
+fn brk_event_an_older_web_tourney_gains_the_event_columns() {
+    let world = ana();
+    let old = "DROP TABLE web_tourney; CREATE TABLE web_tourney(bracket_set INTEGER PRIMARY KEY, removed_at INTEGER, games TEXT, \
+               series_key TEXT, series_name TEXT, tourney TEXT, round TEXT, url TEXT, at INTEGER); \
+               INSERT INTO web_tourney(bracket_set, games) VALUES (7, '[]');";
+    world.journal(CODED).execute_batch(old).unwrap();
+    assert_eq!(posts(&world, "me", &Value::Null).status, 200);
+    let row: (i64, Option<String>) = world.journal(CODED).query_row("SELECT bracket_set, event FROM web_tourney", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(row, (7, None), "BRK-event: the event columns were not added");
+}
+
+// --- Merge and Split -----------------------------------------------------------------------------------------------
+
+/// The journal's sets in order: first game and score.
+fn sets(world: &World) -> Vec<String> {
+    let db = world.journal(CODED);
+    let mut rows = db.prepare("SELECT series_id || ' ' || wins || '-' || losses FROM sets ORDER BY started_at").unwrap();
+    let rows = rows.query_map([], |r| r.get(0)).unwrap();
+    rows.map(|row| row.unwrap()).collect()
+}
+
+#[test]
+fn mrg_choice_merge_and_split_pressed_on_the_web() {
+    let world = ana();
+    plays(&world, "a", NOW - 3 * DAY, "Bo", "wlw");
+    plays(&world, "b", NOW - 3 * DAY + 30 * MIN, "Bo", "wl");
+    import(&world);
+    assert_eq!(sets(&world), ["a0 2-1", "b0 1-1"]);
+    let detail = posts(&world, "view/set_detail", &json!({ "args": { "seriesId": "b0" } })).body;
+    assert_eq!(detail["mergeBefore"], json!({ "seriesId": "a0", "score": [2, 1] }), "MRG-offer: the web offers no Merge on the 1-1");
+    assert_eq!(posts(&world, "merge", &json!({ "series": "b0", "with": "a0" })).status, 200);
+    assert_eq!(sets(&world), ["a0 3-2"], "MRG-choice: Merge pressed on the web left two sets");
+    let detail = posts(&world, "view/set_detail", &json!({ "args": { "seriesId": "a0" } })).body;
+    assert_eq!(detail["playedAs"], 2);
+    assert_eq!(posts(&world, "merge", &json!({ "series": "a0" })).status, 200);
+    assert_eq!(sets(&world), ["a0 2-1", "b0 1-1"], "MRG-split: Split pressed on the web left one set");
+    assert_eq!(posts(&world, "merge", &json!({})).status, 400);
+}
+
+#[test]
+fn mrg_before_mark_a_look_on_the_web_makes_two_lobbies_one_marked_set() {
+    let world = ana();
+    plays(&world, "a", NOW - 3 * DAY, "Bo", "wlw");
+    plays(&world, "b", NOW - 3 * DAY + 30 * MIN, "Bo", "wl");
+    import(&world);
+    reports(&world, 1, NOW - 3 * DAY + 36 * MIN, (3, 2), "Bo", "TNS #1");
+    connect(&world);
+    world.run();
+    assert_eq!((marks(&world), sets(&world)), (vec!["a0 1".to_string()], vec!["a0 3-2".to_string()]), "MRG-before-mark: the bracket set over both lobbies is not on one set on the web");
+}

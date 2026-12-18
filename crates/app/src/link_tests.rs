@@ -39,6 +39,7 @@ impl Server for &Fake {
             "link" => json!({ "key": KEY, "riotId": "Ana#LAN" }),
             "lab" => json!({ "sure": self.sure.get() }),
             "main-team" => json!({ "team": null }),
+            "choices" => json!({ "choices": [] }),
             _ => json!({ "whose": whose, "riotId": "Ana#LAN" }),
         };
         Ok(Reply { status: self.status.get(), body: if self.status.get() == 200 { body } else { json!({ "error": "code" }) } })
@@ -300,7 +301,7 @@ fn send_offline_a_server_that_does_not_answer_holds_nobody_up() {
     journal.settle_accounts().unwrap();
     let (asked, held) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(())));
     let guard = held.lock().unwrap();
-    let handle = spawn(data.clone(), Slow(asked.clone(), held.clone()), || (), || (), || ());
+    let handle = spawn(data.clone(), Slow(asked.clone(), held.clone()), || (), || (), || (), || ());
     while asked.load(Ordering::SeqCst) == 0 {
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -360,7 +361,7 @@ fn link_out_opening_about_asks_so_it_is_true_with_nothing_to_send() {
     pc.look(&sets, NOW);
     fake.calls.take();
     assert_eq!(pc.look_as(&sets, NOW, true), None);
-    let calls = [("sets", json!({ "sets": [] })), ("main-team", json!({}))].map(|(path, body)| (path.to_string(), Some(KEY.to_string()), body));
+    let calls = [("sets", json!({ "sets": [] })), ("main-team", json!({})), ("choices", json!({ "choices": [] }))].map(|(path, body)| (path.to_string(), Some(KEY.to_string()), body));
     assert_eq!(fake.calls.take(), calls);
     assert_eq!(pc.says(), LinkState::Linked);
     fake.status.set(401);

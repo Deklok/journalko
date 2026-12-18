@@ -79,7 +79,7 @@ impl<H: Host> Player<H> {
         Ok(true)
     }
 
-    fn put_lab_row(&self, row: &LabRow) -> Result<()> {
+    pub(crate) fn put_lab_row(&self, row: &LabRow) -> Result<()> {
         let sql = format!("INSERT OR REPLACE INTO web_lab({}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", LabRow::COLUMNS);
         let key = |key: &Option<String>| key.as_deref().map_or(Param::Null, text);
         let number = Param::Integer;

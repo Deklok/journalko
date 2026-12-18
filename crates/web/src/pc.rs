@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use crate::host::{Act, AppProfile, Host, PastAsk, PlayerCall, Share};
 use crate::index::{self, Linked, Whose};
+use crate::move_key;
 use crate::pace::Kind;
 use crate::site::Answer;
 use crate::startgg::{self, Said};
@@ -107,17 +108,32 @@ async fn routed(host: &impl Host, ask: &PcAsk<'_>) -> Result<Answer> {
         return Ok(Answer::error(413, "too big"));
     };
     let body: Value = serde_json::from_str(body).unwrap_or_default();
+    let names_a_player = match ask.path {
+        "/pc/v1/startgg" => ask.key.is_some(),
+        path => matches!(path, "/pc/v1/link" | "/pc/v1/sets" | "/pc/v1/lab" | "/pc/v1/main-team" | "/pc/v1/games" | "/pc/v1/choices"),
+    };
+    if names_a_player && move_key::due(host).await? {
+        return Ok(later_for(ask.path));
+    }
     match ask.path {
         "/pc/v1/link" => link(host, ask.from, &body).await,
         "/pc/v1/startgg" if ask.key.is_none() => startgg(host, ask.from, &body).await,
-        path @ ("/pc/v1/sets" | "/pc/v1/lab" | "/pc/v1/startgg" | "/pc/v1/main-team" | "/pc/v1/games") => {
+        path @ ("/pc/v1/sets" | "/pc/v1/lab" | "/pc/v1/startgg" | "/pc/v1/main-team" | "/pc/v1/games" | "/pc/v1/choices") => {
             let key = host.digest(ask.key.unwrap_or_default()).await?;
             let Some(linked) = index::by_key(host, &key).await? else { return Ok(not_linked()) };
+            // Nothing of a carried player's is collected until they sign in with Riot.
+            if linked.carried {
+                return Ok(later_for(path));
+            }
             match path {
                 "/pc/v1/lab" => lab(host, &linked, body).await,
                 "/pc/v1/startgg" => share(host, &linked, &body).await,
                 "/pc/v1/main-team" => main_team(host, &linked, &body).await,
                 "/pc/v1/games" => past_games(host, &linked, &body).await,
+                "/pc/v1/choices" => match serde_json::from_value(body["choices"].clone()) {
+                    Ok(choices) => of_the_journal(host, &linked, Act::AppChoices { choices }).await,
+                    Err(_) => Ok(Answer::error(400, "choices")),
+                },
                 _ => sets(host, &key, &linked, &body).await,
             }
         }
@@ -233,6 +249,11 @@ async fn main_team(host: &impl Host, linked: &Linked, body: &Value) -> Result<An
 fn is_team(text: &str) -> bool {
     let key = |key: &str| !key.is_empty() && !key.contains(|c: char| c.is_whitespace() || c.is_control());
     text.chars().count() <= TEAM && text.split('+').count() <= 2 && text.split('+').all(key)
+}
+
+/// While its player's ids can't be written to. The app keeps its link and asks again: only a 401 ends it.
+fn later_for(path: &str) -> Answer {
+    if path == "/pc/v1/games" { Answer::ok(crate::past::later()) } else { Answer::error(503, "later") }
 }
 
 fn not_linked() -> Answer {

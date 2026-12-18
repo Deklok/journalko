@@ -8,7 +8,7 @@ use worker::wasm_bindgen_futures::JsFuture;
 use worker::{Bucket, Date, Env, Fetch, Headers, Method, Request, RequestInit, SqlStorageValue, Storage, Stub, Url};
 
 use super::db;
-use crate::host::{Host, PlayerCall, RiotAnswer, SigningKey};
+use crate::host::{Host, PlayerCall, RiotAnswer, RiotKey, SigningKey};
 use crate::pace::{GateAnswer, GateAsk};
 use crate::riot::escaped;
 
@@ -136,12 +136,21 @@ impl Host for CloudHost {
         ask(&gate.get_by_name(question.door()).map_err(failed)?, &question).await
     }
 
-    async fn riot(&self, path: &str) -> Result<RiotAnswer> {
+    fn riot_key(&self, which: RiotKey) -> Option<String> {
+        let name = match which {
+            RiotKey::Current => "RIOT_KEY",
+            RiotKey::Old => "RIOT_KEY_OLD",
+        };
+        self.var(name).ok().filter(|key| !key.is_empty())
+    }
+
+    async fn riot(&self, path: &str, key: RiotKey) -> Result<RiotAnswer> {
         // What went wrong is not passed on: it can hold the address, which holds the player's id.
         let no_answer = |_| StoreError::Other("no answer from Riot".into());
         let base = self.var("RIOT_BASE").unwrap_or_else(|_| RIOT.into());
         let headers = Headers::new();
-        headers.set("X-Riot-Token", &self.var("RIOT_KEY")?).map_err(no_answer)?;
+        let key = self.riot_key(key).ok_or_else(|| StoreError::Other("that Riot key is not set".into()))?;
+        headers.set("X-Riot-Token", &key).map_err(no_answer)?;
         let mut init = RequestInit::new();
         init.with_headers(headers);
         let req = Request::new_with_init(&format!("{base}{path}"), &init).map_err(no_answer)?;
@@ -219,6 +228,18 @@ impl Host for CloudHost {
             self.matches()?.delete_multiple(keys).await.map_err(failed)?;
         }
         Ok(())
+    }
+
+    async fn drop_every_match(&self) -> Result<()> {
+        let matches = self.matches()?;
+        loop {
+            let listed = matches.list().prefix("m/").execute().await.map_err(failed)?;
+            let keys: Vec<String> = listed.objects().iter().map(|object| object.key()).collect();
+            if keys.is_empty() {
+                return Ok(());
+            }
+            matches.delete_multiple(keys).await.map_err(failed)?;
+        }
     }
 
     fn random(&self, n: usize) -> Vec<u8> {

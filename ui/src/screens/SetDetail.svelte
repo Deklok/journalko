@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n/lang.svelte';
   import { onMount } from 'svelte';
-  import { notThisOne, setDetail, onJournalChanged } from '../lib/api';
+  import { mergeSets, notThisOne, setDetail, onJournalChanged } from '../lib/api';
   import type { SetDetail as Detail, SetTourney } from '../lib/types';
   import { latest } from '../lib/latest';
   import Back from '../components/Back.svelte';
@@ -40,6 +40,15 @@
     const was = removed;
     removed = off ? [...was, bracketSet] : was.filter((one) => one !== bracketSet);
     if (!(await notThisOne(bracketSet, !off))) removed = was;
+  }
+
+  // Merge or Split: the journal changes on its own, and the page loads it again (or goes, when this set became part of
+  // the one before it). One press at a time.
+  let merging = false;
+  async function merge(withId?: string) {
+    if (merging || !detail) return;
+    merging = true;
+    await mergeSets(detail.seriesId, withId).finally(() => (merging = false));
   }
 
   const asks = latest();
@@ -90,7 +99,16 @@
       <button class="retry" onclick={load}><span>{t().tryAgain}</span></button>
     </div>
   {:else if detail}
-    {#snippet under()}<SetTourneys {tourneys} {removed} onremove={(id) => take(id, true)} onundo={(id) => take(id, false)} />{/snippet}
+    {#snippet under()}<SetTourneys
+        {tourneys}
+        {removed}
+        onremove={(id) => take(id, true)}
+        onundo={(id) => take(id, false)}
+        mergeBefore={detail?.mergeBefore}
+        mergeAfter={detail?.mergeAfter}
+        playedAs={detail?.playedAs}
+        onmerge={merge}
+      />{/snippet}
     <SetView set={detail} {scope} onscope={(n) => onscope(n, tiles.length)} {onrival} {under} />
   {/if}
 </section>

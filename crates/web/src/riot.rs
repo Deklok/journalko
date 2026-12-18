@@ -3,7 +3,7 @@
 use journal_core::api::exact_id;
 use serde::Deserialize;
 
-use crate::host::Host;
+use crate::host::{Host, RiotKey};
 use crate::pace::GateAsk;
 
 /// A match list comes at most this many at a time.
@@ -25,7 +25,11 @@ pub enum Said {
 }
 
 pub async fn ask(host: &impl Host, path: &str) -> Said {
-    let answer = match host.riot(path).await {
+    ask_with(host, path, RiotKey::Current).await
+}
+
+pub async fn ask_with(host: &impl Host, path: &str, key: RiotKey) -> Said {
+    let answer = match host.riot(path, key).await {
         Ok(answer) => answer,
         Err(e) => return Said::Down(e.to_string()),
     };

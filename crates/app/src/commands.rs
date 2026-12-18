@@ -510,6 +510,32 @@ fn startgg_changed(app: &AppHandle, work: impl FnOnce(&DataDir) -> Result<bool, 
     startgg_info(app.clone())
 }
 
+/// Merge pressed on a set with the one before or after it (`with`), or Split on a merged set (`with` is `None`).
+#[tauri::command(async)]
+pub fn merge_sets(app: AppHandle, series_id: String, with: Option<String>) -> Result<(), String> {
+    if choose(&data_of(&app)?, &series_id, with.as_deref(), SystemClock.now().0)? {
+        put_marks(&app);
+        poke(&app, link::Wake::Changed);
+    }
+    Ok(())
+}
+
+/// Keeps the choice the press makes in `state.db`; the watcher brings the journal to it. False when the sets can't
+/// be merged or split any more (the journal moved since the page was drawn): nothing is kept.
+fn choose(data: &DataDir, series: &str, with: Option<&str>, now_ms: i64) -> Result<bool, String> {
+    use journal_store::merges;
+    let state = StateDb::open(&data.state_db()).map_err(|e| store_error_text(&e))?;
+    let at = merges::press_at(state.db(), now_ms).map_err(|e| store_error_text(&e))?;
+    let journal = Reader::open_whole(&data.journal_db()).map_err(|e| store_error_text(&e))?.ok_or("no journal")?;
+    let choice = match with {
+        Some(with) => merges::to_merge(&*journal, series, with, at),
+        None => merges::to_split(&*journal, series, at),
+    }
+    .map_err(|e| store_error_text(&e))?;
+    let Some(choice) = choice else { return Ok(false) };
+    merges::add(state.db(), &choice, false).map_err(|e| store_error_text(&e))
+}
+
 /// The bracket sets in `state.db` are others: the watcher puts them in the journal.
 pub(crate) fn put_marks(app: &AppHandle) {
     if let Some(watcher) = app.try_state::<WatcherHandle>() {
@@ -723,6 +749,25 @@ mod tests {
         assert_eq!(rows(&page).len(), 33);
         let detail = read(&data, "set_detail", json!({ "seriesId": "ed8451e9-6889-4f14-8469-26190665bbe1" }));
         assert_eq!(detail["tiles"].as_array().expect("the 22-game set").len(), 22);
+    }
+
+    /// MRG-choice: Merge pressed in the app is kept in `state.db` for the watcher; a press the journal does not allow keeps nothing.
+    #[test]
+    fn mrg_choice_a_merge_pressed_in_the_app_is_kept_for_the_watcher() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = fixture_journal(tmp.path());
+        let ids: Vec<String> = rows(&read(&data, "history_page", json!({}))).iter().map(|row| row["seriesId"].as_str().unwrap().to_string()).collect();
+        let offered = |id: &String| read(&data, "set_detail", json!({ "seriesId": id }))["mergeBefore"]["seriesId"].as_str().map(str::to_string);
+        let (later, earlier) = ids.iter().find_map(|id| offered(id).map(|before| (id.clone(), before))).expect("a fixture set that may merge with the one before");
+        let kept = || journal_store::merges::all(StateDb::open(&data.state_db()).unwrap().db()).unwrap();
+        assert!(!choose(&data, &later, Some(&later), 5).unwrap());
+        assert!(!choose(&data, &later, None, 5).unwrap(), "MRG-choice: Split kept for a set that is not merged");
+        assert_eq!(kept(), []);
+        assert!(choose(&data, &later, Some(&earlier), 5).unwrap());
+        let kept = kept();
+        let what: Vec<_> = kept.iter().map(|choice| (choice.kind, choice.by, choice.groups.len())).collect();
+        use journal_store::merges::{By, Kind};
+        assert_eq!(what, [(Kind::Merge, By::Hand, 2)], "MRG-choice: Merge pressed in the app is not kept");
     }
 
     #[test]

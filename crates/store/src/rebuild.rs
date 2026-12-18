@@ -7,7 +7,7 @@ use journal_core::machine::tracker::StoryKind;
 use journal_core::roster::Roster;
 
 use crate::journal::{AnomalyClass, Journal};
-use crate::past;
+use crate::{merges, past};
 use crate::paths::DataDir;
 use crate::pipeline::{apply_names, apply_summary, settle_jobs, Pipeline};
 use crate::runlog::{run_files, Record, RunReader};
@@ -88,6 +88,8 @@ pub fn rebuild(data: &DataDir, state: &StateDb) -> Result<Journal> {
         if let Some(past) = past::of_link(data, state)?.and_then(|found| found.past) {
             past::put_in(j, data, &past, std::mem::take(&mut dropped), state, &roster)?;
         }
+        // The player's merges and splits, past games included: a rebuild cut short never shows a merge undone.
+        merges::bring(j, &merges::all(state.db())?)?;
         // Only a finished rebuild is marked complete, in the same transaction as its data.
         j.mark_complete()
     })?;

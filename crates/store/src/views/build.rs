@@ -230,6 +230,9 @@ pub fn set_detail(set: &SetFacts, names: &Names, roster: &Roster, lang: Lang) ->
         boards,
         notes,
         tourneys: set.tourneys.clone(),
+        merge_before: None,
+        merge_after: None,
+        played_as: None,
     }
 }
 

@@ -56,6 +56,15 @@ describe('saysOf', () => {
     expect(roundOf([set(CUP, 'Winners Round 1'), set(CUP, 'Winners Round 12')], true)).toBe('Winners R1 + Winners R12');
   });
 
+  it('ROW-event: the event goes before the round where the row has one', () => {
+    const inEvent = (round: string, event?: string) => ({ ...set(CUP, round), event });
+    expect(roundOf([inEvent('Grand Final', 'Redemption Bracket'), inEvent('Grand Final Reset', 'Redemption Bracket')])).toBe('Redemption Bracket · Grand Final + Reset');
+    expect(read([row(inEvent('Winners Final', 'Redemption Bracket')), row(inEvent('Winners Round 1', '2XKO'))])).toEqual([
+      ['Cup #7', 'Redemption Bracket · Winners Final'], [null, '2XKO · Winners Round 1'],
+    ]);
+    expect(read([row(inEvent('Winners Round 1'))])).toEqual([['Cup #7', 'Winners Round 1']]);
+  });
+
   it('TRN-list: a phone says R for Round, and a set with no round its kind', () => {
     expect(saysOf(row(set(CUP)), undefined, 'titled', true)).toEqual({ name: '', round: 'Losers R3' });
     expect(saysOf(row(set(CUP, 'Round Robin')), undefined, 'titled', true)!.round).toBe('Round Robin');

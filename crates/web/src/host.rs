@@ -46,12 +46,23 @@ pub enum Act {
     /// is a journal that keeps them.
     Lab { games: Vec<serde_json::Value>, gone: Vec<String> },
     Startgg(Startgg),
+    /// Merge pressed on a set with the one before or after it (`with`), or Split on a merged set (`with` is `None`).
+    Merge { series: String, with: Option<String> },
+    /// A linked app tells the merges and splits made there, those the site does not have. Answers every one made by hand
+    /// that is kept here, and nothing when there is no journal.
+    AppChoices { choices: Vec<journal_store::merges::Choice> },
     /// A linked app says what was done there about start.gg. Answers what holds now: nothing when there is no journal, and
     /// `"waiting"` while whose profile it is, is still asked for.
     Share(Share),
     /// A linked app asks for the games here. Answers nothing when there is no journal.
     PastGames(PastAsk),
     Disconnect,
+    /// The ids move to a new key's: what moves of this journal, nothing when there is none.
+    MovingOut,
+    /// What moves from the journal of the player's id under the old key; none when it had no journal.
+    MovingIn { carry: Option<crate::move_key::Carry> },
+    /// Deletes everything this journal stores, now that what moves of it is in the new one.
+    MovedOut,
     /// The player of this coded id asked to be forgotten; their matches now name them `alias`.
     Scrub { player: String, alias: String },
 }
@@ -106,6 +117,13 @@ pub enum Shows {
     Set { id: String },
 }
 
+/// Which of the site's Riot keys: `RIOT_KEY`, or `RIOT_KEY_OLD`, set only while the ids move to the new key's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RiotKey {
+    Current,
+    Old,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RiotAnswer {
     pub status: u16,
@@ -127,8 +145,10 @@ pub trait Host {
     async fn player(&self, call: PlayerCall) -> Result<serde_json::Value>;
     /// Asks whether calls may go out to Riot, or to start.gg.
     async fn gate(&self, ask: GateAsk) -> Result<GateAnswer>;
+    /// `None` when it is not set.
+    fn riot_key(&self, which: RiotKey) -> Option<String>;
     /// One call to the Riot API; only after the gate let it out.
-    async fn riot(&self, path: &str) -> Result<RiotAnswer>;
+    async fn riot(&self, path: &str, key: RiotKey) -> Result<RiotAnswer>;
     /// One form POST: the answer's status and body.
     async fn post_form(&self, url: &str, form: &[(&str, &str)], authorization: Option<&str>) -> Result<(u16, String)>;
     /// One GET with a bearer token: the answer's status and body.
@@ -142,6 +162,8 @@ pub trait Host {
     async fn kept_match(&self, id: &str) -> Result<Option<String>>;
     async fn keep_match(&self, id: &str, json: &str) -> Result<()>;
     async fn drop_matches(&self, ids: &[String]) -> Result<()>;
+    /// Deletes every kept match, those no index row names too.
+    async fn drop_every_match(&self) -> Result<()>;
     /// `n` bytes nobody can guess.
     fn random(&self, n: usize) -> Vec<u8>;
     /// `None` when `address` asked for `what` fewer than `most` times in the last minute. Else how long until it may again.

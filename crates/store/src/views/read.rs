@@ -13,7 +13,7 @@ use journal_core::summary::GameRecord;
 
 use super::{
     history_row, set_detail, untagged, Banner, Face, GameFacts, HistoryFilter, HistoryPage, Names, ResultFilter, SeriesName, SetDetail,
-    SetFacts, SetTourney, ShellFacts,
+    MergeOffer, SetFacts, SetTourney, ShellFacts,
 };
 use super::words::{tracking_banner, view_word, Lang, ViewWord};
 use crate::db::{params, Db, OptionalExtension, Row};
@@ -176,7 +176,8 @@ impl Reader {
         names
     }
 
-    /// Every set with a game the log showed, and those games, whichever account the reader is on, the newest first.
+    /// Every set with a game the log showed, and those games, whichever account the reader is on, the newest first. A merged
+    /// set is the sets the game logged (`merges::as_logged`): this is what a PC reports.
     pub fn grouped_sets(&self) -> Result<Vec<GroupedSet>> {
         let mut stmt = self.conn.prepare(&format!(
             "WITH {SURE_RUNS}, \
@@ -203,7 +204,7 @@ impl Reader {
             set.with_another |= with_another;
             set.games.push(game);
         }
-        Ok(sets)
+        crate::merges::as_logged(&*self.conn, sets)
     }
 
     /// Every training game that is surely `account`'s, whichever account the reader is on, the oldest first. A run that does
@@ -309,7 +310,7 @@ impl Reader {
         // Of a group, SQLite takes the other columns from the row that has the max.
         let newest = "SELECT series_key, series_name, max(at) FROM set_tourney JOIN sets USING (series_id) GROUP BY series_key ORDER BY 3 DESC, 1";
         let series: Vec<SeriesName> = self.conn.rows(newest, params![], |r| Ok(SeriesName { key: r.get(0)?, name: r.get(1)? }))?;
-        let all = "SELECT json_array(series_id, bracket_set, series_key, series_name, tourney, round, url) FROM set_tourney \
+        let all = "SELECT json_array(series_id, bracket_set, series_key, series_name, tourney, round, url, event) FROM set_tourney \
                    JOIN sets USING (series_id) ORDER BY bracket_set";
         let all: Vec<String> = self.conn.rows(all, params![], |r| r.get(0))?;
         let marks = if all.is_empty() { 0 } else { hash_of(&all) };
@@ -339,7 +340,13 @@ impl Reader {
         let Some(found) = found else { return Ok(None) };
         let sets = self.facts(&[found])?;
         let names = self.names_of(&sets)?;
-        Ok(sets.first().map(|s| set_detail(s, &names, &self.roster, self.lang)))
+        let Some(detail) = sets.first().map(|s| set_detail(s, &names, &self.roster, self.lang)) else { return Ok(None) };
+        let offer = |after: bool| -> Result<Option<MergeOffer>> {
+            let near = crate::merges::neighbour(&*self.conn, series_id, after)?;
+            Ok(near.map(|(series_id, wins, losses)| MergeOffer { series_id, score: (wins, losses) }))
+        };
+        let played_as = crate::merges::played_as(&*self.conn, series_id)?;
+        Ok(Some(SetDetail { merge_before: offer(false)?, merge_after: offer(true)?, played_as, ..detail }))
     }
 
     /// One set, whatever account the reader is on: a set is opened under its own account, and the
@@ -358,8 +365,11 @@ impl Reader {
         let mut marks: HashMap<String, Vec<SetTourney>> = HashMap::new();
         let ids = serde_json::to_string(&found.iter().map(|f| &f.0).collect::<Vec<_>>())?;
         let mut stmt = self.conn.prepare(
-            "SELECT series_id, bracket_set, tourney, series_name, series_key, round, url FROM set_tourney \
-             WHERE series_id IN (SELECT value FROM json_each(?1)) ORDER BY at, bracket_set",
+            "SELECT m.series_id, m.bracket_set, m.tourney, m.series_name, m.series_key, m.round, m.url, \
+               CASE WHEN (SELECT count(DISTINCT o.event_id) FROM set_tourney o JOIN sets os USING (series_id) \
+                          WHERE o.tourney = m.tourney AND os.account = s.account) >= 2 THEN m.event END \
+             FROM set_tourney m JOIN sets s USING (series_id) \
+             WHERE m.series_id IN (SELECT value FROM json_each(?1)) ORDER BY m.at, m.bracket_set",
         )?;
         stmt.for_each([ids], |r| {
             let mark = SetTourney {
@@ -369,6 +379,7 @@ impl Reader {
                 series_key: r.get(4)?,
                 round: r.get(5)?,
                 url: r.get(6)?,
+                event: r.get(7)?,
             };
             marks.entry(r.get(0)?).or_default().push(mark);
             Ok(())
@@ -570,6 +581,49 @@ mod tests {
 
     fn ids(r: &Reader, filter: serde_json::Value) -> Vec<String> {
         page(r, filter).rows.into_iter().map(|row| row.series_id).collect()
+    }
+
+    /// MRG-offer: Set detail of two halves offers the other half, and the merged set says how it was played.
+    #[test]
+    fn mrg_offer_set_detail_offers_the_other_half_and_a_merged_set_says_played_as_2_sets() {
+        let (tmp, mut j) = fresh();
+        let set = |id: &str, results: &[bool]| -> Vec<GameRecord> {
+            let game = |(i, won): (usize, &bool)| rec(&format!("{id}-{i}"), id, ["lux", "vi"], ["akali", "ekko"], *won, 100);
+            private(results.iter().enumerate().map(game).collect())
+        };
+        play_set(&mut j, "h1", DAY, &set("h1", &[true, false, true]), true);
+        play_set(&mut j, "h2", DAY + 180_000, &set("h2", &[true, false]), true);
+        let shown = |id: &str| serde_json::to_value(over(&tmp).set_detail(id).unwrap().unwrap()).unwrap();
+        let offer = |id, key: &str| shown(id).get(key).cloned();
+        assert_eq!(offer("h1", "mergeAfter"), Some(serde_json::json!({ "seriesId": "h2", "score": [1, 1] })), "MRG-offer: no Merge after on the 2-1");
+        assert_eq!(offer("h2", "mergeBefore"), Some(serde_json::json!({ "seriesId": "h1", "score": [2, 1] })), "MRG-offer: no Merge before on the 1-1");
+        assert_eq!([offer("h1", "mergeBefore"), offer("h2", "mergeAfter"), offer("h1", "playedAs")], [None, None, None]);
+        let groups = vec![vec!["h1-0".into(), "h1-1".into(), "h1-2".into()], vec!["h2-0".into(), "h2-1".into()]];
+        let merge = crate::merges::Choice { at: 1, kind: crate::merges::Kind::Merge, by: crate::merges::By::Hand, groups };
+        crate::merges::bring(&mut j, &[merge]).unwrap();
+        assert_eq!(offer("h1", "playedAs"), Some(serde_json::json!(2)), "MRG-offer: the merged set does not say Played as 2 sets");
+    }
+
+    /// ROW-event: TNS #59 played in two events, the Tuco night in one.
+    #[test]
+    fn row_event_the_event_shows_on_every_row_of_a_tournament_of_two_events_only() {
+        let (tmp, mut j) = four_sets();
+        fn in_event(row: crate::journal::TourneyRow, id: i64, name: &str) -> crate::journal::TourneyRow {
+            crate::journal::TourneyRow { event: Some(name.into()), event_id: Some(id), ..row }
+        }
+        let marks = [
+            in_event(mark(11, "tns", "TNS 2XKO #59", &P1, 20), 1, "2XKO"),
+            in_event(mark(22, "tns", "TNS 2XKO #59", &P2, 30), 3, "Redemption Bracket"),
+            in_event(mark(31, "tuco", "Tuco Tuesday #51", &["p3-1", "p3-0"], 40), 5, "2XKO"),
+        ];
+        assert!(put_tourneys(&mut j, &marks).unwrap().is_empty());
+        let rows = page(&over(&tmp), serde_json::json!({})).rows;
+        let events: Vec<_> = rows.iter().map(|row| (row.series_id.as_str(), row.tourneys.first().and_then(|t| t.event.as_deref()))).collect();
+        assert_eq!(
+            events,
+            [("p3", None), ("p2", Some("Redemption Bracket")), ("p1", Some("2XKO")), ("c", None)],
+            "ROW-event: the event shows where it tells nothing, or not where it does"
+        );
     }
 
     #[test]

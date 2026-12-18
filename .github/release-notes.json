@@ -1,4 +1,8 @@
 {
+  "1.4.0": {
+    "en": "New: Merge and Split for sets played as two lobbies. Tournament sets show their event, and a Grand Final reset is marked right away.",
+    "es": "Nuevo: une o separa sets jugados en dos lobbies. Los sets de torneo muestran su evento y el reset de la Grand Final se marca al instante."
+  },
   "1.3.0": {
     "en": "New: a Blocks row on every board and a Blocks average per character. Tournament sets now also match by start.gg gamer tag.",
     "es": "Nuevo: fila de Bloqueos en cada tablero y promedio por personaje. Los sets de torneo también se reconocen por el gamer tag de start.gg."

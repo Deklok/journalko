@@ -51,6 +51,8 @@ pub fn bracket_sets(data: &DataDir) -> Vec<TourneyRow> {
                 round: round.to_string(),
                 url: "https://www.start.gg/".into(),
                 at: *at,
+                event: None,
+                event_id: None,
             });
         }
     }

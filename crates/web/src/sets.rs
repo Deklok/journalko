@@ -84,7 +84,22 @@ fn fits(player: &str, held: &[SetGame], places: &[usize]) -> bool {
         && places.iter().all(|i| held[*i].players.iter().any(|p| p == player))
 }
 
+/// The player's own merges and splits say more than any PC and than the gap: whether the first game of each lobby after the
+/// first of a choice joins the game before it.
+fn chosen_over(told: &mut [Told], held: &[SetGame], chosen: &HashMap<String, bool>) {
+    for (told, game) in told.iter_mut().zip(held) {
+        if let Some(joins) = chosen.get(&game.game) {
+            told.joins = Some(*joins);
+        }
+    }
+}
+
 impl<H: Host> Player<H> {
+    /// Per game, what the player's choices say of it (`merges::joins`).
+    fn chosen(&self) -> Result<HashMap<String, bool>> {
+        Ok(journal_store::merges::joins(&journal_store::merges::all(&*self.db)?))
+    }
+
     /// What PCs say of the sets `games` are in.
     async fn reports(&self, games: &[&str]) -> Work<Vec<Said>> {
         let life = self.life.get();
@@ -102,14 +117,16 @@ impl<H: Host> Player<H> {
         let coming = matches.iter().map(|m| &m.set_game);
         let games: Vec<&str> = before.iter().flatten().chain(coming.clone()).map(|game| game.game.as_str()).collect();
         let reports = self.reports(&games).await?;
-        if reports.is_empty() {
+        let chosen = self.chosen()?;
+        if reports.is_empty() && chosen.is_empty() {
             return Ok(vec![Told::default(); matches.len()]);
         }
         let in_order = |game: SetGame| ((game.started_ms, game.game.clone()), game);
         let mut held: BTreeMap<(i64, String), SetGame> = self.held()?.into_iter().map(|(game, _)| in_order(game)).collect();
         held.extend(coming.cloned().map(in_order));
         let held: Vec<SetGame> = held.into_values().collect();
-        let told = told(&self.own_id()?, &held, &reports);
+        let mut told = told(&self.own_id()?, &held, &reports);
+        chosen_over(&mut told, &held, &chosen);
         let told: HashMap<&str, Told> = held.iter().map(|game| game.game.as_str()).zip(told).collect();
         Ok(matches.iter().map(|m| told[m.set_game.game.as_str()]).collect())
     }
@@ -132,7 +149,8 @@ impl<H: Host> Player<H> {
         let reports = self.reports(&held.iter().map(|game| game.game.as_str()).collect::<Vec<_>>()).await?;
         // Without a journal this version can read, it is about to be made again anyway.
         if self.journal().is_some() {
-            let told = told(&self.own_id()?, &held, &reports);
+            let mut told = told(&self.own_id()?, &held, &reports);
+            chosen_over(&mut told, &held, &self.chosen()?);
             let grouped: HashMap<String, String> =
                 self.db.rows("SELECT game_id, series_id FROM games", [], |r| Ok((r.get(0)?, r.get(1)?)))?.into_iter().collect();
             let set_of = |i: usize| grouped.get(&held[i].game);

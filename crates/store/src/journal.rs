@@ -19,9 +19,9 @@ use crate::{Result, StoreError};
 #[cfg(feature = "files")]
 mod file;
 
-pub const SCHEMA_VERSION: i64 = 14;
+pub const SCHEMA_VERSION: i64 = 15;
 // Bump when a table or its meaning changes: an older journal is then rebuilt once.
-const _: () = assert!(SCHEMA_VERSION >= 14);
+const _: () = assert!(SCHEMA_VERSION >= 15);
 
 /// Records bake in the names of `crates/core/roster.json`, so a change to it needs a rebuild:
 /// bump `SCHEMA_VERSION` and update this hash (the test below prints the new one).
@@ -119,7 +119,11 @@ CREATE TABLE lab_team_fuses(account TEXT NOT NULL, team TEXT NOT NULL, fuse TEXT
 -- The bracket sets a set was. `sets.lobby` stays what the game said. Filled only by `put_tourneys`.
 CREATE TABLE set_tourney(series_id TEXT NOT NULL, bracket_set INTEGER NOT NULL, series_key TEXT NOT NULL,
   series_name TEXT NOT NULL, tourney TEXT NOT NULL, round TEXT NOT NULL, url TEXT NOT NULL, at INTEGER NOT NULL,
-  PRIMARY KEY(series_id, bracket_set)) WITHOUT ROWID;
+  event TEXT, event_id INTEGER, PRIMARY KEY(series_id, bracket_set)) WITHOUT ROWID;
+-- The sets the game logged a merged set as (`merges.rs`), the first under the merged set's id; only merged sets have rows.
+-- Filled only by `merges::bring`, from the choices kept beside the journal, so a rebuild makes it again.
+CREATE TABLE set_parts(series_id TEXT NOT NULL, logged TEXT NOT NULL, ord INTEGER NOT NULL, games TEXT NOT NULL,
+  run TEXT NOT NULL, closed_at INTEGER, end TEXT, PRIMARY KEY(series_id, logged)) WITHOUT ROWID;
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,13 +234,16 @@ pub struct TourneyRow {
     pub round: String,
     pub url: String,
     pub at: i64,
+    /// start.gg's event in the tournament; `None` for a mark made before events were asked for.
+    pub event: Option<String>,
+    pub event_id: Option<i64>,
 }
 
 impl TourneyRow {
     /// As `HOME` and what is built on it take them.
     fn params(&self) -> Result<Vec<Value>> {
         let games = serde_json::to_string(&self.games)?;
-        Ok(params![games, self.bracket_set, self.series_key, self.series_name, self.tourney, self.round, self.url, self.at])
+        Ok(params![games, self.bracket_set, self.series_key, self.series_name, self.tourney, self.round, self.url, self.at, self.event, self.event_id])
     }
 }
 
@@ -489,7 +496,7 @@ impl Journal {
         }
         let same = format!(
             "SELECT EXISTS(SELECT 1 FROM set_tourney JOIN ({HOME}) USING (series_id) WHERE bracket_set = ?2 AND series_key = ?3 \
-               AND series_name = ?4 AND tourney = ?5 AND round = ?6 AND url = ?7 AND at = ?8)"
+               AND series_name = ?4 AND tourney = ?5 AND round = ?6 AND url = ?7 AND at = ?8 AND event IS ?9 AND event_id IS ?10)"
         );
         for row in rows {
             if !self.conn.query_row(&same, row.params()?, |r| r.get(0))? {
@@ -507,8 +514,8 @@ impl Journal {
             let mut homeless = Vec::new();
             for row in rows {
                 let insert = format!(
-                    "INSERT INTO set_tourney(series_id, bracket_set, series_key, series_name, tourney, round, url, at) \
-                     SELECT series_id, ?2, ?3, ?4, ?5, ?6, ?7, ?8 FROM ({HOME})"
+                    "INSERT INTO set_tourney(series_id, bracket_set, series_key, series_name, tourney, round, url, at, event, event_id) \
+                     SELECT series_id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 FROM ({HOME})"
                 );
                 let placed = j.conn.execute(&insert, row.params()?)?;
                 if placed == 0 {
@@ -773,18 +780,18 @@ mod tests {
         }
     }
 
-    /// BLK-schema: the journal carries blocked hits from version 14, and a version 13 journal is rebuilt.
+    /// BLK-schema: the journal carries blocked hits from version 14. BRK-event: the marks' events from 15.
     #[test]
-    fn blk_schema_the_schema_is_version_14_and_a_13_journal_asks_for_a_rebuild() {
-        assert_eq!(SCHEMA_VERSION, 14);
+    fn brk_event_the_schema_is_version_15_and_a_14_journal_asks_for_a_rebuild() {
+        assert_eq!(SCHEMA_VERSION, 15);
         let tmp = TempDir::new().unwrap();
         let path = tmp.path().join("journal.db");
         drop(Journal::create(&path).unwrap());
         Connection::open(&path)
             .unwrap()
-            .execute("UPDATE meta SET value = '13' WHERE key = 'schema_version'", [])
+            .execute("UPDATE meta SET value = '14' WHERE key = 'schema_version'", [])
             .unwrap();
-        assert!(Journal::open(&path).unwrap().is_none(), "a version 13 journal must be rebuilt");
+        assert!(Journal::open(&path).unwrap().is_none(), "a version 14 journal must be rebuilt");
     }
 
     fn new_journal() -> (TempDir, Journal) {

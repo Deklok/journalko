@@ -136,6 +136,6 @@ impl<H: Host> Player<H> {
 }
 
 /// Its games are about to change, or can't be read now: the PC asks again in a while.
-fn later() -> Value {
+pub(crate) fn later() -> Value {
     json!({ "later": true })
 }

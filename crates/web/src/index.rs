@@ -65,6 +65,8 @@ pub struct Linked {
     pub riot_id: String,
     /// The PC has reported a game of this player's before.
     pub known: bool,
+    /// The player's ids moved to a new key and they have not signed in with Riot since.
+    pub carried: bool,
 }
 
 /// Whose games a PC reports.
@@ -78,14 +80,16 @@ pub enum Whose {
 }
 
 /// Who shares a profile: they chose to, they are connected and not leaving, they signed in with Riot or are still
-/// invited, and nobody asked that they be forgotten. Whatever shows one player to another starts here.
+/// invited, they signed in with Riot since their ids moved to a new key, and nobody asked that they be forgotten. Whatever
+/// shows one player to another starts here.
 const PUBLIC: &str = "SELECT f.* FROM profiles f \
     JOIN players p ON p.player = f.player AND p.leaving = 0 \
     WHERE f.shared = 1 AND (p.email LIKE 'riot:%' OR EXISTS(SELECT 1 FROM invites i WHERE i.email = p.email)) \
-      AND NOT EXISTS(SELECT 1 FROM forget_requests r WHERE r.puuid = p.puuid)";
+      AND NOT EXISTS(SELECT 1 FROM forget_requests r WHERE r.puuid = p.puuid) \
+      AND NOT EXISTS(SELECT 1 FROM carried c WHERE c.player = p.player)";
 
 /// Whom a PC can be linked to: connected and not leaving, signed in with Riot or still invited, and nobody asked that
-/// they be forgotten.
+/// they be forgotten. A carried player's PC stays linked: it waits for them to sign in.
 const LINKABLE: &str = "SELECT p.player, p.name || '#' || p.tag AS riot_id FROM players p \
     WHERE p.leaving = 0 AND (p.email LIKE 'riot:%' OR EXISTS(SELECT 1 FROM invites i WHERE i.email = p.email)) \
       AND NOT EXISTS(SELECT 1 FROM forget_requests r WHERE r.puuid = p.puuid)";
@@ -115,6 +119,16 @@ pub async fn signs_in_with_riot(host: &impl Host, player: &str) -> Result<()> {
     let login = riot_login(player);
     host.index("UPDATE players SET email = ?2 WHERE player = ?1 AND email <> ?2", vec![text(player), text(&login)]).await?;
     Ok(())
+}
+
+/// Whether `player`'s ids moved to a new key and they have not signed in with Riot since.
+pub async fn is_carried(host: &impl Host, player: &str) -> Result<bool> {
+    Ok(!host.index("SELECT 1 FROM carried WHERE player = ?1", vec![text(player)]).await?.is_empty())
+}
+
+/// `player` signed in with Riot since their ids moved: their games are collected and shown again.
+pub async fn uncarry(host: &impl Host, player: &str) -> Result<()> {
+    host.index("DELETE FROM carried WHERE player = ?1", vec![text(player)]).await.map(drop)
 }
 
 /// Whoever signed in with Riot as `puuid`, named `riot_id`.
@@ -167,9 +181,11 @@ pub async fn connect(host: &impl Host, email: &str, puuid: &str, name: &str, tag
     host.index(sql, params).await.map(drop)
 }
 
-/// The coded id of everyone connected, and whether they are leaving.
+/// The coded id of everyone connected whose games are collected, and whether they are leaving. A carried player's are not,
+/// until they sign in with Riot; their leaving still ends.
 pub async fn players(host: &impl Host) -> Result<Vec<(String, bool)>> {
-    let rows = host.index("SELECT player, leaving FROM players ORDER BY player", Vec::new()).await?;
+    let sql = "SELECT player, leaving FROM players WHERE leaving = 1 OR player NOT IN (SELECT player FROM carried) ORDER BY player";
+    let rows = host.index(sql, Vec::new()).await?;
     rows.iter().map(|row| Ok((row.get(0)?, row.get(1)?))).collect()
 }
 
@@ -320,10 +336,11 @@ pub async fn put_pc(host: &impl Host, player: &str, key_hash: &str, pc: &Pc) -> 
 pub async fn by_key(host: &impl Host, key_hash: &str) -> Result<Option<Linked>> {
     let sql = format!(
         "UPDATE pcs SET seen_at = ?2 WHERE key_hash = ?1 AND player IN (SELECT player FROM ({LINKABLE})) \
-         RETURNING player, (SELECT l.riot_id FROM ({LINKABLE}) l WHERE l.player = pcs.player), known"
+         RETURNING player, (SELECT l.riot_id FROM ({LINKABLE}) l WHERE l.player = pcs.player), known, \
+           EXISTS(SELECT 1 FROM carried c WHERE c.player = pcs.player)"
     );
     let rows = host.index(&sql, vec![text(key_hash), Value::Integer(host.now_ms())]).await?;
-    rows.first().map(|row| Ok(Linked { player: row.get(0)?, riot_id: row.get(1)?, known: row.get(2)? })).transpose()
+    rows.first().map(|row| Ok(Linked { player: row.get(0)?, riot_id: row.get(1)?, known: row.get(2)?, carried: row.get(3)? })).transpose()
 }
 
 /// Whose `games` these are, as far as anyone here has them.
@@ -382,14 +399,15 @@ pub async fn reports(host: &impl Host, games: &[&str]) -> Result<Vec<Said>> {
     rows.iter().map(said).collect()
 }
 
-/// Everyone else connected who played in the games `player`'s PCs reported, those just taken back included. `of`:
-/// only the games whose `set_id` or `match_id` is one of these.
+/// Everyone else connected and not carried who played in the games `player`'s PCs reported, those just taken back included.
+/// `of`: only the games whose `set_id` or `match_id` is one of these.
 pub async fn others(host: &impl Host, player: &str, of: Option<(&'static str, &[String])>) -> Result<Vec<String>> {
     let (column, these) = of.unzip();
     let only = column.map_or(String::new(), |column| format!("AND r.{column} IN (SELECT value FROM json_each(?2))"));
     let sql = format!(
         "SELECT DISTINCT m.player FROM pc_sets r JOIN match_players m ON m.match_id = r.match_id AND m.player <> r.player \
-         JOIN players p ON p.player = m.player AND p.leaving = 0 WHERE r.player = ?1 {only} ORDER BY 1"
+         JOIN players p ON p.player = m.player AND p.leaving = 0 \
+         WHERE r.player = ?1 AND p.player NOT IN (SELECT player FROM carried) {only} ORDER BY 1"
     );
     let params = [Ok(text(player))].into_iter().chain(these.map(list)).collect::<Result<_>>()?;
     host.index(&sql, params).await?.iter().map(|row| row.get(0)).collect()

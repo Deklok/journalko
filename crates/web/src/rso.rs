@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::access::{base64url, to_base64, to_base64url};
-use crate::host::Host;
+use crate::host::{Act, Host, PlayerCall};
 use crate::index;
+use crate::move_key;
 use crate::pace::{GateAsk, Kind};
 use crate::riot::{self, account_by_riot_id, escaped, Account, Said};
 
@@ -108,6 +109,7 @@ struct Line(&'static str, &'static str);
 const RIOT_DOWN: Line = Line("Riot didn't answer. Try again.", "Riot no respondió. Intenta de nuevo.");
 const NOT_SET_UP: Line = Line("Riot sign-in isn't set up yet.", "La entrada con Riot aún no está lista.");
 const EXPIRED: Line = Line("This sign-in expired. Try again.", "Esta entrada expiró. Intenta de nuevo.");
+const MOVING: Line = Line("JournalKO is being updated. Try again in a minute.", "JournalKO se está actualizando. Intenta de nuevo en un minuto.");
 const NOT_CONFIRMED: Line =
     Line("Riot couldn't confirm this account. Try again later.", "Riot no pudo confirmar esta cuenta. Intenta más tarde.");
 
@@ -165,6 +167,10 @@ fn start(host: &impl Host, rso: &Rso, ask: &AuthAsk<'_>) -> Page {
 type Refused = (u16, &'static Line, String);
 
 async fn back(host: &impl Host, rso: &Rso, ask: &AuthAsk<'_>) -> Result<std::result::Result<Page, Refused>> {
+    // The code is not traded: whoever signs in now would be written under an id that is about to change.
+    if move_key::due(host).await? {
+        return Ok(Err((503, &MOVING, "sign-in: the ids are moving".into())));
+    }
     let held = cookie_value(ask.cookie, STATE_COOKIE).and_then(|held| held.split_once('.'));
     let given = query(ask.query, "state");
     let Some((_, back)) = held.filter(|(state, _)| !state.is_empty() && given.as_deref() == Some(*state)) else {
@@ -211,6 +217,12 @@ async fn back(host: &impl Host, rso: &Rso, ask: &AuthAsk<'_>) -> Result<std::res
     let player = journal_core::api::coded_id(&puuid);
     index::named(host, &player, Some((&name, &tag))).await?;
     index::signs_in_with_riot(host, &player).await?;
+    // Riot's sign-in is the yes of a player whose ids moved: the import brings back the games the move deleted. Before the
+    // row goes, so that a sign-in cut off between the two starts it again.
+    if index::is_carried(host, &player).await? {
+        host.player(PlayerCall { player: player.clone(), act: Act::Import }).await?;
+        index::uncarry(host, &player).await?;
+    }
     let session = Session { puuid, name, tag, expires_at_ms: host.now_ms() + SESSION_S * 1000 };
     let sealed = seal(host, rso.session_key.as_deref().unwrap_or_default(), &session).await?;
     let cookies = vec![cookie(SESSION_COOKIE, &sealed, SESSION_S), cookie(STATE_COOKIE, "", 0)];

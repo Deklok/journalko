@@ -19,9 +19,10 @@ export function tourneysIn(row: HistoryRow, mode?: string): SetTourney[] {
 
 const unique = (words: string[]) => [...new Set(words)];
 
-// "Grand Final + Reset": the second drops the words it shares with the first.
+// "Grand Final + Reset": the second drops the words it shares with the first. An event is there only where the
+// tournament had two of the player's, and goes before the round.
 export function roundOf(tourneys: SetTourney[], short = false): string {
-  const rounds = unique(tourneys.map((t) => t.round).filter(Boolean));
+  const rounds = unique(tourneys.map((t) => (t.event && t.round ? `${t.event} · ${t.round}` : t.round)).filter(Boolean));
   const said = rounds.map((r, i) => (i > 0 && r.startsWith(`${rounds[0]} `) ? r.slice(rounds[0].length + 1) : r)).join(' + ');
   return short ? said.replace(/\bRound (?=\d)/g, 'R') : said;
 }

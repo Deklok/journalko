@@ -30,6 +30,7 @@ fn main() {
                 "connect_startgg",
                 "leave_startgg",
                 "mark_startgg",
+                "merge_sets",
             ])),
     )
     .unwrap();

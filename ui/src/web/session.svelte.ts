@@ -69,7 +69,7 @@ export async function refresh(): Promise<void> {
 }
 
 // Presses one of the page's buttons. Whether the site did it.
-export async function press(button: 'connect' | 'share' | 'choices' | 'import' | 'pause' | 'continue' | 'disconnect' | 'pc-unlink' | 'startgg', says: object = {}): Promise<boolean> {
+export async function press(button: 'connect' | 'share' | 'choices' | 'import' | 'pause' | 'continue' | 'disconnect' | 'pc-unlink' | 'startgg' | 'merge', says: object = {}): Promise<boolean> {
   const wanted = answers.start();
   session.unknownPlayer = false;
   session.startggFailed = false;

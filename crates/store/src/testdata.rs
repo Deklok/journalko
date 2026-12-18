@@ -144,6 +144,8 @@ pub(crate) fn mark(bracket_set: i64, key: &str, tourney: &str, games: &[&str], a
         round: "Losers Round 3".into(),
         url: format!("https://www.start.gg/{bracket_set}"),
         at,
+        event: None,
+        event_id: None,
     }
 }
 

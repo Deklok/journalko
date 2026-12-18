@@ -941,3 +941,34 @@ fn i18n_views_es_a_set_detail_in_spanish() {
     assert_eq!(whole.rows.last().map(|r| r.label.as_str()), Some("Tiempo activo"));
     insta::assert_yaml_snapshot!(detail);
 }
+
+/// MRG-rebuild: a merge kept beside the journal is made again by every rebuild from the logs.
+#[test]
+fn mrg_rebuild_a_merge_survives_a_rebuild_from_the_logs() {
+    let (_tmp, data) = fixture_data_dir();
+    let state = state_with_identity(&data);
+    drop(rebuild(&data, &state).unwrap());
+    let conn = Connection::open(data.journal_db()).unwrap();
+    // Two sets of one account one after the other, with recorded games.
+    let pair = "SELECT a.series_id, b.series_id FROM sets a JOIN sets b ON b.account = a.account AND b.started_at > a.started_at \
+                WHERE NOT EXISTS (SELECT 1 FROM sets c WHERE c.started_at > a.started_at AND c.started_at < b.started_at) \
+                AND (SELECT count(*) FROM games WHERE series_id = a.series_id AND record IS NOT NULL) > 0 \
+                AND (SELECT count(*) FROM games WHERE series_id = b.series_id AND record IS NOT NULL) > 0 ORDER BY a.started_at LIMIT 1";
+    let (first, second): (String, String) = conn.query_row(pair, [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    let games_of = |series: &str| -> Vec<String> {
+        let mut stmt = conn.prepare("SELECT game_id FROM games WHERE series_id = ?1 ORDER BY started_at, game_id").unwrap();
+        stmt.query_map([series], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    let (sets_before, games) = (count(&conn, "SELECT count(*) FROM sets"), [games_of(&first), games_of(&second)]);
+    drop(conn);
+    let merge = journal_store::merges::Choice { at: 1, kind: journal_store::merges::Kind::Merge, by: journal_store::merges::By::Hand, groups: games.to_vec() };
+    journal_store::merges::add(state.db(), &merge, false).unwrap();
+    drop(rebuild(&data, &state).unwrap());
+    let conn = Connection::open(data.journal_db()).unwrap();
+    assert_eq!(count(&conn, "SELECT count(*) FROM sets"), sets_before - 1, "MRG-rebuild: the rebuild undid the merge");
+    let merged: Vec<String> = {
+        let mut stmt = conn.prepare("SELECT game_id FROM games WHERE series_id = ?1 ORDER BY started_at, game_id").unwrap();
+        stmt.query_map([&first], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    assert_eq!(merged, games.concat(), "MRG-rebuild: the merged set does not hold both sets' games");
+}

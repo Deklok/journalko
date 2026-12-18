@@ -11,7 +11,7 @@ use journal_core::region::RegionKey;
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
 use crate::db::Db;
-use crate::{marks, Result, StoreError};
+use crate::{marks, merges, Result, StoreError};
 
 const SCHEMA_VERSION: i64 = 1;
 
@@ -180,13 +180,13 @@ fn set_wal(conn: &Connection) -> Result<()> {
 
 /// Two threads may open the file at once: the write lock is taken first and the column looked for
 /// under it, so only one of them adds it.
-fn add_region_column(conn: &mut Connection) -> Result<()> {
-    if conn.query_row(REGION_COLUMN_EXISTS, [], |r| r.get::<_, bool>(0))? {
+fn add_columns(conn: &mut Connection, exist: &str, add: &str) -> Result<()> {
+    if conn.query_row(exist, [], |r| r.get::<_, bool>(0))? {
         return Ok(());
     }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if !tx.query_row(REGION_COLUMN_EXISTS, [], |r| r.get::<_, bool>(0))? {
-        tx.execute_batch(ADD_REGION_COLUMN)?;
+    if !tx.query_row(exist, [], |r| r.get::<_, bool>(0))? {
+        tx.execute_batch(add)?;
     }
     tx.commit()?;
     Ok(())
@@ -224,7 +224,9 @@ impl StateDb {
         conn.execute_batch(SETTINGS)?;
         conn.execute_batch(LINK_TABLES)?;
         conn.execute_batch(marks::TABLE)?;
-        add_region_column(&mut conn)?;
+        conn.execute_batch(merges::TABLE)?;
+        add_columns(&mut conn, REGION_COLUMN_EXISTS, ADD_REGION_COLUMN)?;
+        add_columns(&mut conn, marks::EVENT_COLUMNS_EXIST, marks::ADD_EVENT_COLUMNS)?;
         Ok(StateDb { conn })
     }
 
@@ -715,6 +717,26 @@ mod tests {
         drop(db);
         let db = StateDb::open(&path).unwrap();
         assert_eq!(db.all_jobs().unwrap().len(), 2);
+    }
+
+    /// BRK-event: a `web_tourney` made before the event columns gets them at open and keeps its marks.
+    #[test]
+    fn brk_event_an_older_web_tourney_gains_the_event_columns_at_open() {
+        let (dir, db) = open_tmp();
+        db.conn
+            .execute_batch(
+                "DROP TABLE web_tourney; CREATE TABLE web_tourney(bracket_set INTEGER PRIMARY KEY, removed_at INTEGER, games TEXT, \
+                 series_key TEXT, series_name TEXT, tourney TEXT, round TEXT, url TEXT, at INTEGER); \
+                 INSERT INTO web_tourney(bracket_set, games) VALUES (7, '[]');",
+            )
+            .unwrap();
+        drop(db);
+        let db = StateDb::open(&dir.path().join("state.db")).unwrap();
+        let row: (i64, Option<String>, Option<i64>) =
+            db.conn.query_row("SELECT bracket_set, event, event_id FROM web_tourney", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!(row, (7, None, None), "BRK-event: the event columns were not added at open");
+        drop(db);
+        StateDb::open(&dir.path().join("state.db")).expect("BRK-event: a second open fails on the columns already there");
     }
 
     #[test]

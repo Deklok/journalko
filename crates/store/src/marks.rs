@@ -14,13 +14,17 @@ use journal_core::tourney::{folded, matched, BracketSet, Found, Yours, A_DAY_S};
 use serde::{Deserialize, Serialize};
 
 use crate::db::{params, Db};
-use crate::feed;
 use crate::journal::{Journal, TourneyRow};
+use crate::{feed, merges};
 use crate::Result;
 
 /// The bracket sets marked on the journal's sets, and those the player took off.
 pub const TABLE: &str = "CREATE TABLE IF NOT EXISTS web_tourney(bracket_set INTEGER PRIMARY KEY, removed_at INTEGER, \
-  games TEXT, series_key TEXT, series_name TEXT, tourney TEXT, round TEXT, url TEXT, at INTEGER);";
+  games TEXT, series_key TEXT, series_name TEXT, tourney TEXT, round TEXT, url TEXT, at INTEGER, event TEXT, event_id INTEGER);";
+/// A `web_tourney` made before the event columns gets them at open, with no version change: an older build names its
+/// columns in every statement, so it still opens the table after a roll-back.
+pub const EVENT_COLUMNS_EXIST: &str = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('web_tourney') WHERE name = 'event_id')";
+pub const ADD_EVENT_COLUMNS: &str = "ALTER TABLE web_tourney ADD COLUMN event TEXT; ALTER TABLE web_tourney ADD COLUMN event_id INTEGER;";
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -59,6 +63,11 @@ pub type Homeless = (i64, i64);
 pub struct Over {
     pub set: Yours,
     pub games: BTreeSet<String>,
+    /// The same, in the order they were played: what a merge choice names.
+    pub played: Vec<String>,
+    /// Whose it is, and whether it is a merged set (`set_parts`): start.gg merges neither a merged set nor two accounts' sets.
+    pub account: String,
+    pub merged: bool,
     /// Its opponents: player id and when they were last asked for their name.
     pub opponents: Vec<(String, i64)>,
 }
@@ -111,7 +120,7 @@ const UNKNOWN: &str = "unknown";
 const DOWN: &str = "1";
 /// Raised when reading start.gg finds sets an older reading missed: a journal noted with another looks at its whole
 /// history once.
-const RULE: &str = "2";
+pub const RULE: &str = "3";
 
 /// A look still due. `from`: the start of the oldest set it is for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -338,7 +347,7 @@ impl<P: Place> Marks<'_, P> {
 
     /// The bracket sets that are some set's.
     pub fn rows(&self) -> Result<Vec<TourneyRow>> {
-        let sql = "SELECT bracket_set, games, series_key, series_name, tourney, round, url, at FROM web_tourney \
+        let sql = "SELECT bracket_set, games, series_key, series_name, tourney, round, url, at, event, event_id FROM web_tourney \
                    WHERE removed_at IS NULL ORDER BY bracket_set";
         self.0.db().rows(sql, [], |r| {
             Ok(TourneyRow {
@@ -350,6 +359,8 @@ impl<P: Place> Marks<'_, P> {
                 round: r.get(5)?,
                 url: r.get(6)?,
                 at: r.get(7)?,
+                event: r.get(8)?,
+                event_id: r.get(9)?,
             })
         })
     }
@@ -459,7 +470,10 @@ impl<P: Place> Marks<'_, P> {
         let open: Vec<&BracketSet> = page.found.iter().filter(|b| !not.contains(&b.set.id)).collect();
         let yours: Vec<Yours> = over.iter().map(|o| o.set.clone()).collect();
         let theirs: Vec<_> = open.iter().map(|b| b.set.clone()).collect();
-        Ok((matched(&yours, &theirs, self.0.now_ms() / 1000), open))
+        // Every mark's bracket set this look still has, also those of older sets: the tournaments the player is known in.
+        let marked: BTreeSet<i64> = self.rows()?.iter().map(|mark| mark.bracket_set).collect();
+        let marked: Vec<_> = page.found.iter().filter(|b| marked.contains(&b.set.id)).map(|b| b.set.clone()).collect();
+        Ok((matched(&yours, &theirs, &marked, self.0.now_ms() / 1000), open))
     }
 
     /// Those whose sets fit but for the name, unless they were asked since they played.
@@ -493,12 +507,23 @@ impl<P: Place> Marks<'_, P> {
                     unpaired && over[k].set.opponents.is_disjoint(&open[x].set.opponents)
                 })
             };
-            let pairs = found.pairs.iter().filter(|(k, _)| *k >= first);
-            let mut fresh: Vec<TourneyRow> = pairs.map(|(k, x)| row(open[*x], &over[*k].games)).collect();
-            fresh.extend(before.iter().filter(renamed).cloned());
+            let mut fresh = Vec::new();
+            for &(k, x) in found.pairs.iter().filter(|(k, _)| *k >= first) {
+                match found.merges.iter().find(|(earlier, later)| [*earlier, *later].contains(&k)) {
+                    // The later half's mark is the earlier half's.
+                    Some(&(earlier, _)) if earlier != k => {}
+                    Some(&(_, later)) => fresh.extend(self.merged(open[x], &over[k], &over[later])?),
+                    None => fresh.push(row(open[x], &over[k].games)),
+                }
+            }
+            let with_event = |mark: &TourneyRow| {
+                let bracket = open.iter().find(|bracket| bracket.set.id == mark.bracket_set)?;
+                Some(TourneyRow { event: bracket.event.clone(), event_id: bracket.event_id, ..mark.clone() })
+            };
+            fresh.extend(before.iter().filter(renamed).filter_map(with_event));
             fresh.sort_by_key(|mark| mark.bracket_set);
             let emptied = "UPDATE web_tourney SET games = NULL, series_key = NULL, series_name = NULL, tourney = NULL, round = NULL, \
-                           url = NULL, at = NULL WHERE removed_at IS NOT NULL AND games IS NOT NULL";
+                           url = NULL, at = NULL, event = NULL, event_id = NULL WHERE removed_at IS NOT NULL AND games IS NOT NULL";
             self.0.db().execute(emptied, params![])?;
             if fresh != before {
                 self.replace(&before, &fresh)?;
@@ -521,15 +546,31 @@ impl<P: Place> Marks<'_, P> {
         })
     }
 
+    /// One bracket set over two sets of the player's: its mark over both, and the merge choice written first, in the same
+    /// batch, so the journal is one set of those games when the mark is put in. Nothing while a Split holds those games:
+    /// the player said they are two. Nor for a merged set (its lobbies would be lost) or two accounts' sets (never one set).
+    fn merged(&self, bracket: &BracketSet, earlier: &Over, later: &Over) -> Result<Option<TourneyRow>> {
+        let db = self.0.db();
+        let groups = vec![earlier.played.clone(), later.played.clone()];
+        if earlier.merged || later.merged || earlier.account != later.account || merges::split_holds(&merges::all(db)?, &groups) {
+            return Ok(None);
+        }
+        // Once the journal follows it, a look finds one set there and writes nothing.
+        let at = merges::press_at(db, self.0.now_ms())?;
+        merges::add(db, &merges::Choice { at, kind: merges::Kind::Merge, by: merges::By::Startgg, groups }, false)?;
+        Ok(Some(row(bracket, &earlier.games.union(&later.games).cloned().collect())))
+    }
+
     fn replace(&self, before: &[TourneyRow], fresh: &[TourneyRow]) -> Result<()> {
         for mark in before {
             self.0.db().execute("DELETE FROM web_tourney WHERE bracket_set = ?1", [mark.bracket_set])?;
         }
         for mark in fresh {
-            let sql = "INSERT OR REPLACE INTO web_tourney(bracket_set, games, series_key, series_name, tourney, round, url, at) \
-                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
+            let sql = "INSERT OR REPLACE INTO web_tourney(bracket_set, games, series_key, series_name, tourney, round, url, at, event, event_id) \
+                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
             let games = serde_json::to_string(&mark.games)?;
-            let row = params![mark.bracket_set, games, mark.series_key, mark.series_name, mark.tourney, mark.round, mark.url, mark.at];
+            let (event, event_id) = (&mark.event, mark.event_id);
+            let row = params![mark.bracket_set, games, mark.series_key, mark.series_name, mark.tourney, mark.round, mark.url, mark.at, event, event_id];
             self.0.db().execute(sql, row)?;
         }
         self.put_back()
@@ -562,7 +603,17 @@ fn row(bracket: &BracketSet, games: &BTreeSet<String>) -> TourneyRow {
         round: bracket.round.clone(),
         url: bracket.url.clone(),
         at: bracket.set.reported * 1000,
+        event: bracket.event.clone(),
+        event_id: bracket.event_id,
     }
+}
+
+/// Adds the event columns to a `web_tourney` made before them. A web journal is one writer: no lock is needed.
+pub fn add_event_columns(db: &dyn Db) -> Result<()> {
+    if db.query_row(EVENT_COLUMNS_EXIST, [], |r| r.get::<_, bool>(0))? {
+        return Ok(());
+    }
+    db.batch(&mut || db.run_script(ADD_EVENT_COLUMNS))
 }
 
 // --- what a `Place` reads of a journal ----------------------------------------------------------------------
@@ -604,7 +655,9 @@ pub fn over_since(db: &dyn Db, names: &str, from: i64, quiet_at: i64) -> Result<
         "SELECT s.started_at, max(coalesce(g.ended_at, g.started_at)), coalesce(s.wins, 0), coalesce(s.losses, 0), \
            json_group_array(g.game_id), \
            (SELECT json_group_array(json_array(t.value, coalesce(w.name, ''), coalesce(w.asked_at, 0))) FROM set_tags t \
-              LEFT JOIN {names} w ON w.player = t.value WHERE t.series_id = s.series_id AND t.kind = 'opp') \
+              LEFT JOIN {names} w ON w.player = t.value WHERE t.series_id = s.series_id AND t.kind = 'opp'), \
+           (SELECT json_group_array(game_id) FROM (SELECT game_id FROM games WHERE series_id = s.series_id ORDER BY started_at, game_id)), \
+           s.account, EXISTS(SELECT 1 FROM set_parts p WHERE p.series_id = s.series_id) \
          FROM sets s JOIN games g ON g.series_id = s.series_id \
          WHERE s.lobby = 'private' AND s.started_at >= ?2 \
          GROUP BY s.series_id HAVING {IS_OVER} ORDER BY s.started_at, s.series_id"
@@ -619,12 +672,16 @@ pub fn over_since(db: &dyn Db, names: &str, from: i64, quiet_at: i64) -> Result<
             opponents: opponents.iter().map(|(_, name, _)| folded(name)).filter(|name| !name.is_empty()).collect(),
         };
         let opponents = opponents.into_iter().map(|(player, _, asked_at)| (player, asked_at)).collect();
-        Ok(Over { set, games: serde_json::from_str(&r.get::<_, String>(4)?)?, opponents })
+        let played = serde_json::from_str(&r.get::<_, String>(6)?)?;
+        let (account, merged) = (r.get(7)?, r.get(8)?);
+        Ok(Over { set, games: serde_json::from_str(&r.get::<_, String>(4)?)?, played, account, merged, opponents })
     })
 }
 
-/// `Place::put` on a journal that can be written.
-pub fn put_in(journal: &mut Journal, marks: &[TourneyRow]) -> Result<Vec<Homeless>> {
+/// `Place::put` on a journal that can be written. The choices first: a start.gg merge is written in the same batch as its
+/// mark, and the mark would find no set of its games before the merge.
+pub fn put_in(journal: &mut Journal, marks: &[TourneyRow], choices: &[merges::Choice]) -> Result<Vec<Homeless>> {
+    merges::bring(journal, choices)?;
     let mut homeless = Vec::new();
     for bracket_set in feed::put_tourneys(journal, marks)? {
         let games = marks.iter().find(|mark| mark.bracket_set == bracket_set).map(|mark| serde_json::to_string(&mark.games)).transpose()?;

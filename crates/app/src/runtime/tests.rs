@@ -1033,7 +1033,7 @@ fn rig_with_a_mark() -> Rig {
     let (_, rig) = uninterrupted(&fixture_lines(A));
     let games: Vec<String> = summaries_of_series("a77ea608").into_keys().collect();
     let sql = format!(
-        "INSERT INTO web_tourney VALUES (7, NULL, '{}', 'cup', 'Cup', 'Cup #1', 'Final', 'https://www.start.gg/x', 20); \
+        "INSERT INTO web_tourney VALUES (7, NULL, '{}', 'cup', 'Cup', 'Cup #1', 'Final', 'https://www.start.gg/x', 20, NULL, NULL); \
          INSERT INTO settings(key, value) VALUES ('startgg_user', 'a1b2c3d4'), ('startgg_player', '77')",
         serde_json::to_string(&games).unwrap()
     );
@@ -1084,6 +1084,31 @@ fn wsg_again_a_mark_whose_games_are_not_one_set_goes_and_is_looked_for_again() {
     let count = |sql: &str| -> i64 { open_state(&rig).db().query_row(sql, [], |r| r.get(0)).unwrap() };
     assert_eq!(count("SELECT count(*) FROM web_tourney"), 0);
     assert_eq!(count("SELECT json_array_length(value) FROM settings WHERE key = 'startgg_looks'"), 1);
+}
+
+/// MRG-rebuild: a merge the journal does not hold yet (made while the app was closed, or by the site) is made at the next
+/// start, and kept by a rebuild.
+#[test]
+fn mrg_rebuild_a_start_brings_the_journal_to_a_merge_it_lacks() {
+    let (_, mut rig) = uninterrupted(&fixture_lines(C));
+    let sets = |rig: &Rig| -> Vec<(String, String)> {
+        let journal = journal_store::views::Reader::open_whole(&rig.places.data.journal_db()).unwrap().unwrap();
+        let sql = "SELECT s.series_id, (SELECT json_group_array(game_id) FROM (SELECT game_id FROM games g WHERE g.series_id = s.series_id \
+                   ORDER BY started_at, game_id)) FROM sets s ORDER BY s.started_at";
+        journal.rows(sql, [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+    };
+    let before = sets(&rig);
+    assert!(before.len() >= 2);
+    let groups: Vec<Vec<String>> = before[..2].iter().map(|(_, games)| serde_json::from_str(games).unwrap()).collect();
+    rig.kill();
+    let merge = journal_store::merges::Choice { at: 1, kind: journal_store::merges::Kind::Merge, by: journal_store::merges::By::Hand, groups: groups.clone() };
+    journal_store::merges::add(open_state(&rig).db(), &merge, false).unwrap();
+    rig.restart();
+    let after = sets(&rig);
+    assert_eq!(after.len(), before.len() - 1, "MRG-rebuild: the start did not make the merge");
+    assert_eq!((after[0].0.as_str(), serde_json::from_str::<Vec<String>>(&after[0].1).unwrap()), (before[0].0.as_str(), groups.concat()));
+    rig.rt().handle(Wake::Rebuild).unwrap();
+    assert_eq!(sets(&rig), after, "MRG-rebuild: a rebuild undid the merge");
 }
 
 /// The past games of the linked player, all of them the PC never saw.

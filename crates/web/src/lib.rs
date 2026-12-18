@@ -10,6 +10,9 @@ mod cloud;
 pub mod forget;
 pub mod host;
 pub mod index;
+pub mod move_key;
+#[cfg(test)]
+mod move_key_tests;
 mod keep;
 mod lab;
 #[cfg(test)]

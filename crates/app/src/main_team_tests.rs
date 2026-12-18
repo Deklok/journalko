@@ -40,6 +40,7 @@ impl Server for &Site {
         let body = match path {
             "link" => json!({ "key": "k", "riotId": "Ana#LAN" }),
             "lab" => json!({ "sure": true }),
+            "choices" => json!({ "choices": [] }),
             "main-team" => {
                 let told = body.get("team").map(|team| team.as_str().unwrap().to_string());
                 if self.status.get() == 0 && told.is_some() {

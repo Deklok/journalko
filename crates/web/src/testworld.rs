@@ -16,7 +16,7 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use crate::access::{to_base64url, Access};
-use crate::host::{Act, Host, PlayerCall, RiotAnswer, SigningKey};
+use crate::host::{Act, Host, PlayerCall, RiotAnswer, RiotKey, SigningKey};
 use crate::index::{self, SCHEMA};
 use crate::pace::{GateAnswer, GateAsk, KeyKind, Pace, Tries};
 use crate::player::Player;
@@ -25,6 +25,8 @@ use crate::site::Doors;
 use crate::sample::match_json;
 
 pub const NOW_S: i64 = 1_797_000_000;
+pub const PERSONAL_KEY: &str = "personal-key";
+pub const PRODUCTION_KEY: &str = "production-key";
 
 struct Woken(AtomicBool);
 
@@ -74,6 +76,8 @@ pub type Posted = (String, Vec<(String, String)>, Option<String>);
 pub struct Riot {
     /// Riot ID → exact player id.
     pub accounts: BTreeMap<String, String>,
+    /// The same, as the Production key gives them.
+    pub production: BTreeMap<String, String>,
     /// Each match's start, who is in it and its JSON.
     pub matches: BTreeMap<String, (i64, Vec<String>, String)>,
     /// Paths that hold this text answer this instead.
@@ -160,6 +164,8 @@ pub struct Inner {
     /// What the next statements on the index do; none left, and they answer at once.
     pub slow_index: RefCell<Vec<Slow>>,
     pub wipe_fails: Cell<bool>,
+    /// The next call to this player's journal fails.
+    pub call_fails: RefCell<Option<String>>,
     pub logged: RefCell<Vec<String>>,
     pub sign_in: RefCell<SignIn>,
     pub index: Connection,
@@ -170,6 +176,8 @@ pub struct Inner {
     paces: RefCell<HashMap<&'static str, Pace>>,
     /// `RIOT_KEY_KIND`.
     pub key_kind: Cell<KeyKind>,
+    pub riot_key: RefCell<String>,
+    pub riot_key_old: RefCell<Option<String>>,
     alarms: RefCell<BTreeMap<String, i64>>,
     journals: RefCell<HashMap<String, Rc<Connection>>>,
     players: RefCell<HashMap<String, Rc<Player<World>>>>,
@@ -200,6 +208,7 @@ impl World {
             while_dropping: RefCell::default(),
             slow_index: RefCell::default(),
             wipe_fails: Cell::default(),
+            call_fails: RefCell::default(),
             logged: RefCell::default(),
             sign_in: RefCell::default(),
             index,
@@ -207,6 +216,8 @@ impl World {
             drawn: Cell::default(),
             paces: RefCell::default(),
             key_kind: Cell::new(KeyKind::Personal),
+            riot_key: RefCell::new(PERSONAL_KEY.into()),
+            riot_key_old: RefCell::default(),
             alarms: RefCell::default(),
             journals: RefCell::default(),
             players: RefCell::default(),
@@ -360,8 +371,9 @@ impl World {
         rows.map(|row| row.unwrap()).collect()
     }
 
-    fn riot_answer(&self, path: &str) -> RiotAnswer {
+    fn riot_answer(&self, path: &str, key: &str) -> RiotAnswer {
         let riot = self.riot.borrow();
+        let accounts = if key == PRODUCTION_KEY { &riot.production } else { &riot.accounts };
         let answer = |status, body: String| RiotAnswer { status, retry_after_s: riot.retry_after_s, body };
         if let Some((_, status)) = riot.instead.iter().find(|(text, _)| path.contains(text)) {
             return answer(*status, "{}".into());
@@ -375,10 +387,10 @@ impl World {
         match parts[..] {
             ["riot", "account", "v1", "accounts", "by-riot-id", name, tag] => {
                 let riot_id = format!("{name}#{tag}");
-                riot.accounts.get(&riot_id).map_or(nothing, |puuid| account(&riot_id, puuid))
+                accounts.get(&riot_id).map_or(nothing, |puuid| account(&riot_id, puuid))
             }
             ["riot", "account", "v1", "accounts", "by-puuid", puuid] => {
-                riot.accounts.iter().find(|(_, known)| *known == puuid).map_or(nothing, |(riot_id, puuid)| account(riot_id, puuid))
+                accounts.iter().find(|(_, known)| *known == puuid).map_or(nothing, |(riot_id, puuid)| account(riot_id, puuid))
             }
             ["2xko", "match", "v1", "matches", "by-puuid", puuid, "ids"] => {
                 let query = |key: &str| path.split(['?', '&']).find_map(|p| p.strip_prefix(key)?.strip_prefix('='));
@@ -432,6 +444,9 @@ impl Host for World {
 
     async fn player(&self, call: PlayerCall) -> Result<serde_json::Value> {
         self.calls.borrow_mut().push(call.clone());
+        if self.call_fails.borrow_mut().take_if(|player| *player == call.player).is_some() {
+            return Err(StoreError::Other("the journal did not answer".into()));
+        }
         // One journal calls another: a future that could hold itself has to be boxed.
         Box::pin(self.object(&call.player).call(&call)).await
     }
@@ -449,13 +464,21 @@ impl Host for World {
         Ok(answer)
     }
 
-    async fn riot(&self, path: &str) -> Result<RiotAnswer> {
+    fn riot_key(&self, which: RiotKey) -> Option<String> {
+        match which {
+            RiotKey::Current => Some(self.riot_key.borrow().clone()),
+            RiotKey::Old => self.riot_key_old.borrow().clone(),
+        }
+    }
+
+    async fn riot(&self, path: &str, key: RiotKey) -> Result<RiotAnswer> {
+        let key = self.riot_key(key).ok_or_else(|| StoreError::Other("that Riot key is not set".into()))?;
         self.riot.borrow_mut().asked.push(path.to_string());
         let meanwhile = self.riot.borrow_mut().meanwhile.take();
         if let Some(meanwhile) = meanwhile {
             meanwhile(self);
         }
-        Ok(self.riot_answer(path))
+        Ok(self.riot_answer(path, &key))
     }
 
     async fn post_form(&self, url: &str, form: &[(&str, &str)], authorization: Option<&str>) -> Result<(u16, String)> {
@@ -549,6 +572,11 @@ impl Host for World {
             meanwhile(self);
         }
         self.kept.borrow_mut().retain(|id, _| !ids.contains(id));
+        Ok(())
+    }
+
+    async fn drop_every_match(&self) -> Result<()> {
+        self.kept.borrow_mut().clear();
         Ok(())
     }
 

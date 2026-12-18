@@ -439,8 +439,13 @@ impl Runtime {
         Ok(crate::startgg::newest_played_until(&*journal, now.0)?.is_some())
     }
 
-    /// Puts the bracket sets in the journal, if they are not there. A mark whose games are not one set any more goes.
+    /// Brings the journal to the player's merges and splits, then puts the bracket sets in it, if they are not there. A mark
+    /// whose games are not one set any more goes. Runs at every start and after every rebuild.
     fn put_marks(&mut self, now: LogTime) -> Result<()> {
+        let choices = journal_store::merges::all(self.state.db())?;
+        if journal_store::merges::bring(journal_of(&mut self.journal)?, &choices)? {
+            self.mark_changed();
+        }
         if crate::startgg::put_in(&self.state, journal_of(&mut self.journal)?, now.0)? {
             self.mark_changed();
         }

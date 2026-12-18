@@ -350,7 +350,7 @@ impl Reader {
     pub fn public_set(&self, choices: &Choices, who: &PublicNames, id: &str) -> Result<Option<PublicSet>> {
         let Some(set) = self.shared_set(choices, id)? else { return Ok(None) };
         let known = self.names_of(std::slice::from_ref(&set))?;
-        let SetDetail { series_id: _, account: _, started_at_ms, live: _, tiles, boards, notes, tourneys: _ } =
+        let SetDetail { series_id: _, account: _, started_at_ms, live: _, tiles, boards, notes, tourneys: _, merge_before: _, merge_after: _, played_as: _ } =
             set_detail(&set, &who.over(&set, &known), &self.roster, self.lang);
         let whole: Vec<&GameRecord> = scored(&set).into_iter().map(|(_, record)| record).collect();
         // The whole set's board, then one a game.

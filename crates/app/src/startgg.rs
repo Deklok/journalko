@@ -108,7 +108,7 @@ impl Place for Here<'_> {
             return Ok(Vec::new());
         }
         self.moved.set(true);
-        marks::put_in(&mut journal, marks)
+        marks::put_in(&mut journal, marks, &journal_store::merges::all(self.db())?)
     }
 }
 

@@ -117,6 +117,9 @@ pub struct SetTourney {
     pub series_key: String,
     pub round: String,
     pub url: String,
+    /// Only where the account played two or more events of this tournament: elsewhere it tells nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
 }
 
 /// A tournament series the player has sets of, by its newest edition's name.
@@ -278,6 +281,21 @@ pub struct SetDetail {
     pub notes: Vec<Option<String>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tourneys: Vec<SetTourney>,
+    /// The sets right before and after that Merge may join to this one (`merges::neighbour`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge_before: Option<MergeOffer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge_after: Option<MergeOffer>,
+    /// How many sets the game logged a merged set as; Split is offered with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub played_as: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeOffer {
+    pub series_id: String,
+    pub score: (u32, u32),
 }
 
 #[derive(Debug, Clone)]

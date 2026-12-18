@@ -49,14 +49,15 @@ pub async fn player_of(host: &impl Host, kind: Kind, code: &str) -> Result<Optio
 /// One page of `player`'s sets reported after `since_s`, newest first, and how many pages there are. More sets a page
 /// would pass what start.gg gives in one answer.
 pub async fn sets_since(host: &impl Host, kind: Kind, player: i64, since_s: i64, page: i64) -> Result<(Vec<BracketSet>, i64), Said> {
-    let query = "query($player: ID!, $since: Timestamp, $page: Int) { player(id: $player) { \
-        sets(page: $page, perPage: 12, filters: { updatedAfter: $since, state: [3] }) { pageInfo { totalPages } \
-        nodes { id startedAt completedAt fullRoundText \
-        slots { entrant { participants { gamerTag player { id } connectedAccounts } } standing { stats { score { value } } } } \
-        event { slug videogame { id } tournament { id name } } } } } }";
-    let data = ask(host, kind, query, json!({ "player": player, "since": since_s, "page": page })).await?;
+    let data = ask(host, kind, SETS_QUERY, json!({ "player": player, "since": since_s, "page": page })).await?;
     read_sets(&data, player)
 }
+
+const SETS_QUERY: &str = "query($player: ID!, $since: Timestamp, $page: Int) { player(id: $player) { \
+    sets(page: $page, perPage: 12, filters: { updatedAfter: $since, state: [3] }) { pageInfo { totalPages } \
+    nodes { id startedAt completedAt fullRoundText round phaseGroup { id } \
+    slots { entrant { participants { gamerTag player { id } connectedAccounts } } standing { stats { score { value } } } } \
+    event { id name slug videogame { id } tournament { id name } } } } } }";
 
 /// An answer's `data`, when it is one.
 pub fn data(body: &str) -> Result<Value, Said> {
@@ -97,6 +98,8 @@ fn bracket_set(node: Node, player: i64) -> Option<BracketSet> {
         lost: other.score()?,
         opponents,
         tourney: event.tournament.id,
+        round_no: node.round.as_ref().and_then(Value::as_i64),
+        phase_group: node.phase_group.as_ref().and_then(|group| group["id"].as_i64()),
     };
     Some(BracketSet {
         set,
@@ -104,6 +107,8 @@ fn bracket_set(node: Node, player: i64) -> Option<BracketSet> {
         tourney: event.tournament.name,
         round: node.full_round_text.unwrap_or_default(),
         url: format!("https://www.start.gg/{}/set/{}", event.slug, id),
+        event: event.name,
+        event_id: event.id.as_ref().and_then(Value::as_i64),
     })
 }
 
@@ -128,12 +133,17 @@ struct Node {
     started_at: Option<i64>,
     completed_at: Option<i64>,
     full_round_text: Option<String>,
+    // Values, not numbers: one of an odd shape must not drop the whole set.
+    round: Option<Value>,
+    phase_group: Option<Value>,
     slots: Vec<Slot>,
     event: Option<Event>,
 }
 
 #[derive(Deserialize)]
 struct Event {
+    id: Option<Value>,
+    name: Option<String>,
     slug: String,
     videogame: Numbered,
     tournament: Tournament,
@@ -219,10 +229,31 @@ mod tests {
     fn sgg_rule_a_bracket_set_is_read_from_the_players_side() {
         let set = read(vec![node(|_| ())]).pop().unwrap();
         let opponents = ["bobo".to_string()].into();
-        assert_eq!(set.set, Theirs { id: 900, called: Some(1_000), reported: 2_000, won: 2, lost: 1, opponents, tourney: 70 });
+        let theirs = Theirs { id: 900, called: Some(1_000), reported: 2_000, won: 2, lost: 1, opponents, tourney: 70, round_no: None, phase_group: None };
+        assert_eq!(set.set, theirs);
         assert_eq!((set.tourney.as_str(), set.series.name.as_str(), set.round.as_str()), ("Made Up Cup #7", "Made Up Cup", "Losers Round 3"));
         assert_eq!(set.url, "https://www.start.gg/tournament/made-up-cup-7/event/main/set/900");
         assert_eq!(read(vec![node(|n| n["startedAt"] = Value::Null)])[0].set.called, None);
+    }
+
+    #[test]
+    fn brk_event_the_event_round_number_and_phase_group_are_read_and_a_page_without_them_parses() {
+        let full = node(|n| {
+            n["round"] = json!(4);
+            n["phaseGroup"] = json!({ "id": 7 });
+            n["event"]["id"] = json!(3);
+            n["event"]["name"] = json!("Redemption Bracket");
+        });
+        let set = read(vec![full]).pop().expect("BRK-event: a set with the new fields was dropped");
+        assert_eq!((set.set.round_no, set.set.phase_group), (Some(4), Some(7)), "BRK-event: round number or phase group not read");
+        assert_eq!((set.event.as_deref(), set.event_id), (Some("Redemption Bracket"), Some(3)), "BRK-event: event not read");
+        let odd = node(|n| n["phaseGroup"] = json!({ "id": "preview_1" }));
+        assert_eq!(read(vec![odd]).len(), 1, "BRK-event: an odd phase group dropped the set");
+        let old = read(vec![node(|_| ())]).pop().expect("BRK-event: a page without the new fields was dropped");
+        assert_eq!((old.set.round_no, old.set.phase_group, old.event, old.event_id), (None, None, None, None), "BRK-event: a missing field is not None");
+        for field in ["event { id name", "round", "phaseGroup { id }"] {
+            assert!(SETS_QUERY.contains(field), "BRK-event: the query does not ask for {field}");
+        }
     }
 
     #[test]

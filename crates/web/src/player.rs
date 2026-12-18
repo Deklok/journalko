@@ -109,10 +109,21 @@ impl<H: Host> Player<H> {
                 self.startgg(ask)?;
                 self.me()
             }
+            Act::Merge { series, with } => {
+                self.merge(series, with.as_deref())?;
+                self.me()
+            }
+            Act::AppChoices { choices } => self.choices_of_app(choices),
             Act::Share(share) => self.share(share),
             Act::PastGames(ask) => self.past_games(ask).await,
             Act::Disconnect => self.leave(&call.player).await.map(|()| Value::Null),
             Act::Scrub { player, alias } => self.scrub(player, alias).await.map(|()| Value::Null),
+            Act::MovingOut => self.moving_out(),
+            Act::MovingIn { carry } => {
+                self.connect(&call.player).await?;
+                self.moving_in(carry.as_ref()).map(|()| Value::Null)
+            }
+            Act::MovedOut => self.moved_out().await.map(|()| Value::Null),
         }
     }
 
@@ -153,11 +164,13 @@ impl<H: Host> Player<H> {
 
     fn make_tables(&self) -> Result<()> {
         self.db.run_script(TABLES)?;
-        self.db.run_script(marks::TABLE)
+        self.db.run_script(marks::TABLE)?;
+        self.db.run_script(journal_store::merges::TABLE)?;
+        marks::add_event_columns(&*self.db)
     }
 
     /// Makes an empty journal for a player the index says is connected. Fails for any other.
-    async fn connect(&self, player: &str) -> Result<()> {
+    pub(crate) async fn connect(&self, player: &str) -> Result<()> {
         if self.alive()? {
             return Ok(());
         }

@@ -178,6 +178,12 @@ export async function notThisOne(bracketSet: number, undo = false): Promise<bool
   return WEB && (await import('../web/session.svelte')).press('startgg', undo ? { undo: bracketSet } : { remove: bracketSet });
 }
 
+// Merge pressed on a set with the one before or after it, or Split on a merged set (`withId` left out). Whether it was done.
+export async function mergeSets(seriesId: string, withId?: string): Promise<boolean> {
+  if (inApp()) return invoke('merge_sets', { seriesId, with: withId ?? null }).then(() => true, () => false);
+  return WEB && (await import('../web/session.svelte')).press('merge', withId ? { series: seriesId, with: withId } : { series: seriesId });
+}
+
 export function homeView(now: Date = new Date()): Promise<HomeView> {
   return view('home_view', { account, window: localDays(now) });
 }

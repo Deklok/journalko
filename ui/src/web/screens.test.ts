@@ -686,6 +686,18 @@ describe('TRN: a set from a tournament', () => {
     expect(body).toMatch(/<a href="https:\/\/www\.start\.gg\/tournament\/x\/event\/y\/set\/5" target="_blank" rel="noopener"/);
   });
 
+  it('MRG-offer: Merge with the set before or after, and Split on a merged set, under the bracket lines', () => {
+    const lines = (props: object) => both(SetTourneys, { tourneys: [], removed: [], onremove: none, onundo: none, ...props });
+    const before = { seriesId: 'a', score: [2, 1] };
+    const after = { seriesId: 'c', score: [0, 2] };
+    expect(lines({ mergeBefore: before, mergeAfter: after })).toEqual({
+      en: 'Merge with the 2-1 before\nMerge with the 0-2 after',
+      es: 'Unir con el 2-1 de antes\nUnir con el 0-2 de después',
+    });
+    expect(lines({ playedAs: 2 })).toEqual({ en: 'Played as 2 sets Split', es: 'Jugado como 2 sets Separar' });
+    expect(lines({})).toEqual({ en: '', es: '' });
+  });
+
   it('TRN-filter: the menu, with and without tournaments, beside My team on a phone', () => {
     const filters = (props = {}) => render(HistoryFilters, { props: { filter: {}, onfilter: none, showMine: false, onshowmine: none, roster: [], total: 3, ...props } }).body;
     const options = (body: string) => [...body.matchAll(/<option[^>]*value="([^"]*)"[^>]*>([^<]*)/g)].map((m) => `${m[1]}=${m[2].trim()}`).filter((option) => !/^=(Character|Personaje)$/.test(option));

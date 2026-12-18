@@ -8,6 +8,9 @@ pub mod journal;
 pub mod marks;
 #[cfg(test)]
 mod marks_tests;
+pub mod merges;
+#[cfg(test)]
+mod merges_tests;
 #[cfg(feature = "files")]
 pub mod past;
 #[cfg(feature = "files")]

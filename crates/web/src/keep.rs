@@ -117,11 +117,17 @@ impl<H: Host> Player<H> {
         pc::tell(&self.host, index::others(&self.host, player, None).await?, None).await;
         index::forget_pcs(&self.host, player).await?;
         index::let_go_of_all(&self.host, player).await?;
-        self.host.wipe().await?;
-        // Whatever began since it was told to leave read what was still there.
-        self.life.set(self.life.get() + 1);
+        self.wipe_journal().await?;
+        index::uncarry(&self.host, player).await?;
         // Last: while it is there, whoever finds it starts over.
         self.host.index("DELETE FROM players WHERE player = ?1 AND leaving = 1", this()).await.map(drop)
+    }
+
+    /// Deletes everything this journal stores. Whatever began since its life last moved on read what was still there.
+    pub(crate) async fn wipe_journal(&self) -> Result<()> {
+        self.host.wipe().await?;
+        self.life.set(self.life.get() + 1);
+        Ok(())
     }
 
     /// Takes a player who asked to be forgotten out of this journal; their matches now name them `alias`.

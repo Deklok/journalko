@@ -37,6 +37,11 @@ fn lobby_text(lobby: &Lobby) -> String {
     }
 }
 
+/// `refresh_set` from the records the journal keeps: after games moved between sets (`merges.rs`).
+pub(crate) fn refresh_stored(journal: &mut Journal, series: &SeriesId) -> Result<()> {
+    refresh_set(journal, series, &|j, id| j.stored_record(id))
+}
+
 /// Reads every recorded game of the set again and rewrites the score, the swaps and the lobby.
 fn refresh_set(journal: &mut Journal, series: &SeriesId, load: Load) -> Result<()> {
     let mut records = Vec::new();

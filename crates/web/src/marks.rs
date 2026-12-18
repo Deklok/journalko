@@ -4,6 +4,7 @@
 use journal_store::db::{Db, OptionalExtension};
 use journal_store::journal::TourneyRow;
 use journal_store::marks::{self, Homeless, Marks, Over, Place, Sets, Step};
+use journal_store::merges;
 use journal_store::{Result, StoreError};
 use serde_json::{json, Value};
 
@@ -52,7 +53,7 @@ impl<H: Host> Place for Player<H> {
         }
         let Some(mut journal) = self.journal() else { return Ok(Vec::new()) };
         self.changed()?;
-        marks::put_in(&mut journal, marks)
+        marks::put_in(&mut journal, marks, &merges::all(&*self.db)?)
     }
 }
 
@@ -75,6 +76,37 @@ impl<H: Host> Player<H> {
             Startgg::Remove { bracket_set } => marks.remove(*bracket_set),
             Startgg::Undo { bracket_set } => marks.undo(*bracket_set),
         }
+    }
+
+    /// Keeps the choice a Merge or Split press makes and brings the journal to it, with the marks put back after it. Nothing
+    /// is kept when the sets can't be merged or split any more (the journal moved since the page was drawn).
+    pub(crate) fn merge(&self, series: &str, with: Option<&str>) -> Result<()> {
+        if !self.alive()? {
+            return Ok(());
+        }
+        let now = merges::press_at(&*self.db, self.host.now_ms())?;
+        let choice = match with {
+            Some(with) => merges::to_merge(&*self.db, series, with, now),
+            None => merges::to_split(&*self.db, series, now),
+        }?;
+        let Some(choice) = choice else { return Ok(()) };
+        merges::add(&*self.db, &choice, false)?;
+        Marks(self).put_back()
+    }
+
+    /// Keeps what a linked app chose by hand and brings the journal to it. Answers every choice made by hand kept here.
+    pub(crate) fn choices_of_app(&self, told: &[merges::Choice]) -> Result<Value> {
+        if !self.alive()? {
+            return Ok(Value::Null);
+        }
+        let mut new = false;
+        for choice in told.iter().filter(|choice| choice.by == merges::By::Hand) {
+            new |= merges::add(&*self.db, choice, true)?;
+        }
+        if new {
+            Marks(self).put_back()?;
+        }
+        Ok(json!({ "choices": merges::to_send(&*self.db, true)? }))
     }
 
     /// At the first contact the profile here stays, if there is one. Later, what was done in the app counts.

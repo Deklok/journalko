@@ -16,6 +16,7 @@ use journal_store::views::{GroupedSet, Reader};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::choices::{self, Choices};
 use crate::main_team::{self, MainTeam, Played};
 use crate::runtime::{Clock, SystemClock};
 use crate::startgg::SHARED_WITH;
@@ -199,7 +200,7 @@ pub(crate) fn link(state: &mut StateDb, server: &impl Server, code: &str, secret
 pub(crate) fn unlink(state: &mut StateDb, server: Option<&impl Server>) -> Result<(), String> {
     let link = state.link().map_err(|e| store_error_text(&e))?;
     state.set_link(None, None).map_err(|e| store_error_text(&e))?;
-    for with_it in [SHARED_WITH, main_team::AGREED] {
+    for with_it in [SHARED_WITH, main_team::AGREED, choices::AGREED] {
         state.unset_setting(with_it).map_err(|e| store_error_text(&e))?;
     }
     let key = link.as_deref().and_then(Link::read).and_then(|link| link.key).and_then(|key| secret::open(&key));
@@ -346,6 +347,7 @@ pub(crate) struct Sending<S> {
     /// Sets went out since this was last asked.
     sent_sets: bool,
     pub(crate) main_team: MainTeam,
+    pub(crate) choices: Choices,
 }
 
 impl<S: Server> Sending<S> {
@@ -361,6 +363,7 @@ impl<S: Server> Sending<S> {
             failed: None,
             sent_sets: false,
             main_team: MainTeam::new(),
+            choices: Choices::new(),
         }
     }
 
@@ -385,6 +388,7 @@ impl<S: Server> Sending<S> {
     fn compare(&mut self, state: &mut StateDb, sets: &[GroupedSet], training: Training, played: Played, now: i64, still_linked: bool) -> Result<Option<i64>, Stop> {
         if still_linked {
             self.main_team.looked();
+            self.choices.looked();
         }
         let Some(text) = state.link()? else { return Ok(None) };
         let Some(link) = Link::read(&text) else { return Ok(None) };
@@ -417,7 +421,8 @@ impl<S: Server> Sending<S> {
         let proof = json!(own.iter().take(PROOF_SETS).map(|set| set.games[0]).collect::<Vec<&str>>());
         let next_lab = self.send_training(&mut to, &proof, training, &yours, now)?;
         let next_team = self.main_team.agree(&self.server, &mut to, &yours, played, now)?;
-        Ok(next.into_iter().chain(next_lab).chain(next_team).min())
+        let next_choices = self.choices.agree(&self.server, &mut to, now)?;
+        Ok(next.into_iter().chain(next_lab).chain(next_team).chain(next_choices).min())
     }
 
     /// Sends the training the server does not have yet, once it is sure whose it is. Answers like `look`.
@@ -510,7 +515,7 @@ impl<S: Server> Sending<S> {
             return Err(Stop::Replaced);
         }
         if !batch.is_empty() {
-            (self.sent_sets, self.main_team.ask) = (true, true);
+            (self.sent_sets, self.main_team.ask, self.choices.ask) = (true, true, true);
             applog::info(&format!("link: {} sets sent", batch.len()));
         }
         Ok(whose)
@@ -559,13 +564,14 @@ pub(crate) enum Wake {
 }
 
 /// Sends on a thread of its own. `on_change`: About has something new to say.
-/// `on_team`: the main team is the one picked on the web.
+/// `on_team`: the main team is the one picked on the web. `on_choices`: a merge or split made on the web is kept here.
 pub(crate) fn spawn(
     data: DataDir,
     server: impl Server + Send + 'static,
     on_change: impl Fn() + Send + 'static,
     on_sent: impl Fn() + Send + 'static,
     on_team: impl Fn() + Send + 'static,
+    on_choices: impl Fn() + Send + 'static,
 ) -> Handle<Wake> {
     worker::spawn("link", move |rx| {
         let (mut sending, mut shown, mut looked) = (Sending::new(server), None, false);
@@ -580,6 +586,9 @@ pub(crate) fn spawn(
             }
             if std::mem::take(&mut sending.main_team.taken) {
                 on_team();
+            }
+            if std::mem::take(&mut sending.choices.taken) {
+                on_choices();
             }
             let says = open_state(&data).ok().map(|state| info(state.as_ref(), true));
             if shown.is_some() && shown != says {
@@ -614,6 +623,7 @@ pub(crate) fn turn(sending: &mut Sending<impl Server>, data: &DataDir, now: i64,
     // The next turn does not know that the player looked.
     if still_linked && !matches!(sets, Ok(Some(_))) {
         sending.main_team.looked();
+        sending.choices.looked();
     }
     let Some(sets) = sets? else { return Ok(Some(now + MINUTE_MS)) };
     let training = |account: &str| read(data, |reader| reader.training_of(account));

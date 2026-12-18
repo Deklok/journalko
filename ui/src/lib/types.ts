@@ -175,7 +175,15 @@ export type SetDetail = {
   boards: (Board | null)[];
   notes: (string | null)[];
   tourneys?: SetTourney[];
+  // The sets right before and after that Merge may join to this one.
+  mergeBefore?: MergeOffer;
+  mergeAfter?: MergeOffer;
+  // How many sets the game logged a merged set as; Split is offered with it.
+  playedAs?: number;
 };
+
+// Mirrors MergeOffer in crates/store/src/views/mod.rs. `score`: that set's wins and losses.
+export type MergeOffer = { seriesId: string; score: [number, number] };
 
 // Start with Windows. Mirrors StartupView in crates/app/src/startup.rs (camelCase).
 export type StartupView = { available: boolean; on: boolean; notice: boolean };
@@ -343,5 +351,5 @@ export type TrainingWindow = { week: [number, number]; month: number[] };
 
 export type LobbyKind = 'casual' | 'private' | 'tournament';
 // `name` is the tournament's, `series` what its editions are called together.
-export type SetTourney = { bracketSet: number; name: string; series: string; seriesKey: string; round: string; url: string };
+export type SetTourney = { bracketSet: number; name: string; series: string; seriesKey: string; round: string; url: string; event?: string };
 export type SeriesName = { key: string; name: string };

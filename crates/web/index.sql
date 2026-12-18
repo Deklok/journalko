@@ -34,3 +34,8 @@ CREATE INDEX IF NOT EXISTS pc_sets_by_set ON pc_sets(player, set_id);
 -- A deletion asked for by player id, until it is done; then only the id's hash is kept.
 CREATE TABLE IF NOT EXISTS forget_requests(puuid TEXT PRIMARY KEY, asked_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS forgotten(id_hash TEXT PRIMARY KEY, done_at INTEGER NOT NULL);
+-- The site's own notes. `key`: the digest of the Riot key the stored player ids belong to. `move`: `running` while one run
+-- moves them to a new key's ids, since `at`.
+CREATE TABLE IF NOT EXISTS site(key TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL);
+-- Players whose ids moved to a new key and who have not signed in with Riot since: nothing of theirs is collected or shown.
+CREATE TABLE IF NOT EXISTS carried(player TEXT PRIMARY KEY, at INTEGER NOT NULL);

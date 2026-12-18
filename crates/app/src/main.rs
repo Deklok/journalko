@@ -9,6 +9,7 @@ mod folders;
 mod handover;
 mod lang;
 mod leftovers;
+mod choices;
 mod link;
 mod main_team;
 mod past_games;
@@ -115,7 +116,8 @@ fn main() {
             commands::startgg_info,
             commands::connect_startgg,
             commands::leave_startgg,
-            commands::mark_startgg
+            commands::mark_startgg,
+            commands::merge_sets
         ])
         .manage(handover::Handover::default())
         .setup(move |app| {
@@ -171,6 +173,7 @@ fn main() {
                     let (data, site) = (places.data.clone(), link::target(can_update));
                     if let Some(url) = site.clone() {
                         let (linked, sent, team) = (app.handle().clone(), app.handle().clone(), app.handle().clone());
+                        let chosen = app.handle().clone();
                         let on_change = move || {
                             commands::tell(&linked, "link-changed");
                             worker::poke(&linked, past_games::Wake::Linked);
@@ -180,7 +183,9 @@ fn main() {
                             worker::poke(&sent, past_games::Wake::Sent);
                         };
                         let on_team = move || commands::tell(&team, "journal-changed");
-                        app.manage(link::spawn(data.clone(), link::Site(url), on_change, on_sent, on_team));
+                        // The watcher brings the journal to the choices, and tells the window.
+                        let on_choices = move || commands::put_marks(&chosen);
+                        app.manage(link::spawn(data.clone(), link::Site(url), on_change, on_sent, on_team, on_choices));
                     }
                     let handle = app.handle().clone();
                     let changed = app.handle().clone();

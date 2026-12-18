@@ -10,6 +10,7 @@ use crate::access::{signed_in, Access, Denied, KeyCache};
 use crate::forget::{self, forget_all};
 use crate::host::{Act, Host, PlayerCall, Shows, Startgg};
 use crate::index::{self, person, Connected, Pc, Person, Public};
+use crate::move_key;
 use crate::pace::{GateAsk, Kind};
 use crate::pc;
 use crate::player::text;
@@ -92,7 +93,12 @@ pub async fn answer(host: &impl Host, doors: &Doors, keys: &KeyCache, ask: &Ask<
         Login::Riot => match looked_up(host, ask).await {
             Some(answered) => return answered,
             None => match rso::session(host, doors.rso.session_key.as_deref(), ask.cookie).await {
-                Ok(Some(session)) => Who::Riot(session),
+                // Nothing is written under an id that is about to change.
+                Ok(Some(session)) => match move_key::due(host).await {
+                    Ok(false) => Who::Riot(session),
+                    Ok(true) => return (Answer::error(503, "later"), None),
+                    Err(e) => return (Answer::error(503, "login check"), Some(e.to_string())),
+                },
                 Ok(None) => return (Answer::error(403, "login"), None),
                 Err(e) => return (Answer::error(503, "login check"), Some(e.to_string())),
             },
@@ -230,6 +236,10 @@ async fn routed(host: &impl Host, who: &Who, ask: &Ask<'_>) -> journal_store::Re
             Ok(ask) => Act::Startgg(ask),
             Err(refused) => return Ok(refused),
         },
+        "merge" => match said("series") {
+            Some(series) => Act::Merge { series, with: said("with") },
+            None => return Ok(Answer::error(400, "which set")),
+        },
         "import" => Act::Import,
         "pause" => Act::Pause,
         "continue" => Act::Continue,
@@ -357,6 +367,11 @@ async fn of_public(
 
 /// Everyone's new games, whoever is half gone, and whoever asked to be forgotten.
 pub async fn every_half_hour(host: &impl Host) -> journal_store::Result<()> {
+    // Nobody's games are asked for under ids that are about to change.
+    move_key::mark(host).await?;
+    if move_key::due(host).await? {
+        return move_key::run(host).await;
+    }
     for (player, leaving) in index::players(host).await? {
         let act = if leaving { Act::Disconnect } else { Act::Poll };
         if let Err(e) = host.player(PlayerCall { player, act }).await {

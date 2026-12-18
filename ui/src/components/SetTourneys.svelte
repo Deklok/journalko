@@ -1,16 +1,37 @@
 <script lang="ts">
   import { t } from '../lib/i18n/lang.svelte';
   import { roundOf } from '../lib/tourneys';
-  import type { SetTourney } from '../lib/types';
+  import type { MergeOffer, SetTourney } from '../lib/types';
   import Mode from './Mode.svelte';
 
-  // Each bracket set a set was. `removed`: those just taken off it, which can be put back.
+  // Each bracket set a set was. `removed`: those just taken off it, which can be put back. Under them, the sets Merge may
+  // join to this one (`onmerge` with that set's id) and, for a merged set, Split (`onmerge` with none).
   let {
     tourneys,
     removed,
     onremove,
     onundo,
-  }: { tourneys: SetTourney[]; removed: number[]; onremove: (bracketSet: number) => void; onundo: (bracketSet: number) => void } = $props();
+    mergeBefore,
+    mergeAfter,
+    playedAs,
+    onmerge = () => {},
+  }: {
+    tourneys: SetTourney[];
+    removed: number[];
+    onremove: (bracketSet: number) => void;
+    onundo: (bracketSet: number) => void;
+    mergeBefore?: MergeOffer;
+    mergeAfter?: MergeOffer;
+    playedAs?: number;
+    onmerge?: (withId?: string) => void;
+  } = $props();
+
+  let offers = $derived(
+    [
+      mergeBefore && { offer: mergeBefore, after: false },
+      mergeAfter && { offer: mergeAfter, after: true },
+    ].filter((one) => !!one),
+  );
 </script>
 
 {#each tourneys as one (one.bracketSet)}
@@ -25,6 +46,17 @@
     {/if}
   </div>
 {/each}
+{#if playedAs}
+  <div class="line plain">
+    <span class="gone">{t().playedAs(playedAs)}</span>
+    <button onclick={() => onmerge()}>{t().split}</button>
+  </div>
+{/if}
+{#each offers as { offer, after } (offer.seriesId)}
+  <div class="line plain">
+    <button onclick={() => onmerge(offer.seriesId)}>{t().mergeWith(offer.score.join('-'), after)}</button>
+  </div>
+{/each}
 
 <style>
   .line {
@@ -37,6 +69,10 @@
   }
   .line + .line {
     margin-top: 2px;
+  }
+  .line.plain {
+    border-left-color: var(--line);
+    background: var(--panel2);
   }
   a {
     min-width: 0;

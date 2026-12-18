@@ -163,13 +163,15 @@ impl Pc {
     fn reported(&self, id: i64, at: i64, rival: &str, results: &str) {
         let wins = results.matches('w').count() as i64;
         let opponents: BTreeSet<String> = [rival.to_lowercase()].into();
-        let set = Theirs { id, called: None, reported: at / 1000, won: wins, lost: results.len() as i64 - wins, opponents, tourney: 9 };
+        let set = Theirs { id, called: None, reported: at / 1000, won: wins, lost: results.len() as i64 - wins, opponents, tourney: 9, round_no: None, phase_group: None };
         let bracket = BracketSet {
             set,
             series: Series { key: "cup".into(), name: "Cup".into() },
             tourney: "Cup #9".into(),
             round: "Winners Round 1".into(),
             url: format!("https://www.start.gg/tournament/cup-9/event/main/set/{id}"),
+            event: None,
+            event_id: None,
         };
         self.site.sets.borrow_mut().insert(0, bracket);
     }
@@ -301,6 +303,21 @@ fn sgg_rest_the_app_reads_twenty_pages_before_a_minutes_rest() {
     assert_eq!((pc.site.asked().last().unwrap()["page"].clone(), pc.marks().len()), (json!(20), 0));
     pc.turn(at);
     assert_eq!((pc.site.asked()[0]["page"].clone(), pc.marks()), (json!(21), vec!["s0 100".to_string()]));
+}
+
+#[test]
+fn mrg_before_mark_a_look_on_windows_makes_two_lobbies_one_marked_set() {
+    let pc = Pc::new();
+    let start = now() - 3 * DAY_MS;
+    pc.plays("a", start, "Bo", "wlw", true);
+    pc.plays("b", start + 20 * MINUTE_MS, "Bo", "wl", true);
+    pc.reported(1, start + 31 * MINUTE_MS, "Bo", "wwwll");
+    pc.connect();
+    pc.turn(now());
+    assert_eq!(pc.marks(), ["a0 1"], "MRG-before-mark: the bracket set over both lobbies is not on one set on Windows");
+    let db = Reader::open_whole(&pc.data.journal_db()).unwrap().unwrap();
+    let sets: Vec<String> = db.rows("SELECT series_id FROM sets", [], |r| r.get(0)).unwrap();
+    assert_eq!(sets, ["a0"]);
 }
 
 #[test]

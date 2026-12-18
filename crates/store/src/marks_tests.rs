@@ -48,7 +48,7 @@ impl Place for Here {
         marks::over_since(&*self.db, "(SELECT puuid AS player, name, 0 AS asked_at FROM names)", from, self.now.get() - UNCLOSED_MS)
     }
     fn put(&self, marks: &[TourneyRow]) -> Result<Vec<Homeless>> {
-        marks::put_in(&mut self.journal(), marks)
+        marks::put_in(&mut self.journal(), marks, &crate::merges::all(&*self.db)?)
     }
 }
 
@@ -59,6 +59,7 @@ impl Here {
         let mut j = Journal::create_over(Rc::clone(&db) as Rc<dyn Db>).unwrap();
         j.put_name("opp1", "Bo#LAN", journal_core::ids::LogTime(0)).unwrap();
         db.execute_batch(marks::TABLE).unwrap();
+        db.execute_batch(crate::merges::TABLE).unwrap();
         let here = Here { now: Cell::new(now), db, notes: RefCell::default(), seen: RefCell::default() };
         Marks(&here).connect("a1b2c3d4", 77).unwrap();
         here
@@ -114,11 +115,13 @@ impl Here {
 fn theirs(id: i64, at: i64, (won, lost): (i64, i64), rival: &str) -> BracketSet {
     let opponents: BTreeSet<String> = [rival.to_string()].into();
     BracketSet {
-        set: Theirs { id, called: Some(at / 1000 - 900), reported: at / 1000, won, lost, opponents, tourney: 7 },
+        set: Theirs { id, called: Some(at / 1000 - 900), reported: at / 1000, won, lost, opponents, tourney: 7, round_no: None, phase_group: None },
         series: Series { key: "cup".into(), name: "Cup".into() },
         tourney: "Cup #7".into(),
         round: "Winners Round 1".into(),
         url: format!("https://www.start.gg/tournament/cup-7/event/main/set/{id}"),
+        event: None,
+        event_id: None,
     }
 }
 
@@ -138,6 +141,20 @@ fn a_week_later() -> Here {
     let here = Here::new(T + 7 * DAY);
     here.plays("a", T, "ww", true);
     here
+}
+
+#[test]
+fn brk_event_kept_a_kept_mark_whose_opponent_was_renamed_takes_the_event() {
+    let here = a_week_later();
+    here.look(&[theirs(1, T + 3 * MIN, (2, 0), "bo")]);
+    assert_eq!(here.marked(), ["a 1"]);
+    let renamed = BracketSet { event: Some("Redemption Bracket".into()), event_id: Some(3), ..theirs(1, T + 3 * MIN, (2, 0), "someone") };
+    here.notes.borrow_mut().remove("startgg_rule");
+    here.look(&[renamed]);
+    assert_eq!(here.marked(), ["a 1"], "the renamed opponent's mark is kept");
+    let db: &dyn Db = &*here.db;
+    let event: (Option<String>, Option<i64>) = db.query_row("SELECT event, event_id FROM set_tourney", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(event, (Some("Redemption Bracket".into()), Some(3)), "BRK-event-kept: the kept mark did not take the event");
 }
 
 #[test]
@@ -357,4 +374,76 @@ fn wsg_again_a_mark_whose_games_are_no_longer_one_set_is_looked_for_again() {
     assert_eq!((here.marked().len(), here.next()), (0, Some(0)));
     here.look(&[theirs(2, T + 4 * MIN, (2, 1), "bo")]);
     assert_eq!(here.marked(), ["a 2"]);
+}
+
+// --- one bracket set over two lobbies ---------------------------------------------------------------------------------
+
+/// Two lobbies against Bo, 2-1 then 1-1, that start.gg reports as one 3-2, after a look.
+fn two_lobbies() -> Here {
+    let here = Here::new(T + 7 * DAY);
+    here.plays("a", T, "wlw", true);
+    here.plays("b", T + 4 * MIN, "wl", true);
+    here.look(&[theirs(1, T + 8 * MIN, (3, 2), "bo")]);
+    here
+}
+
+/// Every set's id and games, and every choice kept: by whom, what, and its groups.
+fn sets_and_choices(here: &Here) -> (Vec<String>, Vec<String>) {
+    let db: &dyn Db = &*here.db;
+    let sets = db.rows("SELECT series_id || ':' || (SELECT count(*) FROM games g WHERE g.series_id = s.series_id) FROM sets s ORDER BY started_at", [], |r| r.get(0)).unwrap();
+    let choices = crate::merges::all(db).unwrap().iter().map(|c| format!("{:?} {:?} {:?}", c.by, c.kind, c.groups)).collect();
+    (sets, choices)
+}
+
+#[test]
+fn mrg_before_mark_a_look_merges_the_lobbies_one_bracket_set_covers_and_marks_the_set() {
+    let here = two_lobbies();
+    assert_eq!(here.marked(), ["a 1"], "MRG-before-mark: the bracket set over both lobbies is not on the merged set");
+    let merge = r#"Startgg Merge [["a0", "a1", "a2"], ["b0", "b1"]]"#;
+    assert_eq!(sets_and_choices(&here), (vec!["a:5".to_string()], vec![merge.to_string()]), "MRG-before-mark: not one set by start.gg's merge");
+    here.notes.borrow_mut().remove("startgg_rule");
+    here.look(&[theirs(1, T + 8 * MIN, (3, 2), "bo")]);
+    assert_eq!((here.marked(), sets_and_choices(&here).1.len()), (vec!["a 1".to_string()], 1), "a look again changes nothing");
+}
+
+#[test]
+fn mrg_split_sticks_a_split_start_gg_merge_is_not_made_again() {
+    let here = two_lobbies();
+    let db: &dyn Db = &*here.db;
+    let groups = vec![vec!["a0".into(), "a1".into(), "a2".into()], vec!["b0".into(), "b1".into()]];
+    let at = crate::merges::press_at(db, here.now.get()).unwrap();
+    let split = crate::merges::Choice { at, kind: crate::merges::Kind::Split, by: crate::merges::By::Hand, groups };
+    crate::merges::add(db, &split, false).unwrap();
+    Marks(&here).put_back().unwrap();
+    here.notes.borrow_mut().remove("startgg_rule");
+    here.look(&[theirs(1, T + 8 * MIN, (3, 2), "bo")]);
+    let (sets, choices) = sets_and_choices(&here);
+    assert_eq!((here.marked(), sets, choices.len()), (vec![], vec!["a:3".to_string(), "b:2".to_string()], 2), "MRG-split-sticks: the split lobbies are merged or marked again");
+}
+
+#[test]
+fn mrg_before_mark_a_set_merged_by_hand_is_not_merged_again_by_start_gg() {
+    let here = Here::new(T + 7 * DAY);
+    here.plays("a", T, "w", true);
+    here.plays("b", T + 3 * MIN, "wl", true);
+    here.plays("c", T + 7 * MIN, "w", true);
+    let db: &dyn Db = &*here.db;
+    let groups = vec![vec!["a0".into()], vec!["b0".into(), "b1".into()]];
+    crate::merges::add(db, &crate::merges::Choice { at: 1, kind: crate::merges::Kind::Merge, by: crate::merges::By::Hand, groups }, false).unwrap();
+    Marks(&here).put_back().unwrap();
+    // One bracket set over all three lobbies: the merged 2-1 and the 1-0 after it add up.
+    here.look(&[theirs(1, T + 10 * MIN, (3, 1), "bo")]);
+    let (sets, choices) = sets_and_choices(&here);
+    assert_eq!((here.marked(), sets, choices.len()), (vec![], vec!["a:3".to_string(), "c:1".to_string()], 1), "MRG-before-mark: start.gg undid the merge by hand");
+}
+
+#[test]
+fn mrg_before_mark_two_accounts_lobbies_are_never_merged_by_start_gg() {
+    let here = Here::new(T + 7 * DAY);
+    here.plays("a", T, "wlw", true);
+    here.plays("b", T + 4 * MIN, "wl", true);
+    let db: &dyn Db = &*here.db;
+    db.execute("UPDATE sets SET account = 'smurf' WHERE series_id = 'b'", []).unwrap();
+    here.look(&[theirs(1, T + 8 * MIN, (3, 2), "bo")]);
+    assert_eq!(sets_and_choices(&here).1, Vec::<String>::new(), "MRG-before-mark: start.gg merged two accounts' sets");
 }
