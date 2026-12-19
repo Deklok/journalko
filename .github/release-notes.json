@@ -1,4 +1,8 @@
 {
+  "1.5.0": {
+    "en": "Fixed: opening JournalKO with the game already running now tracks the whole session, in any region. Games it missed get one more try.",
+    "es": "Arreglado: con el juego ya abierto, JournalKO registra toda la sesión, en cualquier región. Las partidas sin stats tienen otro intento."
+  },
   "1.4.0": {
     "en": "New: Merge and Split for sets played as two lobbies. Tournament sets show their event, and a Grand Final reset is marked right away.",
     "es": "Nuevo: une o separa sets jugados en dos lobbies. Los sets de torneo muestran su evento y el reset de la Grand Final se marca al instante."

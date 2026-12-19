@@ -176,8 +176,8 @@ fn a_client_that_is_present_but_not_answering_is_retried_once_a_minute() {
     let mut turn = rig.rt().handle(Wake::Timer).unwrap();
     loop {
         events.extend(std::mem::take(&mut turn.events));
-        if let Some(FetchOrder { game, region }) = turn.start_fetch.take() {
-            let result = rig.riot.fetch_summary(&game, region.as_ref());
+        if let Some(FetchOrder { game, region, retry }) = turn.start_fetch.take() {
+            let result = rig.riot.fetch_summary(&game, region.as_ref(), retry);
             turn = rig.rt().handle(Wake::FetchDone { game, result }).unwrap();
             // The attempt was given back and is not retried in this same turn.
             assert_ne!(turn.status, Status::Fetching);
@@ -204,8 +204,8 @@ fn a_client_that_is_present_but_not_answering_is_retried_once_a_minute() {
     turn = rig.rt().handle(Wake::Timer).unwrap();
     loop {
         events.extend(std::mem::take(&mut turn.events));
-        if let Some(FetchOrder { game, region }) = turn.start_fetch.take() {
-            let result = rig.riot.fetch_summary(&game, region.as_ref());
+        if let Some(FetchOrder { game, region, retry }) = turn.start_fetch.take() {
+            let result = rig.riot.fetch_summary(&game, region.as_ref(), retry);
             turn = rig.rt().handle(Wake::FetchDone { game, result }).unwrap();
         } else {
             break;
@@ -338,7 +338,7 @@ fn only_one_fetch_runs_at_a_time() {
         assert_eq!(turn.start_fetch, None, "a second fetch started while one is in flight");
         assert_eq!(turn.status, Status::Fetching);
     }
-    let result = rig.riot.fetch_summary(&game, None);
+    let result = rig.riot.fetch_summary(&game, None, false);
     let next = rig.rt().handle(Wake::FetchDone { game: game.clone(), result }).unwrap();
     let second = next.start_fetch.expect("the next game starts after the first finished").game;
     assert_ne!(second, game);
@@ -854,7 +854,7 @@ fn status_follows_what_is_happening() {
     let turn = rig.rt().handle(Wake::Timer).unwrap();
     assert_eq!(turn.status, Status::Fetching);
     let game = turn.start_fetch.clone().unwrap().game;
-    let result = rig.riot.fetch_summary(&game, None);
+    let result = rig.riot.fetch_summary(&game, None, false);
     let turn = rig.rt().handle(Wake::FetchDone { game, result }).unwrap();
     assert_eq!(turn.status, Status::GameRunning);
 
@@ -1213,14 +1213,27 @@ fn pst_playing_the_recount_waits_for_the_game_to_end() {
 }
 
 #[test]
-fn gvs_old_a_jobless_game_ended_days_ago_settles_log_only_with_no_request() {
+fn gvs_old_a_jobless_game_ended_days_ago_gets_one_last_try_at_once() {
     let (mut rig, lost) = rig_with_a_jobless_pending_game();
     rig.clock.set(LogTime(lost.ended_at.0 + 3 * 86_400_000));
     rig.restart();
     rig.drive_for(3_600_000);
-    assert_eq!(rig.riot.total_calls(), 0, "GVS-old: a game past the 24 h limit was looked up");
-    assert_eq!(rig.jobs()[0].state, FetchState::GaveUp(GiveUp::TooOld));
+    assert_eq!(rig.riot.total_calls(), 1, "GVS-old: a game past the 24 h limit gets one last try, at this start");
+    assert_eq!(rig.jobs()[0].state, FetchState::Done);
+    assert!(rig.report().contains("pending: 0  log-only: 0"), "{}", rig.report());
+    // When Riot no longer serves it, that one try ends it: log-only, never asked again.
+    let (mut rig, lost) = rig_with_a_jobless_pending_game();
+    rig.riot.set_answer(Some(Outcome::NotPublished));
+    rig.clock.set(LogTime(lost.ended_at.0 + 3 * 86_400_000));
+    rig.restart();
+    rig.drive_for(3_600_000);
+    assert_eq!(rig.riot.total_calls(), 1, "GVS-old");
+    assert_eq!(rig.jobs()[0].state, FetchState::GaveUp(GiveUp::OutOfAttempts));
     assert!(rig.report().contains("pending: 0  log-only: 1"), "{}", rig.report());
+    rig.kill();
+    rig.restart();
+    rig.drive_for(3_600_000);
+    assert_eq!(rig.riot.total_calls(), 1, "GVS-old: never asked again");
 }
 
 #[test]
@@ -1499,17 +1512,38 @@ fn a_run_without_a_region_line_fetches_with_none() {
     assert_eq!(regions_asked(&rig), vec![None]);
 }
 
-#[test]
-fn a_run_joined_late_fetches_the_way_0_9_0_does() {
-    let game = one_game();
+/// The game wrote `lines` before the app started; the app starts at `at` while `Lion.log` is fresh.
+fn start_late(lines: &[String], at: LogTime) -> Rig {
     let mut rig = Rig::unstarted(served());
-    // The game is already running when the app starts: its first look at the log starts at the
-    // end, so it never reads the region line.
-    rig.game.append(&[region_line("eu", &game[0])]);
+    rig.game.append(lines);
+    rig.clock.set(at);
     rig.restart();
-    rig.play_all(&game);
-    assert_eq!(rig.jobs()[0].region, None);
-    assert_eq!(regions_asked(&rig), vec![None]);
+    rig
+}
+
+#[test]
+fn late_region_an_app_started_mid_session_fetches_with_the_sessions_region() {
+    let lines = with_region("eu");
+    let mut rig = start_late(&lines, last_time(&lines));
+    rig.drive_until(finish_time(&lines));
+    let regions = rig.jobs().into_iter().map(|j| j.region).collect::<Vec<_>>();
+    assert_eq!(regions, vec![Some(region_key("eu"))], "LATE-region");
+    assert_eq!(regions_asked(&rig), vec![Some("eu".to_string())], "LATE-region");
+}
+
+#[test]
+fn late_catchup_games_played_before_the_app_started_are_recorded_and_fetched_once() {
+    let lines = fixture_lines(A);
+    let (want, clean) = uninterrupted(&lines);
+    let mut rig = start_late(&lines, LogTime(last_time(&lines).0 + 300_000));
+    rig.drive_until(finish_time(&lines));
+    let games = |rig: &Rig| rig.jobs().into_iter().map(|j| j.game).collect::<Vec<_>>();
+    assert_eq!(games(&rig), games(&clean), "LATE-catchup: the same games want a lookup as when the app was open");
+    for job in rig.jobs() {
+        assert_eq!(job.state, FetchState::Done, "LATE-catchup");
+        assert_eq!(rig.riot.calls_for(&job.game), 1, "LATE-catchup");
+    }
+    assert_eq!(rig.report(), want, "LATE-catchup");
 }
 
 #[test]
@@ -1565,8 +1599,8 @@ fn events_of(rig: &mut Rig, lines: &[String]) -> Vec<Event> {
     let mut turn = rig.rt().handle(Wake::Log).unwrap();
     loop {
         events.extend(std::mem::take(&mut turn.events));
-        if let Some(FetchOrder { game, region }) = turn.start_fetch.take() {
-            let result = rig.riot.fetch_summary(&game, region.as_ref());
+        if let Some(FetchOrder { game, region, retry }) = turn.start_fetch.take() {
+            let result = rig.riot.fetch_summary(&game, region.as_ref(), retry);
             turn = rig.rt().handle(Wake::FetchDone { game, result }).unwrap();
         } else if turn.next_wake.0 <= end {
             rig.clock.advance_to(turn.next_wake);
@@ -1657,6 +1691,22 @@ fn a_player_line_names_the_runs_account_and_never_adds_an_identity() {
 }
 
 #[test]
+fn late_player_a_session_read_at_start_takes_its_first_player_line() {
+    let game = one_game();
+    let lines = vec![player_line(FIXTURE_SELF, &game[0]), player_line(OTHER_PLAYER, &game[0])];
+    let mut rig = Rig::unstarted(served());
+    rig.riot.set_client(false);
+    rig.game.append(&lines);
+    rig.restart();
+    assert_eq!(run_accounts(&rig), [FIXTURE_SELF], "LATE-player");
+    let stored = std::fs::read_dir(rig.places.data.logs())
+        .unwrap()
+        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+        .collect::<String>();
+    assert!(stored.contains(FIXTURE_SELF) && !stored.contains(OTHER_PLAYER), "LATE-player: only the first player line is on disk");
+}
+
+#[test]
 fn a_fetched_summary_outranks_the_player_line() {
     let game = one_game();
     let mut lines = vec![player_line(OTHER_PLAYER, &game[0])];
@@ -1694,7 +1744,7 @@ fn nudge_gaveup_a_live_fetch_that_riot_refuses_notes_its_reason() {
     let mut rig = Rig::new(served());
     rig.riot.set_answer(Some(Outcome::UnsupportedRegion));
     rig.play_all(&lines);
-    assert_eq!(rig.trouble().as_deref(), Some("Riot's service has no stats for your region"));
+    assert_eq!(rig.trouble().as_deref(), Some("the app couldn't find where to look up a game"));
     let mut rig = Rig::new(served());
     rig.riot.set_answer(Some(Outcome::Rejected(403)));
     rig.play_all(&lines);
@@ -1752,11 +1802,202 @@ fn nudge_quiet_normal_give_ups_note_nothing() {
     rig.rt().handle(Wake::Log).unwrap();
     assert_eq!(rig.jobs()[0].state, FetchState::GaveUp(GiveUp::TooOld));
     assert_eq!(rig.trouble(), None, "NUDGE-quiet: too old noted trouble");
-    // A gvs game with no job, settled log-only at start.
+    // A gvs game with no job whose one last try Riot no longer answers: log-only.
     let (mut rig, lost) = rig_with_a_jobless_pending_game();
+    rig.riot.set_answer(Some(Outcome::NotPublished));
     rig.clock.set(LogTime(lost.ended_at.0 + 3 * 86_400_000));
     rig.restart();
     rig.drive_for(3_600_000);
     assert!(rig.report().contains("log-only: 1"), "{}", rig.report());
     assert_eq!(rig.trouble(), None, "NUDGE-quiet: a log-only gvs game noted trouble");
+}
+
+// ---- last tries for games given up ----------------------------------------------------------
+
+const DAY_MS: i64 = 86_400_000;
+
+/// `lines` played with Riot answering `why` to the live attempt, so the game is given up; then the
+/// app is closed, the strip is forgotten and Riot answers normally again.
+fn given_up(lines: &[String], why: Outcome) -> (Rig, GameId) {
+    let mut rig = Rig::new(served());
+    rig.riot.set_answer(Some(why));
+    rig.play_all(lines);
+    let job = rig.jobs().remove(0);
+    assert!(matches!(job.state, FetchState::GaveUp(_)), "{:?}", job.state);
+    rig.forget_trouble();
+    rig.kill();
+    rig.riot.set_answer(None);
+    (rig, job.game)
+}
+
+/// Starts the app `days` after the last line and drives until every attempt is answered.
+fn start_after(rig: &mut Rig, lines: &[String], days: i64) {
+    rig.clock.set(LogTime(last_time(lines).0 + days * DAY_MS));
+    rig.restart();
+    rig.drive_for(600_000);
+}
+
+fn is_candidate(rig: &Rig, game: &GameId) -> bool {
+    StateDb::open(&rig.places.data.state_db()).unwrap().retry_candidates().unwrap().iter().any(|(job, _)| job.game == *game)
+}
+
+#[test]
+fn retry_once_a_region_give_up_gets_one_more_attempt_and_never_another() {
+    let lines = one_game();
+    let (mut rig, game) = given_up(&lines, Outcome::UnsupportedRegion);
+    assert_eq!(rig.riot.calls_for(&game), 1);
+    rig.riot.set_answer(Some(Outcome::NotPublished));
+    rig.riot.set_client_answer(Some("EUW1"));
+    start_after(&mut rig, &lines, 3);
+    assert_eq!(rig.riot.calls_for(&game), 2, "RETRY-once");
+    assert_eq!(rig.jobs()[0].state, FetchState::GaveUp(GiveUp::OutOfAttempts), "RETRY-once");
+    assert!(!is_candidate(&rig, &game), "RETRY-once");
+    rig.kill();
+    start_after(&mut rig, &lines, 4);
+    assert_eq!(rig.riot.calls_for(&game), 2, "RETRY-once: the next start sends none");
+}
+
+#[test]
+fn retry_once_a_start_with_nothing_to_retry_says_so_once() {
+    let mut rig = Rig::new(served());
+    assert!(rig.turn().events.contains(&Event::RetryRound { games: 0, saved: 0 }));
+    let turn = rig.rt().handle(Wake::Timer).unwrap();
+    assert!(!turn.events.iter().any(|e| matches!(e, Event::RetryRound { .. })));
+}
+
+#[test]
+fn retry_once_a_retry_riot_serves_gets_its_stats_and_one_log_line() {
+    let lines = one_game();
+    let (mut rig, game) = given_up(&lines, Outcome::UnsupportedRegion);
+    rig.clock.set(LogTime(last_time(&lines).0 + 3 * DAY_MS));
+    rig.restart();
+    let order = rig.turn().start_fetch.clone().expect("the retry starts at once");
+    assert_eq!((&order.game, order.retry), (&game, true));
+    assert!(!rig.turn().events.iter().any(|e| matches!(e, Event::RetryRound { .. })), "not before it is answered");
+    let result = rig.riot.fetch_summary(&order.game, order.region.as_ref(), order.retry);
+    let turn = rig.rt().handle(Wake::FetchDone { game: order.game, result }).unwrap();
+    assert!(turn.events.contains(&Event::RetryRound { games: 1, saved: 1 }), "{:?}", turn.events);
+    assert_eq!(rig.jobs()[0].state, FetchState::Done);
+    assert!(Journal::open(&rig.places.data.journal_db()).unwrap().unwrap().is_recorded(&game).unwrap());
+}
+
+#[test]
+fn retry_filled_a_game_the_journal_already_has_stats_for_sends_nothing() {
+    let lines = one_game();
+    let (mut rig, game) = given_up(&lines, Outcome::UnsupportedRegion);
+    let mut journal = Journal::open(&rig.places.data.journal_db()).unwrap().unwrap();
+    journal.set_summary_state(&game, journal_store::journal::SummaryState::Recorded).unwrap();
+    drop(journal);
+    start_after(&mut rig, &lines, 3);
+    assert_eq!(rig.riot.calls_for(&game), 1, "RETRY-filled");
+}
+
+#[test]
+fn retry_noclient_a_retry_the_client_does_not_answer_is_tried_at_the_next_start() {
+    let lines = one_game();
+    let (mut rig, game) = given_up(&lines, Outcome::UnsupportedRegion);
+    rig.riot.set_silent(true);
+    start_after(&mut rig, &lines, 3);
+    assert_eq!(rig.riot.calls_for(&game), 2);
+    assert_eq!(rig.jobs()[0].state, FetchState::GaveUp(GiveUp::Region), "RETRY-noclient: back to its give-up");
+    assert!(is_candidate(&rig, &game), "RETRY-noclient");
+    rig.kill();
+    rig.riot.set_silent(false);
+    start_after(&mut rig, &lines, 4);
+    assert_eq!((rig.riot.calls_for(&game), &rig.jobs()[0].state), (3, &FetchState::Done), "RETRY-noclient");
+}
+
+#[test]
+fn retry_live_first_a_live_job_due_at_the_same_moment_goes_first() {
+    let lines = fixture_lines(A);
+    let wanted: Vec<usize> = story_lines(&lines)
+        .into_iter()
+        .filter(|(_, stories)| stories.iter().any(|s| is_fetch_wanted(&s.kind)))
+        .map(|(i, _)| i)
+        .collect();
+    let (first, second) = (wanted[0], wanted[1]);
+    let (mut rig, old) = given_up(&lines[..=first], Outcome::UnsupportedRegion);
+    rig.game.append(&lines[first + 1..=second]);
+    rig.clock.set(LogTime(time_of(&lines[second]).0 + 15_000));
+    rig.restart();
+    let order = rig.turn().start_fetch.clone().expect("an attempt starts");
+    assert!(order.game != old && !order.retry, "RETRY-live-first: {order:?}");
+    rig.drive_for(600_000);
+    assert_eq!(rig.riot.calls_for(&old), 2, "the retry follows the live attempt");
+}
+
+#[test]
+fn retry_account_a_retry_with_a_region_waits_while_the_client_routes_elsewhere() {
+    let lines = with_region("am");
+    let (mut rig, game) = given_up(&lines, Outcome::UnsupportedRegion);
+    rig.riot.set_client_answer(Some("EUW1"));
+    start_after(&mut rig, &lines, 3);
+    assert_eq!(rig.riot.calls_for(&game), 1, "RETRY-account: nothing sent for another server");
+    assert!(is_candidate(&rig, &game), "RETRY-account: {:?}", rig.jobs()[0].state);
+    rig.kill();
+    rig.riot.set_client_answer(Some("NA"));
+    start_after(&mut rig, &lines, 4);
+    assert_eq!(rig.jobs()[0].state, FetchState::Done, "RETRY-account");
+}
+
+#[test]
+fn retry_account_a_recent_give_up_held_back_never_becomes_a_live_attempt() {
+    // Inside 24 h the given-back attempt would otherwise be scheduled as a live one, which skips the same-server rule.
+    let lines = with_region("am");
+    let (mut rig, game) = given_up(&lines, Outcome::UnsupportedRegion);
+    rig.riot.set_client_answer(Some("EUW1"));
+    rig.clock.set(LogTime(last_time(&lines).0 + 3_600_000));
+    rig.restart();
+    rig.drive_for(3_600_000);
+    assert_eq!(rig.riot.calls_for(&game), 1, "RETRY-account: no live attempt for another server");
+    assert_eq!(rig.jobs()[0].state, FetchState::GaveUp(GiveUp::Region), "RETRY-account");
+}
+
+#[test]
+fn retry_quiet_a_failed_retry_raises_no_strip() {
+    let lines = one_game();
+    for why in [Outcome::UnsupportedRegion, Outcome::Rejected(403)] {
+        let (mut rig, game) = given_up(&lines, Outcome::UnsupportedRegion);
+        rig.riot.set_answer(Some(why));
+        start_after(&mut rig, &lines, 3);
+        assert_eq!(rig.riot.calls_for(&game), 2);
+        assert_eq!(rig.trouble(), None, "RETRY-quiet: {why:?}");
+    }
+}
+
+#[test]
+fn retry_account_a_retry_held_back_for_another_server_does_not_silence_the_client() {
+    let mut lines = vec![region_line("am", &fixture_lines(A)[0])];
+    lines.extend(fixture_lines(A));
+    let wanted: Vec<usize> = story_lines(&lines)
+        .into_iter()
+        .filter(|(_, stories)| stories.iter().any(|s| is_fetch_wanted(&s.kind)))
+        .map(|(i, _)| i)
+        .collect();
+    let (first, second) = (wanted[0], wanted[1]);
+    let (mut rig, old) = given_up(&lines[..=first], Outcome::UnsupportedRegion);
+    rig.riot.set_client_answer(Some("EUW1"));
+    rig.game.append(&lines[first + 1..=second]);
+    let ended = time_of(&lines[second]).0;
+    rig.clock.set(LogTime(ended + 5_000));
+    rig.restart();
+    rig.drive_for(600_000);
+    let live = rig.jobs().into_iter().find(|j| j.game != old).expect("the second game's job");
+    assert_eq!(rig.riot.calls_for(&old), 1, "held back: only the live give-up's call");
+    assert_eq!(rig.riot.call_times(&live.game).first().copied(), Some(live.ended_at.0 + 15_000), "RETRY-account: the live job is not delayed");
+}
+
+#[test]
+fn retry_once_an_open_job_that_passed_24_h_while_the_app_was_closed_is_tried_at_this_start() {
+    let lines = one_game();
+    let mut rig = Rig::new(served());
+    rig.riot.set_answer(Some(Outcome::NotPublished));
+    rig.play(&lines, lines.len());
+    let job = rig.jobs().remove(0);
+    rig.drive_until(LogTime(job.ended_at.0 + 20_000));
+    assert!(matches!(rig.jobs()[0].state, FetchState::Scheduled { requests: 1, .. }), "{:?}", rig.jobs()[0].state);
+    rig.kill();
+    rig.riot.set_answer(None);
+    start_after(&mut rig, &lines, 2);
+    assert_eq!((rig.riot.calls_for(&job.game), &rig.jobs()[0].state), (2, &FetchState::Done), "RETRY-once: this start, not the next");
 }

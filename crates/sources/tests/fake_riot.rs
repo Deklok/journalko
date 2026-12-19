@@ -156,7 +156,7 @@ fn game() -> GameId {
 
 fn run(s: Scenario) -> (journal_sources::riot::FetchResult, Fake) {
     let fake = Fake::start(s);
-    let r = fake.client(accept_all).fetch_summary(&game(), None);
+    let r = fake.client(accept_all).fetch_summary(&game(), None, false);
     (r, fake)
 }
 
@@ -217,10 +217,10 @@ fn outcomes_follow_the_table() {
     // no lockfile
     let fake = Fake::start(Scenario::default());
     std::fs::remove_file(&fake.lockfile).unwrap();
-    assert_eq!(fake.client(accept_all).fetch_summary(&game(), None).outcome, Outcome::NoClient);
+    assert_eq!(fake.client(accept_all).fetch_summary(&game(), None, false).outcome, Outcome::NoClient);
     // malformed lockfile
     std::fs::write(&fake.lockfile, "not a lockfile").unwrap();
-    assert_eq!(fake.client(accept_all).fetch_summary(&game(), None).outcome, Outcome::NoClient);
+    assert_eq!(fake.client(accept_all).fetch_summary(&game(), None, false).outcome, Outcome::NoClient);
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn no_request_reaches_riot_without_a_client() {
     std::fs::remove_file(&fake.lockfile).unwrap();
     let c = fake.client(accept_all);
     assert!(!c.client_present());
-    let r = c.fetch_summary(&game(), None);
+    let r = c.fetch_summary(&game(), None, false);
     assert_eq!(r.outcome, Outcome::NoClient);
     assert_eq!(fake.count("/match-history-query/"), 0);
     assert_eq!(fake.count("/bucket/"), 0);
@@ -238,7 +238,7 @@ fn no_request_reaches_riot_without_a_client() {
 #[test]
 fn a_download_address_off_the_allowlist_is_refused_unfetched() {
     let fake = Fake::start(Scenario::default());
-    let r = fake.client(download_allowed).fetch_summary(&game(), None);
+    let r = fake.client(download_allowed).fetch_summary(&game(), None, false);
     assert_eq!(r.outcome, Outcome::Rejected(0));
     assert!(r.body.is_none());
     assert_eq!(fake.count("/match-history-query/"), 1);
@@ -251,7 +251,7 @@ fn a_server_that_never_answers_times_out_as_unreachable() {
     let mut c = fake.client(accept_all);
     c.lookup_timeout = Duration::from_secs(1);
     let started = std::time::Instant::now();
-    let r = c.fetch_summary(&game(), None);
+    let r = c.fetch_summary(&game(), None, false);
     assert_eq!(r.outcome, Outcome::Unreachable);
     assert!(started.elapsed() < Duration::from_millis(2400));
 }
@@ -334,7 +334,7 @@ fn a_game_id_that_is_not_a_lowercase_uuid_is_refused_before_anything_happens() {
     let fake = Fake::start(Scenario::default());
     let c = fake.client(accept_all);
     for bad in ["x&id=y", "", "AAAAAAAA-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-00000000000"] {
-        let r = c.fetch_summary(&GameId(bad.to_string()), None);
+        let r = c.fetch_summary(&GameId(bad.to_string()), None, false);
         assert_eq!(r.outcome, Outcome::Rejected(0), "{bad}");
         assert!(r.self_puuid.is_none() && r.body.is_none());
     }
@@ -390,10 +390,33 @@ fn lookups(fake: &Fake) -> (usize, usize, usize) {
 }
 
 fn run_in(region: Option<&str>, s: Scenario) -> (journal_sources::riot::FetchResult, Fake) {
+    attempt_in(region, s, false)
+}
+
+fn attempt_in(region: Option<&str>, s: Scenario, retry: bool) -> (journal_sources::riot::FetchResult, Fake) {
     let fake = Fake::start(s);
     let region = region.map(key);
-    let r = fake.client(accept_all).fetch_summary(&game(), region.as_ref());
+    let r = fake.client(accept_all).fetch_summary(&game(), region.as_ref(), retry);
     (r, fake)
+}
+
+#[test]
+fn route_euw1_no_run_region_and_euw1_is_looked_up_on_the_europe_server() {
+    let (r, fake) = run_in(None, Scenario { region: "EUW1".into(), ..Scenario::default() });
+    assert_eq!(r.outcome, Outcome::Saved, "ROUTE-euw1");
+    assert_eq!(lookups(&fake), (0, 1, 0), "ROUTE-euw1");
+}
+
+#[test]
+fn retry_account_a_retry_for_another_server_sends_nothing() {
+    let (r, fake) = attempt_in(Some("am"), Scenario { region: "EUW1".into(), ..Scenario::default() }, true);
+    assert_eq!(r.outcome, Outcome::NoClient, "RETRY-account");
+    assert_eq!((lookups(&fake), fake.count("/bucket/")), ((0, 0, 0), 0), "RETRY-account");
+    // The same retry with the client on that server goes out, and a live attempt is not held back.
+    let (r, fake) = attempt_in(Some("am"), Scenario::default(), true);
+    assert_eq!((r.outcome, lookups(&fake)), (Outcome::Saved, (1, 0, 0)));
+    let (r, fake) = attempt_in(Some("am"), Scenario { region: "EUW1".into(), ..Scenario::default() }, false);
+    assert_eq!((r.outcome, lookups(&fake)), (Outcome::Saved, (1, 0, 0)));
 }
 
 #[test]

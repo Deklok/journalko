@@ -153,7 +153,7 @@ mod tests {
     fn nudge_gaveup_one_reason_at_a_time_by_rank() {
         let mut memory = Memory::new();
         memory.note(Kind::Region);
-        assert_eq!(text(memory.current(&Status::Watching, false, true, EN)).as_deref(), Some("Riot's service has no stats for your region"));
+        assert_eq!(text(memory.current(&Status::Watching, false, true, EN)).as_deref(), Some("the app couldn't find where to look up a game"), "TROUBLE-text");
         memory.note(Kind::Rejected(403));
         assert_eq!(text(memory.current(&Status::Watching, false, true, EN)).as_deref(), Some("Riot's service refused a game's stats (403)"));
         memory.note(Kind::Unreadable);
@@ -162,12 +162,22 @@ mod tests {
     }
 
     #[test]
+    fn trouble_text_a_region_give_up_says_the_app_could_not_find_where_to_look() {
+        let mut memory = Memory::new();
+        memory.note(Kind::Region);
+        let en = text(memory.current(&Status::Watching, false, true, EN));
+        let es = text(memory.current(&Status::Watching, false, true, Lang::Es));
+        assert_eq!(en.as_deref(), Some("the app couldn't find where to look up a game"), "TROUBLE-text");
+        assert_eq!(es.as_deref(), Some("la app no encontró dónde buscar una partida"), "TROUBLE-text");
+    }
+
+    #[test]
     fn nudge_dismiss_hides_that_reason_for_the_run_and_a_different_one_shows() {
         let mut memory = Memory::new();
         memory.note(Kind::Unreadable);
         memory.note(Kind::Region);
         memory.dismiss("unreadable");
-        assert_eq!(text(memory.current(&Status::Watching, false, true, EN)).as_deref(), Some("Riot's service has no stats for your region"));
+        assert_eq!(text(memory.current(&Status::Watching, false, true, EN)).as_deref(), Some("the app couldn't find where to look up a game"));
         memory.dismiss("region");
         memory.note(Kind::Unreadable);
         assert_eq!(memory.current(&Status::Watching, false, true, EN), None, "NUDGE-dismiss: a closed reason came back");
@@ -185,7 +195,7 @@ mod tests {
         memory.dismiss(&shown.id);
         let es = memory.current(&Status::Watching, false, true, Lang::Es);
         assert_eq!(es.as_ref().map(|t| t.id.as_str()), Some("region"), "a dismissed trouble stays hidden across a switch");
-        assert_eq!(es.unwrap().text, "el servicio de Riot no tiene stats para tu región");
+        assert_eq!(es.unwrap().text, "la app no encontró dónde buscar una partida", "TROUBLE-text");
         memory.dismiss("region");
         assert_eq!(memory.current(&Status::Watching, false, true, Lang::Es), None, "a dismissed trouble stays hidden across a switch");
         let problem = memory.current(&log_problem(), false, true, Lang::Es).unwrap();

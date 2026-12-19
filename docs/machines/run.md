@@ -9,7 +9,9 @@ The rules behind the table:
 
 - The game writes one "Looking For Affinity" line when it starts, naming the region of the run
   (`am`, `eu` or `apac`). That line is the only source of a run's region.
-- A run with no such line has no region. This happens when the app was started after the game.
+- A run with no such line has no region. This happens when the game wrote none, or when the app's
+  first look at a log found it not written in the last minute (the game was closed, so the app entered
+  it at its end). A log written in the last minute is read from its first line.
 - A run that shows two different regions has no region either, and stays that way: the app does not
   pick one.
 - The first "taking photo" line of the game's icon generator in a run names the signed-in player.
@@ -18,8 +20,8 @@ The rules behind the table:
 - A run the app joined late, after the game had already started, takes no player at all: the first
   such line it would see is as likely someone else's.
 - A game played in a run with a region is looked up on that region's server. A game with no region,
-  or with a region the app has no server for, is looked up only when the Riot Client says `NA`, on
-  the Americas server.
+  or with a region the app has no server for, follows the Riot Client's answer: `NA` on the Americas
+  server, `EUW1` on the Europe server; any other answer sends nothing.
 
 How to read the columns:
 

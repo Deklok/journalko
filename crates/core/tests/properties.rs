@@ -357,6 +357,7 @@ fn fetch_input() -> impl Strategy<Value = (i64, FetchInput)> {
             any::<bool>().prop_map(|client_present| FetchInput::Tick { now: LogTime(0), client_present }),
             outcome().prop_map(|outcome| FetchInput::Finished { now: LogTime(0), outcome }),
             Just(FetchInput::Restarted),
+            Just(FetchInput::Retry { requests: 0 }),
         ],
     )
 }
@@ -381,13 +382,17 @@ proptest! {
         let mut now = ended;
         let mut starts: i64 = 0;
         let mut given_back: i64 = 0;
+        // What `state.db` keeps for a given-up job: the last count it had.
+        let mut stored: u8 = 0;
         for (advance, input) in inputs {
             now += advance;
             let input = match input {
                 FetchInput::Tick { client_present, .. } => FetchInput::Tick { now: LogTime(now), client_present },
                 FetchInput::Finished { outcome, .. } => FetchInput::Finished { now: LogTime(now), outcome },
                 FetchInput::Restarted => FetchInput::Restarted,
+                FetchInput::Retry { .. } => FetchInput::Retry { requests: stored },
             };
+            let retry = matches!(input, FetchInput::Retry { .. });
             let accepted_no_client = matches!(state, FetchState::InFlight { .. })
                 && matches!(input, FetchInput::Finished { outcome: Outcome::NoClient, .. });
             let before = state.clone();
@@ -398,8 +403,11 @@ proptest! {
             }
             prop_assert!(requests_of(&next) <= MAX_REQUESTS, "{:?} has too many requests", next);
             prop_assert!(starts - given_back <= i64::from(MAX_REQUESTS), "{} starts, {} given back", starts, given_back);
-            if matches!(before, FetchState::Done | FetchState::GaveUp(_)) {
+            if matches!(before, FetchState::Done | FetchState::GaveUp(_)) && !retry {
                 prop_assert_eq!(&next, &before);
+            }
+            if !matches!(next, FetchState::Done | FetchState::GaveUp(_)) {
+                stored = requests_of(&next);
             }
             state = next;
         }
@@ -423,10 +431,16 @@ proptest! {
                 FetchInput::Tick { client_present, .. } => FetchInput::Tick { now: LogTime(now), client_present },
                 FetchInput::Finished { outcome, .. } => FetchInput::Finished { now: LogTime(now), outcome },
                 FetchInput::Restarted => FetchInput::Restarted,
+                FetchInput::Retry { requests } => FetchInput::Retry { requests },
             };
+            let retry = matches!(input, FetchInput::Retry { .. });
             let accepted_no_client = matches!(state, FetchState::InFlight { .. })
                 && matches!(input, FetchInput::Finished { outcome: Outcome::NoClient, .. });
             let (next, effects) = fetch_step(state, ended_at, input);
+            if retry && effects.contains(&FetchEffect::Start) {
+                // A retry is taken only at a start, once per run: a new start may ask the client again.
+                quiet_until = None;
+            }
             if let Some(until) = quiet_until {
                 if now < until {
                     prop_assert!(

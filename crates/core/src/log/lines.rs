@@ -3,6 +3,9 @@ const BOM: &[u8] = b"\xEF\xBB\xBF";
 /// The most bytes held while waiting for a line ending. A longer line is discarded.
 pub const MAX_LINE: usize = 1 << 20;
 
+/// The most spare room `pending` keeps between pushes.
+const KEPT_CAPACITY: usize = 64 * 1024;
+
 /// One complete line and where it ends in the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
@@ -83,6 +86,8 @@ impl LineBuffer {
             self.base += self.pending.len() as u64;
             self.pending.clear();
         }
+        // A late start reads a whole session in one push; without this its size stays allocated for the run.
+        self.pending.shrink_to(KEPT_CAPACITY);
         lines
     }
 
@@ -196,5 +201,13 @@ mod tests {
         assert!(b.push_lines(&vec![b'a'; MAX_LINE + 10]).is_empty());
         assert_eq!(b.push_lines(b"tail\nok\n"), vec![Line { end: (MAX_LINE + 18) as u64, text: "ok".into() }]);
         assert_eq!(b.dropped(), 1);
+    }
+    #[test]
+    fn mem_late_a_large_read_leaves_no_large_buffer_behind() {
+        let mut b = LineBuffer::at(0);
+        let session = format!("{}half a line", "a log line the app reads and drops\r\n".repeat(200_000));
+        assert_eq!(b.push_lines(session.as_bytes()).len(), 200_000);
+        assert!(b.pending.capacity() <= KEPT_CAPACITY, "MEM-late: {} bytes kept after a {} byte read", b.pending.capacity(), session.len());
+        assert_eq!(b.push_lines(b"\n"), vec![Line { end: session.len() as u64 + 1, text: "half a line".into() }]);
     }
 }

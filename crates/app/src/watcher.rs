@@ -419,12 +419,12 @@ fn unreachable_result() -> FetchResult {
 /// One attempt on its own thread. A panic becomes `Unreachable`, as if the network had failed.
 /// `live` is released only after the result has been sent.
 fn start_fetch(riot: Arc<dyn Riot>, tx: Sender<Msg>, order: FetchOrder, generation: u64, live: Live) {
-    let FetchOrder { game, region } = order;
+    let FetchOrder { game, region, retry } = order;
     let done = tx.clone();
     let id = game.clone();
     let job = move || {
         let _live = live;
-        let result = catch_unwind(AssertUnwindSafe(|| riot.fetch_summary(&id, region.as_ref()))).unwrap_or_else(|_| unreachable_result());
+        let result = catch_unwind(AssertUnwindSafe(|| riot.fetch_summary(&id, region.as_ref(), retry))).unwrap_or_else(|_| unreachable_result());
         let _ = done.send(Msg::Fetched { generation, game: id, result });
     };
     if let Err(e) = thread::Builder::new().name("fetch".into()).spawn(job) {
@@ -484,6 +484,7 @@ fn log_event(event: &Event) {
             ))
         }
         Event::NamesCaptured { game, names } => applog::info(&format!("names captured: game {}, {names} names", game.0)),
+        Event::RetryRound { games, saved } => applog::info(&format!("lookup retry: {games} games, {saved} saved")),
         Event::Rebuilt { runs, ms } => applog::info(&format!("rebuild: {runs} runs read in {ms} ms")),
         Event::PastGames(Went { new, filled, clashes }) => applog::info(&format!(
             "past games: {new} this PC never saw, {filled} that got their stats, {clashes} players two games disagree on"
@@ -672,7 +673,7 @@ mod tests {
         fn client_present(&self) -> bool {
             true
         }
-        fn fetch_summary(&self, _game: &journal_core::ids::GameId, _region: Option<&journal_core::region::RegionKey>) -> FetchResult {
+        fn fetch_summary(&self, _game: &journal_core::ids::GameId, _region: Option<&journal_core::region::RegionKey>, _retry: bool) -> FetchResult {
             panic!("the fetch blew up");
         }
     }
@@ -785,13 +786,13 @@ mod tests {
         fn client_present(&self) -> bool {
             true
         }
-        fn fetch_summary(&self, game: &journal_core::ids::GameId, region: Option<&journal_core::region::RegionKey>) -> FetchResult {
+        fn fetch_summary(&self, game: &journal_core::ids::GameId, region: Option<&journal_core::region::RegionKey>, retry: bool) -> FetchResult {
             self.first.lock().unwrap().get_or_insert_with(|| game.clone());
             let now = self.inside.fetch_add(1, Ordering::SeqCst) + 1;
             self.most.fetch_max(now, Ordering::SeqCst);
             let open = self.open.lock().unwrap();
             let _held = self.gate.wait_timeout_while(open, Duration::from_secs(20), |open| !*open).unwrap();
-            let result = self.inner.fetch_summary(game, region);
+            let result = self.inner.fetch_summary(game, region, retry);
             self.inside.fetch_sub(1, Ordering::SeqCst);
             result
         }

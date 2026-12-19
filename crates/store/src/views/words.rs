@@ -109,8 +109,8 @@ pub fn word(word: Word, lang: Lang) -> &'static str {
         (TroubleUnreadable, Lang::Es) => "no se pudo leer el resumen de una partida",
         (TroubleRejected, Lang::En) => "Riot's service refused a game's stats",
         (TroubleRejected, Lang::Es) => "el servicio de Riot rechazó las stats de una partida",
-        (TroubleRegion, Lang::En) => "Riot's service has no stats for your region",
-        (TroubleRegion, Lang::Es) => "el servicio de Riot no tiene stats para tu región",
+        (TroubleRegion, Lang::En) => "the app couldn't find where to look up a game",
+        (TroubleRegion, Lang::Es) => "la app no encontró dónde buscar una partida",
     }
 }
 

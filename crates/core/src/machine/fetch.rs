@@ -53,6 +53,9 @@ pub enum FetchInput {
     Tick { now: LogTime, client_present: bool },
     Finished { now: LogTime, outcome: Outcome },
     Restarted,
+    /// One last try for a game given up as `TooOld` or `Region`, at a later start. `requests` is the
+    /// stored count, which `GaveUp` does not carry.
+    Retry { requests: u8 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,6 +137,12 @@ pub fn step(state: FetchState, ended_at: LogTime, input: FetchInput) -> (FetchSt
         }
         (state @ (FetchState::Scheduled { .. } | FetchState::WaitingForClient { .. }), FetchInput::Restarted)
         | (state @ (FetchState::Done | FetchState::GaveUp(_)), FetchInput::Restarted) => (state, vec![]),
+
+        // The count jumps to the last attempt, so any end but `NoClient` closes the job for good.
+        (FetchState::GaveUp(GiveUp::TooOld | GiveUp::Region), FetchInput::Retry { requests }) if requests < MAX_REQUESTS => {
+            (FetchState::InFlight { requests: MAX_REQUESTS }, vec![FetchEffect::Start])
+        }
+        (state, FetchInput::Retry { .. }) => (state, vec![]),
     }
 }
 
@@ -289,6 +298,36 @@ mod tests {
     }
 
     #[test]
+    fn retry_which_only_a_too_old_or_region_give_up_with_attempts_left_goes_once_more() {
+        for why in [GiveUp::Region, GiveUp::TooOld] {
+            for used in 0..MAX_REQUESTS {
+                assert_eq!(
+                    go(FetchState::GaveUp(why), FetchInput::Retry { requests: used }),
+                    (FetchState::InFlight { requests: MAX_REQUESTS }, vec![FetchEffect::Start]),
+                    "RETRY-which: {why:?} with {used} used"
+                );
+            }
+            let s = FetchState::GaveUp(why);
+            assert_eq!(go(s.clone(), FetchInput::Retry { requests: MAX_REQUESTS }), (s, vec![]), "RETRY-which: {why:?} at 5");
+        }
+        for s in [
+            FetchState::GaveUp(GiveUp::OutOfAttempts),
+            FetchState::GaveUp(GiveUp::Rejected(403)),
+            FetchState::Done,
+            sched(1, 45_000),
+            FetchState::WaitingForClient { requests: 1 },
+            FetchState::InFlight { requests: 2 },
+        ] {
+            assert_eq!(go(s.clone(), FetchInput::Retry { requests: 1 }), (s, vec![]), "RETRY-which");
+        }
+        // After the retry, every end but no client closes the job; no client gives the attempt back.
+        let retried = FetchState::InFlight { requests: MAX_REQUESTS };
+        assert_eq!(go(retried.clone(), fin(OLD * 3, Outcome::NotPublished)).0, FetchState::GaveUp(GiveUp::OutOfAttempts), "RETRY-which");
+        assert_eq!(go(retried.clone(), FetchInput::Restarted).0, FetchState::GaveUp(GiveUp::OutOfAttempts), "RETRY-which");
+        assert_eq!(go(retried, fin(OLD * 3, Outcome::NoClient)).0, sched(MAX_REQUESTS - 1, OLD * 3 + CLIENT_RECHECK_MS));
+    }
+
+    #[test]
     fn in_flight_restart_reschedules_and_keeps_the_count() {
         assert_eq!(go(FetchState::InFlight { requests: 2 }, FetchInput::Restarted), (sched(2, 120_000), vec![]));
         assert_eq!(
@@ -379,7 +418,7 @@ The rules behind them:
   because the request may have gone out. The one exception is an attempt that never started because
   the Riot Client was not running or did not answer: it is given back, and the next try waits at
   least a minute.
-- A game older than 24 h is never fetched.
+- A game older than 24 h is never fetched on the schedule above. The one exception is `Retry`.
 - Only one attempt runs at a time across all games (the runtime enforces that, not this machine).
 
 How to read the columns:
@@ -397,7 +436,8 @@ States:
   is counted. The job checks again when asked, and gives up after 24 h.
 - `In flight (n used)`: an attempt is running right now; the count includes it.
 - `Done`: the result file was saved.
-- `Gave up (reason)`: the job stopped for good. Reasons: `too old` (24 h passed), `out of attempts`
+- `Gave up (reason)`: the job stopped for good, except that `Retry` gives `too old` and `unsupported
+  region` one last try. Reasons: `too old` (24 h passed), `out of attempts`
   (5 used), `rejected (code)` (the service refused for a reason retrying will not fix; code 0 means our
   own safety check refused the download address), `unsupported region` (the game's region is not served).
 
@@ -412,6 +452,10 @@ Inputs:
   waits a minute before it may try again (`Scheduled`).
 - `Finished at T: unsupported region`: see above.
 - `Restarted`: the app was closed and reopened.
+- `Retry (n used)`: at a later start, one last try for a game the app saw but never looked up (`too old`
+  or `unsupported region`, fewer than 5 attempts used; `n` is the count stored with the job). It goes in
+  flight with its count at 5, so whatever ends it, the game is not tried again; only `no client` gives
+  the attempt back, as always. Every other state, and those two with 5 used, ignore it.
 
 Effects:
 
@@ -473,6 +517,7 @@ Effects:
             FetchInput::Tick { now, client_present: false } => format!("Tick at {}, no client", time(now.0)),
             FetchInput::Finished { now, outcome } => format!("Finished at {}: {}", time(now.0), outcome_label(*outcome)),
             FetchInput::Restarted => "Restarted".to_string(),
+            FetchInput::Retry { requests } => format!("Retry ({requests} used)"),
         }
     }
 
@@ -486,6 +531,8 @@ Effects:
             FetchState::InFlight { requests: 5 },
             FetchState::Done,
             FetchState::GaveUp(GiveUp::OutOfAttempts),
+            FetchState::GaveUp(GiveUp::TooOld),
+            FetchState::GaveUp(GiveUp::Region),
         ]
     }
 
@@ -511,6 +558,8 @@ Effects:
             v.push(fin(80_000, outcome));
         }
         v.push(FetchInput::Restarted);
+        v.push(FetchInput::Retry { requests: 1 });
+        v.push(FetchInput::Retry { requests: 5 });
         v
     }
 

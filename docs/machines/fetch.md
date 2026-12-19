@@ -14,7 +14,7 @@ The rules behind them:
   because the request may have gone out. The one exception is an attempt that never started because
   the Riot Client was not running or did not answer: it is given back, and the next try waits at
   least a minute.
-- A game older than 24 h is never fetched.
+- A game older than 24 h is never fetched on the schedule above. The one exception is `Retry`.
 - Only one attempt runs at a time across all games (the runtime enforces that, not this machine).
 
 How to read the columns:
@@ -32,7 +32,8 @@ States:
   is counted. The job checks again when asked, and gives up after 24 h.
 - `In flight (n used)`: an attempt is running right now; the count includes it.
 - `Done`: the result file was saved.
-- `Gave up (reason)`: the job stopped for good. Reasons: `too old` (24 h passed), `out of attempts`
+- `Gave up (reason)`: the job stopped for good, except that `Retry` gives `too old` and `unsupported
+  region` one last try. Reasons: `too old` (24 h passed), `out of attempts`
   (5 used), `rejected (code)` (the service refused for a reason retrying will not fix; code 0 means our
   own safety check refused the download address), `unsupported region` (the game's region is not served).
 
@@ -47,6 +48,10 @@ Inputs:
   waits a minute before it may try again (`Scheduled`).
 - `Finished at T: unsupported region`: see above.
 - `Restarted`: the app was closed and reopened.
+- `Retry (n used)`: at a later start, one last try for a game the app saw but never looked up (`too old`
+  or `unsupported region`, fewer than 5 attempts used; `n` is the count stored with the job). It goes in
+  flight with its count at 5, so whatever ends it, the game is not tried again; only `no client` gives
+  the attempt back, as always. Every other state, and those two with 5 used, ignore it.
 
 Effects:
 
@@ -74,6 +79,8 @@ Effects:
 | Finished at 80 s: no client | Scheduled(0 used, due 15 s) | Anomaly |
 | Finished at 80 s: unsupported region | Scheduled(0 used, due 15 s) | Anomaly |
 | Restarted | Scheduled(0 used, due 15 s) | (none) |
+| Retry (1 used) | Scheduled(0 used, due 15 s) | (none) |
+| Retry (5 used) | Scheduled(0 used, due 15 s) | (none) |
 
 ## Scheduled(1 used, due 45 s)
 
@@ -94,6 +101,8 @@ Effects:
 | Finished at 80 s: no client | Scheduled(1 used, due 45 s) | Anomaly |
 | Finished at 80 s: unsupported region | Scheduled(1 used, due 45 s) | Anomaly |
 | Restarted | Scheduled(1 used, due 45 s) | (none) |
+| Retry (1 used) | Scheduled(1 used, due 45 s) | (none) |
+| Retry (5 used) | Scheduled(1 used, due 45 s) | (none) |
 
 ## Waiting for client (1 used)
 
@@ -114,6 +123,8 @@ Effects:
 | Finished at 80 s: no client | Waiting for client (1 used) | Anomaly |
 | Finished at 80 s: unsupported region | Waiting for client (1 used) | Anomaly |
 | Restarted | Waiting for client (1 used) | (none) |
+| Retry (1 used) | Waiting for client (1 used) | (none) |
+| Retry (5 used) | Waiting for client (1 used) | (none) |
 
 ## In flight (1 used)
 
@@ -134,6 +145,8 @@ Effects:
 | Finished at 80 s: no client | Scheduled(0 used, due 140 s) | WakeAt(140 s) |
 | Finished at 80 s: unsupported region | Gave up (unsupported region) | (none) |
 | Restarted | Scheduled(1 used, due 45 s) | (none) |
+| Retry (1 used) | In flight (1 used) | (none) |
+| Retry (5 used) | In flight (1 used) | (none) |
 
 ## In flight (2 used)
 
@@ -154,6 +167,8 @@ Effects:
 | Finished at 80 s: no client | Scheduled(1 used, due 140 s) | WakeAt(140 s) |
 | Finished at 80 s: unsupported region | Gave up (unsupported region) | (none) |
 | Restarted | Scheduled(2 used, due 2 min) | (none) |
+| Retry (1 used) | In flight (2 used) | (none) |
+| Retry (5 used) | In flight (2 used) | (none) |
 
 ## In flight (5 used)
 
@@ -174,6 +189,8 @@ Effects:
 | Finished at 80 s: no client | Scheduled(4 used, due 140 s) | WakeAt(140 s) |
 | Finished at 80 s: unsupported region | Gave up (unsupported region) | (none) |
 | Restarted | Gave up (out of attempts) | (none) |
+| Retry (1 used) | In flight (5 used) | (none) |
+| Retry (5 used) | In flight (5 used) | (none) |
 
 ## Done
 
@@ -194,6 +211,8 @@ Effects:
 | Finished at 80 s: no client | Done | Anomaly |
 | Finished at 80 s: unsupported region | Done | Anomaly |
 | Restarted | Done | (none) |
+| Retry (1 used) | Done | (none) |
+| Retry (5 used) | Done | (none) |
 
 ## Gave up (out of attempts)
 
@@ -214,3 +233,49 @@ Effects:
 | Finished at 80 s: no client | Gave up (out of attempts) | Anomaly |
 | Finished at 80 s: unsupported region | Gave up (out of attempts) | Anomaly |
 | Restarted | Gave up (out of attempts) | (none) |
+| Retry (1 used) | Gave up (out of attempts) | (none) |
+| Retry (5 used) | Gave up (out of attempts) | (none) |
+
+## Gave up (too old)
+
+| Input | Next state | Effects |
+|---|---|---|
+| Tick at 10 s, client running | Gave up (too old) | (none) |
+| Tick at 1 min, client running | Gave up (too old) | (none) |
+| Tick at 1 min, no client | Gave up (too old) | (none) |
+| Tick at 24 h, client running | Gave up (too old) | (none) |
+| Tick at 24 h, no client | Gave up (too old) | (none) |
+| Finished at 80 s: saved | Gave up (too old) | Anomaly |
+| Finished at 80 s: not published yet | Gave up (too old) | Anomaly |
+| Finished at 80 s: unauthorized | Gave up (too old) | Anomaly |
+| Finished at 80 s: server error | Gave up (too old) | Anomaly |
+| Finished at 80 s: unreachable | Gave up (too old) | Anomaly |
+| Finished at 80 s: rejected (404) | Gave up (too old) | Anomaly |
+| Finished at 80 s: rejected (0) | Gave up (too old) | Anomaly |
+| Finished at 80 s: no client | Gave up (too old) | Anomaly |
+| Finished at 80 s: unsupported region | Gave up (too old) | Anomaly |
+| Restarted | Gave up (too old) | (none) |
+| Retry (1 used) | In flight (5 used) | Start |
+| Retry (5 used) | Gave up (too old) | (none) |
+
+## Gave up (unsupported region)
+
+| Input | Next state | Effects |
+|---|---|---|
+| Tick at 10 s, client running | Gave up (unsupported region) | (none) |
+| Tick at 1 min, client running | Gave up (unsupported region) | (none) |
+| Tick at 1 min, no client | Gave up (unsupported region) | (none) |
+| Tick at 24 h, client running | Gave up (unsupported region) | (none) |
+| Tick at 24 h, no client | Gave up (unsupported region) | (none) |
+| Finished at 80 s: saved | Gave up (unsupported region) | Anomaly |
+| Finished at 80 s: not published yet | Gave up (unsupported region) | Anomaly |
+| Finished at 80 s: unauthorized | Gave up (unsupported region) | Anomaly |
+| Finished at 80 s: server error | Gave up (unsupported region) | Anomaly |
+| Finished at 80 s: unreachable | Gave up (unsupported region) | Anomaly |
+| Finished at 80 s: rejected (404) | Gave up (unsupported region) | Anomaly |
+| Finished at 80 s: rejected (0) | Gave up (unsupported region) | Anomaly |
+| Finished at 80 s: no client | Gave up (unsupported region) | Anomaly |
+| Finished at 80 s: unsupported region | Gave up (unsupported region) | Anomaly |
+| Restarted | Gave up (unsupported region) | (none) |
+| Retry (1 used) | In flight (5 used) | Start |
+| Retry (5 used) | Gave up (unsupported region) | (none) |

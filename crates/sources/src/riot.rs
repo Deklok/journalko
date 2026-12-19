@@ -19,10 +19,14 @@ pub const SGP_SERVERS: [(&str, &str); 3] = [
     ("apac", "https://apse1-red.pp.sgp.pvp.net"),
     ("eu", "https://euc1-red.pp.sgp.pvp.net"),
 ];
-/// The key of the row a game with no region goes to when the Riot Client says `NA`.
-const AMERICAS: &str = "am";
-/// The one Riot Client region answer that sends a game with no region anywhere.
-const CLIENT_NA: &str = "NA";
+/// `SGP_SERVERS` as the owned table `route` takes.
+pub fn sgp_servers() -> Vec<(String, String)> {
+    SGP_SERVERS.iter().map(|(key, base)| (key.to_string(), base.to_string())).collect()
+}
+
+/// The Riot Client region answers that send a game with no region somewhere, with the key of the row
+/// they go to. Compared exactly: any other answer sends a game with no region nowhere.
+const CLIENT_ROUTES: [(&str, &str); 2] = [("NA", "am"), ("EUW1", "eu")];
 /// Reported in place of a Riot Client region answer that is not plain text: it answered, but what
 /// it said is not written anywhere.
 pub const CLIENT_UNREADABLE: &str = "unreadable";
@@ -43,17 +47,24 @@ pub enum Route<'a> {
 ///
 /// A game whose region has a row in the table goes to that region's server; the Riot Client's
 /// answer decides nothing. Every other game (no region, or a key the table does not hold) follows
-/// the client's answer: `NA` means the Americas server, anything else sends nothing. So an unknown
-/// key never sends more than the client's answer allows, and a key the game renames does not cost
-/// an Americas player their results.
+/// the client's answer through `CLIENT_ROUTES` (`NA` → Americas, `EUW1` → Europe); anything else
+/// sends nothing. So an unknown key never sends more than the client's answer allows, and a key the
+/// game renames does not cost a player their results.
 pub fn route<'a>(servers: &'a [(String, String)], run: Option<&RegionKey>, client: Option<&str>) -> Route<'a> {
     let server = |key: &str| servers.iter().find(|(k, _)| k == key).map(|(_, base)| base.as_str());
+    let client_row = |answer: &str| CLIENT_ROUTES.iter().find(|(a, _)| *a == answer).map(|(_, key)| *key);
     match (run.and_then(|key| server(key.as_str())), client) {
         (Some(base), _) => Route::Server(base),
-        (None, Some(CLIENT_NA)) => server(AMERICAS).map_or(Route::Unsupported, Route::Server),
-        (None, Some(_)) => Route::Unsupported,
+        (None, Some(answer)) => client_row(answer).and_then(server).map_or(Route::Unsupported, Route::Server),
         (None, None) => Route::NoClient,
     }
+}
+
+/// A retry of an old game goes out only where the signed-in account's own lookups go: a job with a
+/// region whose server is not the one the client's answer routes to waits (`NoClient`), since the
+/// client may be signed in on another account. A job with no region follows the client as any lookup does.
+pub fn retry_routes_here(servers: &[(String, String)], run: Option<&RegionKey>, client: Option<&str>) -> bool {
+    run.is_none() || route(servers, run, client) == route(servers, None, client)
 }
 
 /// The Riot Client's region answer when it is safe to write in a log line: 1 to 12 ASCII letters,
@@ -120,8 +131,9 @@ impl FetchResult {
 pub trait Riot: Send + Sync {
     fn client_present(&self) -> bool;
     /// One whole attempt, blocking, never panics. `region` is the region stored with the game's
-    /// fetch job: the region of the run it was played in, `None` when that run had none.
-    fn fetch_summary(&self, game: &GameId, region: Option<&RegionKey>) -> FetchResult;
+    /// fetch job: the region of the run it was played in, `None` when that run had none. `retry`: a
+    /// last try for a game that was given up; it sends nothing unless `retry_routes_here`.
+    fn fetch_summary(&self, game: &GameId, region: Option<&RegionKey>, retry: bool) -> FetchResult;
 }
 
 /// https, and a regional S3 host: `s3.<region>.amazonaws.com`, or a bucket name in front of it
@@ -211,7 +223,7 @@ impl RiotHttp {
         RiotHttp {
             lockfile: riot_dir.join("lockfile"),
             local_base: None,
-            servers: SGP_SERVERS.iter().map(|(key, base)| (key.to_string(), base.to_string())).collect(),
+            servers: sgp_servers(),
             allow_download: download_allowed,
             local_timeout: LOCAL_TIMEOUT,
             lookup_timeout: LOOKUP_TIMEOUT,
@@ -288,7 +300,7 @@ impl Riot for RiotHttp {
         self.lockfile.is_file()
     }
 
-    fn fetch_summary(&self, game: &GameId, region: Option<&RegionKey>) -> FetchResult {
+    fn fetch_summary(&self, game: &GameId, region: Option<&RegionKey>, retry: bool) -> FetchResult {
         // A game id goes into a URL: only a lowercase dashed uuid is allowed to.
         if !is_game_uuid(&game.0) {
             return FetchResult::of(Outcome::Rejected(0));
@@ -328,7 +340,11 @@ impl Riot for RiotHttp {
         .and_then(|v| json_str(&v, "region"));
         let client_region =
             client_answer.as_deref().map(|a| plain_region(a).unwrap_or_else(|| CLIENT_UNREADABLE.to_string()));
-        let routed = route(&self.servers, region, client_answer.as_deref());
+        let routed = if retry && !retry_routes_here(&self.servers, region, client_answer.as_deref()) {
+            Route::NoClient
+        } else {
+            route(&self.servers, region, client_answer.as_deref())
+        };
         let lookup_host = match routed {
             Route::Server(base) => host_of(base, false),
             Route::Unsupported | Route::NoClient => None,
@@ -401,7 +417,7 @@ mod tests {
     use super::*;
 
     fn servers() -> Vec<(String, String)> {
-        SGP_SERVERS.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        sgp_servers()
     }
     fn k(s: &str) -> RegionKey {
         RegionKey::parse(s).unwrap()
@@ -421,6 +437,28 @@ mod tests {
         assert_eq!(route(&s, None, Some("EU")), Route::Unsupported);
         assert_eq!(route(&s, None, Some("na")), Route::Unsupported); // exact, case-sensitive comparison
         assert_eq!(route(&s, None, None), Route::NoClient);
+    }
+
+    #[test]
+    fn route_euw1_a_game_with_no_region_follows_an_euw1_client_to_europe() {
+        let s = servers();
+        assert_eq!(route(&s, None, Some("EUW1")), Route::Server("https://euc1-red.pp.sgp.pvp.net"), "ROUTE-euw1");
+        assert_eq!(route(&s, Some(&k("kr")), Some("EUW1")), Route::Server("https://euc1-red.pp.sgp.pvp.net"), "ROUTE-euw1");
+        for other in ["EUW2", "euw1", "EUNE1", "EUW"] {
+            assert_eq!(route(&s, None, Some(other)), Route::Unsupported, "ROUTE-euw1: {other}");
+        }
+    }
+
+    #[test]
+    fn retry_account_a_retry_with_a_region_goes_only_where_the_client_routes() {
+        let s = servers();
+        assert!(retry_routes_here(&s, Some(&k("am")), Some("NA")));
+        assert!(retry_routes_here(&s, Some(&k("eu")), Some("EUW1")));
+        assert!(retry_routes_here(&s, None, Some("EUW1")));
+        assert!(retry_routes_here(&s, Some(&k("kr")), Some("NA")), "a key with no row follows the client anyway");
+        assert!(!retry_routes_here(&s, Some(&k("am")), Some("EUW1")), "RETRY-account");
+        assert!(!retry_routes_here(&s, Some(&k("eu")), Some("NA")), "RETRY-account");
+        assert!(!retry_routes_here(&s, Some(&k("am")), None), "RETRY-account: no answer");
     }
 
     #[test]

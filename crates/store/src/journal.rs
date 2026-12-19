@@ -531,6 +531,16 @@ impl Journal {
         &*self.conn
     }
 
+    /// The game's stats are in, from this PC or from the site's past games.
+    pub fn is_recorded(&self, game: &GameId) -> Result<bool> {
+        let found: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM games WHERE game_id = ?1 AND summary = 'recorded')",
+            [&game.0],
+            |r| r.get(0),
+        )?;
+        Ok(found)
+    }
+
     /// Moves a game to `state`. A `recorded` game never changes.
     pub fn set_summary_state(&mut self, game: &GameId, state: SummaryState) -> Result<()> {
         self.conn.execute(

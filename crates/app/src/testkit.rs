@@ -13,7 +13,7 @@ use journal_core::ids::{GameId, LogTime};
 use journal_core::log::line_time;
 use journal_core::machine::fetch::Outcome;
 use journal_core::region::RegionKey;
-use journal_sources::riot::{FetchResult, Riot};
+use journal_sources::riot::{retry_routes_here, sgp_servers, FetchResult, Riot};
 use journal_store::journal::Journal;
 use journal_store::runlog::{RunLog, RunSink};
 use journal_store::state::{Job, StateDb};
@@ -64,11 +64,13 @@ pub struct FakeRiot {
     regions: Mutex<Vec<(String, Option<String>)>>,
     /// When set, every call that is not silent ends with this outcome and no body.
     answer: Mutex<Option<Outcome>>,
+    /// The Riot Client's region answer; only a retry looks at it (`retry_routes_here`).
+    client_answer: Mutex<Option<String>>,
 }
 
 impl FakeRiot {
     pub fn new(served: HashMap<String, Vec<u8>>, clock: &ManualClock) -> Arc<FakeRiot> {
-        Arc::new(FakeRiot { client: AtomicBool::new(true), silent: AtomicBool::new(false), served, clock: clock.clone(), calls: Mutex::new(Vec::new()), regions: Mutex::new(Vec::new()), answer: Mutex::new(None) })
+        Arc::new(FakeRiot { client: AtomicBool::new(true), silent: AtomicBool::new(false), served, clock: clock.clone(), calls: Mutex::new(Vec::new()), regions: Mutex::new(Vec::new()), answer: Mutex::new(None), client_answer: Mutex::new(Some("NA".into())) })
     }
     pub fn set_client(&self, present: bool) {
         self.client.store(present, Ordering::SeqCst);
@@ -76,6 +78,9 @@ impl FakeRiot {
     /// A client that is present but does not answer: every call returns `NoClient`.
     pub fn set_silent(&self, silent: bool) {
         self.silent.store(silent, Ordering::SeqCst);
+    }
+    pub fn set_client_answer(&self, answer: Option<&str>) {
+        *self.client_answer.lock().unwrap() = answer.map(str::to_string);
     }
     pub fn set_answer(&self, outcome: Option<Outcome>) {
         *self.answer.lock().unwrap() = outcome;
@@ -109,7 +114,12 @@ impl Riot for FakeRiot {
     fn client_present(&self) -> bool {
         self.client.load(Ordering::SeqCst)
     }
-    fn fetch_summary(&self, game: &GameId, region: Option<&RegionKey>) -> FetchResult {
+    /// A retry the real client would hold back returns `NoClient` before it counts as a call: nothing left the PC.
+    fn fetch_summary(&self, game: &GameId, region: Option<&RegionKey>, retry: bool) -> FetchResult {
+        let answer = self.client_answer.lock().unwrap().clone();
+        if retry && !retry_routes_here(&sgp_servers(), region, answer.as_deref()) {
+            return FetchResult { client_region: answer, ..FetchResult::of(Outcome::NoClient) };
+        }
         self.calls.lock().unwrap().push((game.0.clone(), self.clock.get().0));
         self.regions.lock().unwrap().push((game.0.clone(), region.map(|k| k.as_str().to_string())));
         if self.silent.load(Ordering::SeqCst) {
@@ -241,8 +251,8 @@ impl FakeGame {
 /// wakes the runtime at its `next_wake` as long as that is not after `until`.
 pub fn drive(rt: &mut Runtime, riot: &FakeRiot, clock: &ManualClock, mut turn: Turn, until: LogTime) -> Turn {
     loop {
-        if let Some(FetchOrder { game, region }) = turn.start_fetch.take() {
-            let result = riot.fetch_summary(&game, region.as_ref());
+        if let Some(FetchOrder { game, region, retry }) = turn.start_fetch.take() {
+            let result = riot.fetch_summary(&game, region.as_ref(), retry);
             turn = rt.handle(Wake::FetchDone { game, result }).unwrap();
         } else if turn.next_wake <= until {
             clock.advance_to(turn.next_wake);

@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 
 use journal_core::log::{is_kept, Line, LineBuffer};
 
@@ -35,6 +36,8 @@ pub struct Following {
 pub struct FileFacts {
     pub file_id: u64,
     pub len: u64,
+    /// Written within `ACTIVE_WINDOW_MS` by the system clock, so the game is open: a first look reads its session from 0.
+    pub fresh: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +58,7 @@ pub enum Action {
 pub fn decide(following: Option<&Following>, live: Option<&FileFacts>, first_look: bool) -> Action {
     match (following, live) {
         (None, None) => Action::Wait,
-        (None, Some(_)) if first_look => Action::StartRun(StartAt::End),
+        (None, Some(l)) if first_look && !l.fresh => Action::StartRun(StartAt::End),
         (None, Some(_)) => Action::StartRun(StartAt::Zero),
         (Some(_), None) => Action::Rotate,
         (Some(f), Some(l)) if f.file_id != l.file_id => Action::Rotate,
@@ -160,8 +163,9 @@ impl Tailer {
             Err(e) => return Err(e),
         };
         let id = file_id(&file)?;
-        let len = file.metadata()?.len();
-        Ok(Some((file, FileFacts { file_id: id, len })))
+        let meta = file.metadata()?;
+        let fresh = is_fresh(meta.modified(), SystemTime::now());
+        Ok(Some((file, FileFacts { file_id: id, len: meta.len(), fresh })))
     }
 
     fn start_run(
@@ -289,6 +293,12 @@ fn read_from(file: &mut File, pos: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// An unreadable write time or one in the future is not fresh: the first look then enters at the end, as for a closed game.
+fn is_fresh(modified: io::Result<SystemTime>, now: SystemTime) -> bool {
+    let window = Duration::from_millis(ACTIVE_WINDOW_MS.unsigned_abs());
+    modified.is_ok_and(|m| now.duration_since(m).is_ok_and(|age| age < window))
+}
+
 /// Offset just past the last `\n` in the final 64 KiB; `0` when the whole file is that short and
 /// has none; the file length when the last 64 KiB have none.
 fn last_line_boundary(file: &mut File, len: u64) -> io::Result<u64> {
@@ -367,6 +377,13 @@ mod tests {
         let mut f = std::fs::OpenOptions::new().append(true).open(dir.join(name)).unwrap();
         f.write_all(body.as_bytes()).unwrap();
     }
+    fn set_written(dir: &Path, name: &str, at: SystemTime) {
+        std::fs::OpenOptions::new().write(true).open(dir.join(name)).unwrap().set_modified(at).unwrap();
+    }
+    /// A log the game stopped writing a while ago: a first look enters it at its end.
+    fn backdate(dir: &Path, name: &str) {
+        set_written(dir, name, SystemTime::now() - Duration::from_secs(600));
+    }
     fn id_of(dir: &Path, name: &str) -> u64 {
         file_id(&open_shared(&dir.join(name)).unwrap()).unwrap()
     }
@@ -380,7 +397,7 @@ mod tests {
     #[test]
     fn decide_follows_its_table() {
         let f = Following { file_id: 7, pos: 100 };
-        let live = |file_id, len| Some(FileFacts { file_id, len });
+        let live = |file_id, len| Some(FileFacts { file_id, len, fresh: false });
         for first_look in [true, false] {
             assert_eq!(decide(None, None, first_look), Action::Wait);
             assert_eq!(decide(Some(&f), live(7, 150).as_ref(), first_look), Action::Read);
@@ -389,9 +406,76 @@ mod tests {
             assert_eq!(decide(Some(&f), live(8, 150).as_ref(), first_look), Action::Rotate);
             assert_eq!(decide(Some(&f), None, first_look), Action::Rotate);
         }
-        let any = live(7, 10);
-        assert_eq!(decide(None, any.as_ref(), true), Action::StartRun(StartAt::End));
-        assert_eq!(decide(None, any.as_ref(), false), Action::StartRun(StartAt::Zero));
+        let stale = live(7, 10);
+        assert_eq!(decide(None, stale.as_ref(), true), Action::StartRun(StartAt::End));
+        assert_eq!(decide(None, stale.as_ref(), false), Action::StartRun(StartAt::Zero));
+        let fresh = Some(FileFacts { file_id: 7, len: 150, fresh: true });
+        assert_eq!(decide(None, fresh.as_ref(), true), Action::StartRun(StartAt::Zero), "LATE-fresh");
+        assert_eq!(decide(None, fresh.as_ref(), false), Action::StartRun(StartAt::Zero));
+        for first_look in [true, false] {
+            assert_eq!(decide(Some(&f), fresh.as_ref(), first_look), Action::Read);
+        }
+    }
+
+    #[test]
+    fn late_fresh_a_first_look_at_a_log_written_just_now_reads_it_from_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        write_log(dir.path(), "Lion.log", &format!("{}{}", kept(1), kept(2)));
+        let mut t = Tailer::new(dir.path().to_path_buf(), None);
+        let end1 = BOM + len(&kept(1));
+        assert_eq!(
+            t.poll().events,
+            vec![
+                TailEvent::RunStarted { file_id: id_of(dir.path(), "Lion.log"), start: 0 },
+                lines(vec![line(1, end1), line(2, end1 + len(&kept(2)))]),
+            ],
+            "LATE-fresh"
+        );
+    }
+
+    #[test]
+    fn late_fresh_after_a_restart_the_log_the_game_is_writing_is_read_from_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        write_log(dir.path(), "Lion.log", &kept(1));
+        let nowhere = id_of(dir.path(), "Lion.log") ^ 0xFFFF;
+        let mut t = Tailer::new(dir.path().to_path_buf(), Some(Following { file_id: nowhere, pos: 10 }));
+        assert_eq!(
+            t.poll().events,
+            vec![
+                TailEvent::Rotated { drained: false },
+                TailEvent::RunStarted { file_id: id_of(dir.path(), "Lion.log"), start: 0 },
+                lines(vec![line(1, BOM + len(&kept(1)))]),
+            ],
+            "LATE-fresh"
+        );
+    }
+
+    #[test]
+    fn late_stale_a_first_look_at_a_log_not_written_in_the_last_minute_starts_at_its_end() {
+        let now = SystemTime::now();
+        for (label, written) in [("10 min ago", now - Duration::from_secs(600)), ("1 h ahead", now + Duration::from_secs(3600))] {
+            let dir = tempfile::tempdir().unwrap();
+            write_log(dir.path(), "Lion.log", &format!("{}{}", kept(1), kept(2)));
+            set_written(dir.path(), "Lion.log", written);
+            let mut t = Tailer::new(dir.path().to_path_buf(), None);
+            let start = BOM + len(&kept(1)) + len(&kept(2));
+            assert_eq!(
+                t.poll().events,
+                vec![TailEvent::RunStarted { file_id: id_of(dir.path(), "Lion.log"), start }],
+                "LATE-stale: written {label}"
+            );
+        }
+    }
+
+    #[test]
+    fn late_stale_freshness_is_a_write_time_inside_the_last_minute() {
+        let now = SystemTime::now();
+        let window = Duration::from_millis(ACTIVE_WINDOW_MS as u64);
+        assert!(is_fresh(Ok(now), now));
+        assert!(is_fresh(Ok(now - window + Duration::from_millis(1)), now));
+        assert!(!is_fresh(Ok(now - window), now), "LATE-stale: 60 s old");
+        assert!(!is_fresh(Ok(now + Duration::from_millis(1)), now), "LATE-stale: in the future");
+        assert!(!is_fresh(Err(io::Error::other("no time")), now), "LATE-stale: unreadable");
     }
 
     #[test]
@@ -419,6 +503,7 @@ mod tests {
         let third = kept(3);
         let (first_half, second_half) = third.split_at(20);
         write_log(dir.path(), "Lion.log", &format!("{}{}{}", kept(1), kept(2), first_half));
+        backdate(dir.path(), "Lion.log");
         let id = id_of(dir.path(), "Lion.log");
         let mut t = Tailer::new(dir.path().to_path_buf(), None);
         let start = BOM + len(&kept(1)) + len(&kept(2));
@@ -490,6 +575,7 @@ mod tests {
         std::fs::rename(dir.path().join("Lion.log"), dir.path().join("Lion-backup-x.log")).unwrap();
         write_log(dir.path(), "Lion-backup-y.log", &kept(5));
         write_log(dir.path(), "Lion.log", &kept(9));
+        backdate(dir.path(), "Lion.log");
 
         let mut b = Tailer::new(dir.path().to_path_buf(), Some(Following { file_id: old_id, pos: after1 }));
         assert_eq!(
@@ -509,6 +595,7 @@ mod tests {
     fn a_missing_backup_is_an_undrained_rotation() {
         let dir = tempfile::tempdir().unwrap();
         write_log(dir.path(), "Lion.log", &kept(1));
+        backdate(dir.path(), "Lion.log");
         let nowhere = id_of(dir.path(), "Lion.log") ^ 0xFFFF;
         let mut t = Tailer::new(dir.path().to_path_buf(), Some(Following { file_id: nowhere, pos: 10 }));
         assert_eq!(
@@ -568,6 +655,7 @@ mod tests {
     fn an_open_failure_does_not_end_the_first_look() {
         let dir = tempfile::tempdir().unwrap();
         write_log(dir.path(), "Lion.log", &format!("{}{}", kept(1), kept(2)));
+        backdate(dir.path(), "Lion.log");
         let mut t = Tailer::new(dir.path().to_path_buf(), None);
         let lock = lock_out(dir.path(), "Lion.log");
         assert!(t.poll().events.is_empty());
@@ -590,6 +678,7 @@ mod tests {
         let after1 = BOM + len(&kept(1));
         std::fs::rename(dir.path().join("Lion.log"), dir.path().join("Lion-backup-x.log")).unwrap();
         write_log(dir.path(), "Lion.log", &kept(9));
+        backdate(dir.path(), "Lion.log");
         let mut t = Tailer::new(dir.path().to_path_buf(), Some(Following { file_id: old_id, pos: after1 }));
 
         let lock = lock_out(dir.path(), "Lion-backup-x.log");
@@ -621,6 +710,7 @@ mod tests {
         let after1 = BOM + len(&kept(1));
         std::fs::rename(dir.path().join("Lion.log"), dir.path().join("Lion-backup-x.log")).unwrap();
         write_log(dir.path(), "Lion.log", &kept(9));
+        backdate(dir.path(), "Lion.log");
         let mut t = Tailer::new(dir.path().to_path_buf(), Some(Following { file_id: old_id, pos: after1 }));
 
         let _lock = lock_out(dir.path(), "Lion-backup-x.log");
@@ -652,6 +742,7 @@ mod tests {
         let after1 = BOM + len(&kept(1));
         std::fs::rename(dir.path().join("Lion.log"), dir.path().join("Lion-backup-x.log")).unwrap();
         write_log(dir.path(), "Lion.log", &kept(9));
+        backdate(dir.path(), "Lion.log");
         let mut t = Tailer::new(dir.path().to_path_buf(), Some(Following { file_id: old_id, pos: after1 }));
 
         // A lock on the whole file: it opens and has an identity, but reading it fails.

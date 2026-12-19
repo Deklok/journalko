@@ -32,7 +32,7 @@ On your PC, it reads the game's log, the player names in the last replay file an
 
 It goes online for this:
 
-- After each online game, it asks Riot's match-history service for the summary, using your own sign-in, and downloads it from the address Riot answers with. If that fails or the summary isn't ready, it tries again, up to 5 times in all. It never imports your older matches.
+- After each online game, it asks Riot's match-history service for the summary, using your own sign-in, and downloads it from the address Riot answers with. If that fails or the summary isn't ready, it tries again, up to 5 times in all. It never imports your older matches. If you open it while the game is already running, it also picks up the games you played since you started the game.
 - It looks for updates when it starts and once a day. You can turn that off in the tray menu (Check for updates daily).
 - If you send a bug report, I get what you wrote, the app's log, and a list of your sets with dates, scores and who won each game. It doesn't include player names.
 - If you connect your start.gg profile, it sends that profile and the day to look from to journalko.com, which asks start.gg for your 2XKO tournament sets. The site doesn't keep any of it, unless the app is linked: then your web account has the profile too.
@@ -116,7 +116,7 @@ En tu PC lee el log del juego, los nombres de jugadores del último replay y la 
 
 Se conecta a internet para esto:
 
-- Después de cada partida en línea, le pide el resumen al servicio de historial de partidas de Riot, con tu propia sesión, y lo descarga de la dirección que Riot responde. Si falla o el resumen no está listo, lo intenta otra vez, hasta 5 veces en total. Nunca importa tus partidas anteriores.
+- Después de cada partida en línea, le pide el resumen al servicio de historial de partidas de Riot, con tu propia sesión, y lo descarga de la dirección que Riot responde. Si falla o el resumen no está listo, lo intenta otra vez, hasta 5 veces en total. Nunca importa tus partidas anteriores. Si lo abres con el juego ya abierto, también registra las partidas que jugaste desde que lo abriste.
 - Busca actualizaciones al abrir y una vez al día. Puedes apagarlo en el menú de la bandeja (Buscar actualizaciones a diario).
 - Si envías un reporte de error, me llega lo que escribiste, el log de la app y una lista de tus sets con fechas, marcadores y quién ganó cada partida. No incluye nombres de jugadores.
 - Si conectas tu perfil de start.gg, manda ese perfil y desde qué día buscar a journalko.com, que le pide a start.gg tus sets de torneo de 2XKO. El sitio no guarda nada de eso, a menos que la app esté vinculada: entonces tu cuenta web también tiene el perfil.

@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use journal_core::ids::{GameId, LogTime};
-use journal_core::machine::fetch::{FetchState, GiveUp};
+use journal_core::machine::fetch::{FetchState, GiveUp, MAX_REQUESTS};
 use journal_core::region::RegionKey;
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
@@ -269,6 +269,20 @@ impl StateDb {
         Ok(())
     }
 
+    /// `GaveUp(why)` with `requests` stored, in one statement: a retry given back keeps its tries left, and no crash
+    /// can leave it scheduled as a live attempt.
+    pub fn save_given_up(&mut self, game: &GameId, why: GiveUp, requests: u8) -> Result<()> {
+        let c = to_columns(&FetchState::GaveUp(why));
+        let n = self.conn.execute(
+            "UPDATE fetch_jobs SET state = ?2, requests = ?3, due = NULL, detail = ?4 WHERE game_id = ?1",
+            params![game.0, c.state, i64::from(requests), c.detail],
+        )?;
+        if n == 0 {
+            return Err(StoreError::Other(format!("state.db: no job for game {}", game.0)));
+        }
+        Ok(())
+    }
+
     /// Removes the jobs of `games` that are not `Done` (a set that turned out to be cabinet training); returns how many.
     pub fn drop_open_jobs(&mut self, games: &[GameId]) -> Result<u32> {
         let mut stmt = self.conn.prepare_cached("DELETE FROM fetch_jobs WHERE game_id = ?1 AND state <> 'done'")?;
@@ -289,6 +303,24 @@ impl StateDb {
     /// Jobs that are not `Done` and not `GaveUp`, ordered by game end then game id.
     pub fn open_jobs(&self) -> Result<Vec<Job>> {
         self.jobs("WHERE state NOT IN ('done', 'gave_up') ORDER BY ended_at, game_id")
+    }
+
+    /// Jobs given up as `too_old` or `region` with attempts left, oldest first, each with its stored
+    /// count: the games a `FetchInput::Retry` may try once more.
+    pub fn retry_candidates(&self) -> Result<Vec<(Job, u8)>> {
+        let sql = format!(
+            "SELECT {JOB_COLUMNS} FROM fetch_jobs WHERE state = 'gave_up' AND detail IN ('too_old', 'region') \
+             AND requests < {MAX_REQUESTS} ORDER BY ended_at, game_id"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |r| Ok((job_from_row(r), r.get::<_, i64>(3)?)))?;
+        rows.map(|row| {
+            let (job, requests) = row?;
+            let job = job?;
+            let requests = u8::try_from(requests).map_err(|_| corrupt("requests", &job.game.0))?;
+            Ok((job, requests))
+        })
+        .collect()
     }
 
     pub fn all_jobs(&self) -> Result<Vec<Job>> {
@@ -547,6 +579,27 @@ mod tests {
         drop(StateDb::open(&path).unwrap());
         rusqlite::Connection::open(&path).unwrap().pragma_update(None, "user_version", 2).unwrap();
         assert!(matches!(StateDb::open(&path), Err(crate::StoreError::Other(_))));
+    }
+
+    #[test]
+    fn retry_which_candidates_are_too_old_or_region_give_ups_with_attempts_left() {
+        let (_d, mut db) = open_tmp();
+        let rows: [(&str, i64, FetchState, u8); 7] = [
+            ("region-1", 3, FetchState::GaveUp(GiveUp::Region), 1),
+            ("old-4", 1, FetchState::GaveUp(GiveUp::TooOld), 4),
+            ("region-5", 2, FetchState::GaveUp(GiveUp::Region), 5),
+            ("out-5", 4, FetchState::GaveUp(GiveUp::OutOfAttempts), 5),
+            ("out-3", 4, FetchState::GaveUp(GiveUp::OutOfAttempts), 3),
+            ("rejected-1", 5, FetchState::GaveUp(GiveUp::Rejected(403)), 1),
+            ("done-1", 6, FetchState::Done, 1),
+        ];
+        for (game, ended, end, used) in rows {
+            db.add_job(&g(game), LogTime(ended), &FetchState::Scheduled { requests: 0, due: LogTime(0) }, None).unwrap();
+            db.save_job(&g(game), &FetchState::InFlight { requests: used }).unwrap();
+            db.save_job(&g(game), &end).unwrap();
+        }
+        let found: Vec<(String, u8)> = db.retry_candidates().unwrap().into_iter().map(|(j, n)| (j.game.0, n)).collect();
+        assert_eq!(found, [("old-4".to_string(), 4), ("region-1".to_string(), 1)], "RETRY-which");
     }
 
     #[test]

@@ -160,6 +160,8 @@ pub enum Event {
         download_host: Option<String>,
     },
     NamesCaptured { game: GameId, names: usize },
+    /// This start's last tries are all answered: how many games were tried and how many got their stats.
+    RetryRound { games: usize, saved: usize },
     Rebuilt { runs: usize, ms: u64 },
     /// What a journal that was made has from the linked web account.
     PastGames(Went),
@@ -179,11 +181,12 @@ pub enum Event {
 }
 
 /// One fetch attempt the caller is asked to run: the game, and the region of the run it was played
-/// in (`None` when that run had none).
+/// in (`None` when that run had none). `retry`: a last try for a given-up game (`Riot::fetch_summary`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchOrder {
     pub game: GameId,
     pub region: Option<RegionKey>,
+    pub retry: bool,
 }
 
 #[derive(Debug)]
@@ -290,6 +293,7 @@ pub struct Runtime {
     was_active: bool,
     /// The past games in the journal are still to be compared with the link's.
     past_due: bool,
+    retries: fetching::Retries,
 }
 
 fn past_kept(count: u32) -> Option<Event> {
@@ -364,6 +368,7 @@ impl Runtime {
             trouble: &crate::trouble::MEMORY,
             was_active: false,
             past_due: false,
+            retries: fetching::Retries::default(),
         };
         if skipped > 0 {
             rt.events.push(Event::RunFilesSkipped { count: skipped });
@@ -375,6 +380,7 @@ impl Runtime {
         rt.replay_open_run(now)?;
         rt.queue_jobless()?;
         rt.restart_jobs(now)?;
+        rt.retries = fetching::Retries::load(&rt.state, now)?;
         rt.reapply_recent_names();
         rt.put_marks(now)?;
         let turn = rt.handle(Wake::Timer)?;
