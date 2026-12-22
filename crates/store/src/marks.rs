@@ -120,7 +120,7 @@ const UNKNOWN: &str = "unknown";
 const DOWN: &str = "1";
 /// Raised when reading start.gg finds sets an older reading missed: a journal noted with another looks at its whole
 /// history once.
-pub const RULE: &str = "3";
+pub const RULE: &str = "4";
 
 /// A look still due. `from`: the start of the oldest set it is for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

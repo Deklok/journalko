@@ -163,7 +163,7 @@ impl Pc {
     fn reported(&self, id: i64, at: i64, rival: &str, results: &str) {
         let wins = results.matches('w').count() as i64;
         let opponents: BTreeSet<String> = [rival.to_lowercase()].into();
-        let set = Theirs { id, called: None, reported: at / 1000, won: wins, lost: results.len() as i64 - wins, opponents, tourney: 9, round_no: None, phase_group: None };
+        let set = Theirs { id, called: None, reported: at / 1000, won: wins, lost: results.len() as i64 - wins, opponents, tourney: 9, round_no: None, phase_group: None, winner: None };
         let bracket = BracketSet {
             set,
             series: Series { key: "cup".into(), name: "Cup".into() },

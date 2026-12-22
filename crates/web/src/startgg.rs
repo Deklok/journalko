@@ -1,6 +1,6 @@
 //! What is asked of start.gg, and what its answers mean.
 
-use journal_core::tourney::{folded, series_of, BracketSet, Theirs};
+use journal_core::tourney::{folded, series_of, BracketSet, Theirs, ONLY_A_WINNER};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -55,8 +55,8 @@ pub async fn sets_since(host: &impl Host, kind: Kind, player: i64, since_s: i64,
 
 const SETS_QUERY: &str = "query($player: ID!, $since: Timestamp, $page: Int) { player(id: $player) { \
     sets(page: $page, perPage: 12, filters: { updatedAfter: $since, state: [3] }) { pageInfo { totalPages } \
-    nodes { id startedAt completedAt fullRoundText round phaseGroup { id } \
-    slots { entrant { participants { gamerTag player { id } connectedAccounts } } standing { stats { score { value } } } } \
+    nodes { id winnerId startedAt completedAt fullRoundText round phaseGroup { id } \
+    slots { entrant { id participants { gamerTag player { id } connectedAccounts } } standing { stats { score { value } } } } \
     event { id name slug videogame { id } tournament { id name } } } } } }";
 
 /// An answer's `data`, when it is one.
@@ -90,16 +90,21 @@ fn bracket_set(node: Node, player: i64) -> Option<BracketSet> {
     if opponents.is_empty() {
         return None;
     }
+    let (won, lost, winner) = match (own.score(), other.score()) {
+        (Some(won), Some(lost)) => (won, lost, None),
+        _ => (ONLY_A_WINNER, ONLY_A_WINNER, Some(player_won(node.winner_id.as_ref(), own, other)?)),
+    };
     let set = Theirs {
         id,
         called: node.started_at,
         reported: node.completed_at?,
-        won: own.score()?,
-        lost: other.score()?,
+        won,
+        lost,
         opponents,
         tourney: event.tournament.id,
         round_no: node.round.as_ref().and_then(Value::as_i64),
         phase_group: node.phase_group.as_ref().and_then(|group| group["id"].as_i64()),
+        winner,
     };
     Some(BracketSet {
         set,
@@ -110,6 +115,16 @@ fn bracket_set(node: Node, player: i64) -> Option<BracketSet> {
         event: event.name,
         event_id: event.id.as_ref().and_then(Value::as_i64),
     })
+}
+
+/// A set reported as a win or a loss: neither side has a score written, and start.gg names one of them the winner.
+fn player_won(winner_id: Option<&Value>, own: &Slot, other: &Slot) -> Option<bool> {
+    if !own.score_unwritten() || !other.score_unwritten() {
+        return None;
+    }
+    let winner = winner_id.and_then(Value::as_i64)?;
+    let is_winner = |slot: &Slot| slot.entrant.as_ref().and_then(|entrant| entrant.id.as_ref()?.as_i64()) == Some(winner);
+    (is_winner(own) != is_winner(other)).then_some(is_winner(own))
 }
 
 #[derive(Deserialize)]
@@ -130,6 +145,7 @@ struct PageInfo {
 struct Node {
     /// A number once the bracket is published.
     id: Value,
+    winner_id: Option<Value>,
     started_at: Option<i64>,
     completed_at: Option<i64>,
     full_round_text: Option<String>,
@@ -168,6 +184,7 @@ struct Slot {
 
 #[derive(Deserialize)]
 struct Entrant {
+    id: Option<Value>,
     participants: Vec<Person>,
 }
 
@@ -187,6 +204,11 @@ impl Slot {
     /// The games this side won. Below 0 is how start.gg writes a disqualification.
     fn score(&self) -> Option<i64> {
         self.standing.as_ref()?["stats"]["score"]["value"].as_i64().filter(|score| *score >= 0)
+    }
+
+    /// A standing whose score is there as `null`: what a set reported as a win or a loss has on both sides.
+    fn score_unwritten(&self) -> bool {
+        self.standing.as_ref().and_then(|standing| standing["stats"]["score"].get("value")).is_some_and(Value::is_null)
     }
 }
 
@@ -229,7 +251,7 @@ mod tests {
     fn sgg_rule_a_bracket_set_is_read_from_the_players_side() {
         let set = read(vec![node(|_| ())]).pop().unwrap();
         let opponents = ["bobo".to_string()].into();
-        let theirs = Theirs { id: 900, called: Some(1_000), reported: 2_000, won: 2, lost: 1, opponents, tourney: 70, round_no: None, phase_group: None };
+        let theirs = Theirs { id: 900, called: Some(1_000), reported: 2_000, won: 2, lost: 1, opponents, tourney: 70, round_no: None, phase_group: None, winner: None };
         assert_eq!(set.set, theirs);
         assert_eq!((set.tourney.as_str(), set.series.name.as_str(), set.round.as_str()), ("Made Up Cup #7", "Made Up Cup", "Losers Round 3"));
         assert_eq!(set.url, "https://www.start.gg/tournament/made-up-cup-7/event/main/set/900");
@@ -274,6 +296,82 @@ mod tests {
         for (what, node) in left_out {
             assert_eq!(read(vec![node]), [], "{what}");
         }
+    }
+
+    /// As start.gg sends a set reported as a win or a loss: both scores `null`, `winnerId` one of the two entrants.
+    fn win_or_loss(winner: Value) -> Value {
+        node(|n| {
+            n["winnerId"] = winner;
+            for (side, entrant) in [(0, 25_239_734), (1, 25_237_042)] {
+                n["slots"][side]["entrant"]["id"] = json!(entrant);
+                n["slots"][side]["standing"]["stats"]["score"]["value"] = Value::Null;
+            }
+        })
+    }
+
+    #[test]
+    fn sgg_wl_read_a_set_reported_as_a_win_or_a_loss_is_read_with_its_winner() {
+        let won = read(vec![win_or_loss(json!(25_237_042))]).pop().expect("SGG-wl-read: a set the player won was left out");
+        assert_eq!((won.set.won, won.set.lost, won.set.winner), (ONLY_A_WINNER, ONLY_A_WINNER, Some(true)), "SGG-wl-read: the player's win");
+        let lost = read(vec![win_or_loss(json!(25_239_734))]).pop().expect("SGG-wl-read: a set the player lost was left out");
+        assert_eq!((lost.set.won, lost.set.lost, lost.set.winner), (ONLY_A_WINNER, ONLY_A_WINNER, Some(false)), "SGG-wl-read: the player's loss");
+        assert_eq!(read(vec![node(|_| ())])[0].set.winner, None, "SGG-wl-read: a scored set has a winner");
+        for field in ["winnerId", "entrant { id participants"] {
+            assert!(SETS_QUERY.contains(field), "SGG-wl-read: the query does not ask for {field}");
+        }
+    }
+
+    #[test]
+    fn sgg_wl_dq_what_is_not_a_win_or_a_loss_is_left_out() {
+        let edited = |winner: Value, edit: &dyn Fn(&mut Value)| {
+            let mut node = win_or_loss(winner);
+            edit(&mut node);
+            node
+        };
+        let won = json!(25_237_042);
+        let score_of = |side: usize, n: &mut Value| n["slots"][side]["standing"]["stats"]["score"]["value"] = json!(-1);
+        let left_out = [
+            ("a DQ of the opponent", edited(won.clone(), &|n| score_of(0, n))),
+            ("a DQ of the player", edited(json!(25_239_734), &|n| score_of(1, n))),
+            ("no standing", edited(won.clone(), &|n| n["slots"][0]["standing"] = Value::Null)),
+            ("no score in the standing", edited(won.clone(), &|n| n["slots"][0]["standing"]["stats"]["score"] = json!({}))),
+            ("a winner who is no entrant", win_or_loss(json!(1))),
+            ("no winner", edited(Value::Null, &|_| ())),
+            ("ids that are not numbers", edited(json!("25237042"), &|n| {
+                n["slots"][0]["entrant"]["id"] = json!("25239734");
+                n["slots"][1]["entrant"]["id"] = json!("25237042");
+            })),
+        ];
+        for (what, node) in left_out {
+            assert_eq!(read(vec![node]), [], "SGG-wl-dq: {what} was read");
+        }
+    }
+
+    /// `Theirs` as apps that do not know `winner` read it.
+    #[allow(dead_code)]
+    #[derive(Deserialize)]
+    struct OldTheirs {
+        id: i64,
+        called: Option<i64>,
+        reported: i64,
+        won: i64,
+        lost: i64,
+        opponents: std::collections::BTreeSet<String>,
+        tourney: i64,
+        #[serde(default)]
+        round_no: Option<i64>,
+        #[serde(default)]
+        phase_group: Option<i64>,
+    }
+
+    #[test]
+    fn sgg_wl_json_a_scored_set_is_sent_as_before_and_a_1_5_0_app_parses_a_win_or_a_loss() {
+        let sets = read(vec![node(|_| ()), win_or_loss(json!(25_237_042))]);
+        let answer = json!({ "sets": sets, "pages": 1 });
+        assert_eq!(answer["sets"][0]["set"].get("winner"), None, "SGG-wl-json: a scored set gained a winner key");
+        assert_eq!(answer["sets"][1]["set"]["winner"], json!(true), "SGG-wl-json: a W/L set lost its winner");
+        let old = |at: usize| serde_json::from_value::<OldTheirs>(answer["sets"][at]["set"].clone()).expect("SGG-wl-json: a 1.5.0 app drops the page");
+        assert_eq!([0, 1].map(|at| (old(at).won, old(at).lost)), [(2, 1), (ONLY_A_WINNER, ONLY_A_WINNER)], "SGG-wl-json: a 1.5.0 app reads other scores");
     }
 
     #[test]

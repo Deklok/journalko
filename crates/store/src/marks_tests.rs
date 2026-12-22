@@ -115,7 +115,7 @@ impl Here {
 fn theirs(id: i64, at: i64, (won, lost): (i64, i64), rival: &str) -> BracketSet {
     let opponents: BTreeSet<String> = [rival.to_string()].into();
     BracketSet {
-        set: Theirs { id, called: Some(at / 1000 - 900), reported: at / 1000, won, lost, opponents, tourney: 7, round_no: None, phase_group: None },
+        set: Theirs { id, called: Some(at / 1000 - 900), reported: at / 1000, won, lost, opponents, tourney: 7, round_no: None, phase_group: None, winner: None },
         series: Series { key: "cup".into(), name: "Cup".into() },
         tourney: "Cup #7".into(),
         round: "Winners Round 1".into(),
@@ -167,6 +167,31 @@ fn sgg_relook_a_journal_from_before_a_rule_change_looks_at_everything_once() {
     assert_eq!(here.look(&[theirs(1, T + 3 * MIN, (2, 0), "bo")]), 1);
     assert_eq!(here.marked(), ["a 1"]);
     assert_eq!(here.next(), None, "SGG-relook: the whole history is looked at again on every start");
+}
+
+#[test]
+fn sgg_rule4_a_journal_noted_with_rule_3_looks_at_its_whole_history_once() {
+    let here = a_week_later();
+    here.look(&[]);
+    here.notes.borrow_mut().insert("startgg_rule".into(), "3".into());
+    assert_eq!(here.next(), Some(0), "SGG-rule4: a journal noted 3 does not look at its whole history");
+    here.look(&[]);
+    assert_eq!(here.next(), None, "SGG-rule4: the whole history is looked at again");
+}
+
+#[test]
+fn sgg_soon_late_right_set_an_early_mark_stays_when_a_second_set_in_time_comes() {
+    let here = Here::new(T + 41 * MIN);
+    here.plays("a", T, "ww", true);
+    here.plays("b", T + 30 * MIN, "wlw", true);
+    let night = [theirs(1, T + 3 * MIN, (2, 0), "bo"), theirs(2, T + 36 * MIN, (2, 1), "someone")];
+    here.look(&night);
+    assert_eq!(here.marked(), ["a 1", "b 2"], "SGG-soon-late-right-set: no early mark at the first look");
+    here.now.set(T + 50 * MIN);
+    here.plays("c", T + 20 * MIN, "ww", true);
+    here.notes.borrow_mut().remove("startgg_rule");
+    here.look(&night);
+    assert_eq!(here.marked(), ["a 1", "b 2"], "SGG-soon-late-right-set: the early mark did not stay");
 }
 
 /// Reads pages until it has to wait: which ones, and for how many minutes it then waits.

@@ -1,4 +1,8 @@
 {
+  "1.6.0": {
+    "en": "Tournament sets find their round sooner when your opponent has another name on start.gg. Sets reported only as a win or a loss get one too.",
+    "es": "Los sets de torneo hallan su ronda antes si tu rival usa otro nombre en start.gg. Los reportados solo como victoria o derrota también."
+  },
   "1.5.0": {
     "en": "Fixed: opening JournalKO with the game already running now tracks the whole session, in any region. Games it missed get one more try.",
     "es": "Arreglado: con el juego ya abierto, JournalKO registra toda la sesión, en cualquier región. Las partidas sin stats tienen otro intento."

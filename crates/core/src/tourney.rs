@@ -34,7 +34,12 @@ pub struct Yours {
     pub opponents: BTreeSet<String>,
 }
 
-/// A reported bracket set of the player's, with a score for both sides and an opponent start.gg names, by a linked Riot ID or a gamer tag.
+/// `won` and `lost` of a set reported as a win or a loss: so far below 0 that no score plus it is a score, as an app that does not
+/// know `winner` adds two bracket sets' scores to find the set they were played as.
+pub const ONLY_A_WINNER: i64 = -1000;
+
+/// A reported bracket set of the player's, with a score for both sides or only its winner, and an opponent start.gg names, by a
+/// linked Riot ID or a gamer tag.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Theirs {
     pub id: i64,
@@ -49,6 +54,9 @@ pub struct Theirs {
     pub round_no: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase_group: Option<i64>,
+    /// `Some` only for a set reported as a win or a loss (`true`: the player won); `won` and `lost` are then `ONLY_A_WINNER`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub winner: Option<bool>,
 }
 
 /// A reported bracket set of the player's, as `matched` compares it, and what is shown of it.
@@ -91,9 +99,18 @@ fn in_time(set: &Yours, bracket: &Theirs) -> bool {
 pub fn matched(yours: &[Yours], theirs: &[Theirs], marked: &[Theirs], now_s: i64) -> Found {
     let mut order: Vec<usize> = (0..theirs.len()).collect();
     order.sort_by_key(|x| (theirs[*x].reported, theirs[*x].id));
-    let same_score = |k: usize, x: usize| (yours[k].won, yours[k].lost) == (theirs[x].won, theirs[x].lost);
+    // `None` for a set with only a winner: it fits by its winner alone and never adds up with anything.
+    let score = |x: usize| theirs[x].winner.is_none().then_some((theirs[x].won, theirs[x].lost));
+    let same_score = |k: usize, x: usize| {
+        let (won, lost) = (yours[k].won, yours[k].lost);
+        match theirs[x].winner {
+            None => (won, lost) == (theirs[x].won, theirs[x].lost),
+            Some(you_won) => won != lost && (won > lost) == you_won,
+        }
+    };
     let both_scores = |k: usize, x: usize, y: usize| {
-        (yours[k].won, yours[k].lost) == (theirs[x].won + theirs[y].won, theirs[x].lost + theirs[y].lost)
+        let (Some((won_x, lost_x)), Some((won_y, lost_y))) = (score(x), score(y)) else { return false };
+        (yours[k].won, yours[k].lost) == (won_x + won_y, lost_x + lost_y)
     };
     let closest = |x: usize, sets: &mut dyn Iterator<Item = usize>| sets.min_by_key(|k| (yours[*k].end - theirs[x].reported).abs());
     let near = |x: usize| -> Vec<usize> {
@@ -145,7 +162,7 @@ pub fn matched(yours: &[Yours], theirs: &[Theirs], marked: &[Theirs], now_s: i64
 
     // One bracket set over two sets of the player's, one right after the other: the game cut a long set in two lobbies.
     let mut halves: Vec<(usize, usize)> = Vec::new();
-    let sums = |k: usize, x: usize| (yours[k].won + yours[k + 1].won, yours[k].lost + yours[k + 1].lost) == (theirs[x].won, theirs[x].lost);
+    let sums = |k: usize, x: usize| Some((yours[k].won + yours[k + 1].won, yours[k].lost + yours[k + 1].lost)) == score(x);
     // Another bracket set of the same tournament that day is the player's: with no name fitting, this one is then no stranger's.
     let in_context = |x: usize, given: &[Option<usize>]| {
         let that_day = |set: &Theirs| set.id != theirs[x].id && set.tourney == theirs[x].tourney && (set.reported - theirs[x].reported).abs() <= ONE_NIGHT_S;
@@ -158,14 +175,16 @@ pub fn matched(yours: &[Yours], theirs: &[Theirs], marked: &[Theirs], now_s: i64
         }
         let free = |k: usize| taken[k].is_none();
         let candidate = if near.is_empty() {
-            // No name fits: the only set, or two, in time, a day after the report.
-            if !a_day_old(x) || !in_context(x, &given) {
+            // No name fits, and the set with the right name can still arrive: before a day, only the one set in time that
+            // ended once start.gg called the set (a warm-up ends before) and has its score.
+            if !in_context(x, &given) {
                 continue;
             }
             let timely: Vec<usize> = (0..yours.len()).filter(|k| free(*k) && in_time(&yours[*k], &theirs[x])).collect();
+            let ended_once_called = |k: usize| score(x).is_some() && theirs[x].called.is_some_and(|called| yours[k].end >= called);
             match timely[..] {
-                [k] if same_score(k, x) => Some((k, false)),
-                [k, j] if j == k + 1 && sums(k, x) => Some((k, true)),
+                [k] if same_score(k, x) && (a_day_old(x) || ended_once_called(k)) => Some((k, false)),
+                [k, j] if a_day_old(x) && j == k + 1 && sums(k, x) => Some((k, true)),
                 _ => None,
             }
         } else {
@@ -296,7 +315,12 @@ mod tests {
     /// A bracket set of `tourney` called 12 minutes before it was reported.
     fn bracket(tourney: i64, reported: i64, (won, lost): (i64, i64), of: &str) -> Theirs {
         let reported = T + reported * MIN;
-        Theirs { id: reported, called: Some(reported - 12 * MIN), reported, won, lost, opponents: names(of), tourney, round_no: None, phase_group: None }
+        Theirs { id: reported, called: Some(reported - 12 * MIN), reported, won, lost, opponents: names(of), tourney, round_no: None, phase_group: None, winner: None }
+    }
+
+    /// The same, reported only as a win or a loss.
+    fn bracket_wl(tourney: i64, reported: i64, you_won: bool, of: &str) -> Theirs {
+        Theirs { winner: Some(you_won), ..bracket(tourney, reported, (ONLY_A_WINNER, ONLY_A_WINNER), of) }
     }
 
     fn pairs(yours: &[Yours], theirs: &[Theirs], now: i64) -> Vec<(usize, usize)> {
@@ -319,7 +343,7 @@ mod tests {
             yours(1_797_565_399, 1_797_567_616, (3, 5), "finalist"),
         ];
         let theirs = |id, (called, reported), (won, lost), of: &str, round_no| Theirs {
-            id, called: Some(called), reported, won, lost, opponents: names(of), tourney: 9, round_no: Some(round_no), phase_group: Some(7),
+            id, called: Some(called), reported, won, lost, opponents: names(of), tourney: 9, round_no: Some(round_no), phase_group: Some(7), winner: None,
         };
         let bracket = vec![
             theirs(1, (1_797_558_900, 1_797_560_000), (2, 0), "cy", 1),
@@ -399,6 +423,70 @@ mod tests {
         let second = merged.remove(4);
         (merged[3].end, merged[3].won, merged[3].lost) = (second.end, 3, 2);
         assert_eq!(pairs(&merged, &theirs, day_on)[3], (3, 3), "BRK-context: the merged set loses its mark");
+    }
+
+    /// A 1-2 that ended 41 minutes after eight against someone start.gg names otherwise, called at 29:52, reported at 41:37,
+    /// and an earlier set of that tournament marked the same night. Played so.
+    fn other_name() -> (Yours, Theirs, Theirs) {
+        let yours = Yours { start: T + 31 * MIN, end: T + 41 * MIN, won: 1, lost: 2, opponents: names("Nublado4410") };
+        let theirs = Theirs { called: Some(T + 29 * MIN + 52), reported: T + 41 * MIN + 37, ..bracket(1, 0, (1, 2), "ElPuma4410") };
+        (yours, theirs, bracket(1, -49, (2, 0), "bo"))
+    }
+
+    fn alone(yours: &Yours, theirs: &Theirs, marked: &[Theirs], now: i64) -> Vec<(usize, usize)> {
+        matched(std::slice::from_ref(yours), std::slice::from_ref(theirs), marked, now).pairs
+    }
+
+    #[test]
+    fn sgg_soon_single_no_name_fits_the_only_set_after_the_call_is_paired_at_the_first_look() {
+        let (yours, theirs, earlier) = other_name();
+        let look = theirs.reported + 5 * MIN;
+        assert_eq!(alone(&yours, &theirs, std::slice::from_ref(&earlier), look), [(0, 0)], "SGG-soon-single: not paired at the first look");
+        assert_eq!(alone(&yours, &theirs, &[], look), [], "SGG-soon-single: paired with no other mark of its tournament");
+        assert_eq!(alone(&Yours { won: 2, lost: 1, ..yours }, &theirs, &[earlier], look), [], "SGG-soon-single: paired with another score");
+    }
+
+    #[test]
+    fn sgg_soon_warmup_the_only_set_ended_before_the_call_waits_a_day() {
+        let (yours, theirs, earlier) = other_name();
+        let warm_up = Yours { start: T + 15 * MIN, end: T + 25 * MIN, ..yours };
+        let marked = [earlier];
+        assert_eq!(alone(&warm_up, &theirs, &marked, theirs.reported + A_DAY_S - 1), [], "SGG-soon-warmup: a warm-up paired before a day");
+        assert_eq!(alone(&warm_up, &theirs, &marked, theirs.reported + A_DAY_S), [(0, 0)], "SGG-soon-warmup: not paired a day later");
+    }
+
+    #[test]
+    fn sgg_soon_nocall_with_no_call_time_it_waits_a_day() {
+        let (yours, theirs, earlier) = other_name();
+        let (not_called, marked) = (Theirs { called: None, ..theirs }, [earlier]);
+        assert_eq!(alone(&yours, &not_called, &marked, not_called.reported + 5 * MIN), [], "SGG-soon-nocall: paired before a day with no call time");
+        assert_eq!(alone(&yours, &not_called, &marked, not_called.reported + A_DAY_S), [(0, 0)], "SGG-soon-nocall: not paired a day later");
+    }
+
+    #[test]
+    fn sgg_soon_wl_a_win_or_a_loss_no_name_fits_waits_a_day() {
+        let (yours, theirs, earlier) = other_name();
+        let (lost, marked) = (Theirs { won: ONLY_A_WINNER, lost: ONLY_A_WINNER, winner: Some(false), ..theirs }, [earlier]);
+        assert_eq!(alone(&yours, &lost, &marked, lost.reported + 5 * MIN), [], "SGG-soon-wl: a W/L set no name fits paired before a day");
+        assert_eq!(alone(&yours, &lost, &marked, lost.reported + A_DAY_S), [(0, 0)], "SGG-soon-wl: not paired a day later");
+    }
+
+    #[test]
+    fn sgg_soon_yield_a_later_bracket_set_whose_name_fits_takes_the_set() {
+        let (yours, theirs, earlier) = other_name();
+        let right = Theirs { id: 2, called: Some(T + 30 * MIN), reported: T + 50 * MIN, ..bracket(1, 0, (1, 2), "Nublado4410") };
+        let found = matched(std::slice::from_ref(&yours), &[theirs, right], &[earlier], T + 55 * MIN);
+        assert_eq!(found.pairs, [(0, 1)], "SGG-soon-yield: the set whose name fits does not take it");
+    }
+
+    #[test]
+    fn sgg_soon_late_right_set_a_second_set_in_time_pairs_neither() {
+        let (yours, theirs, earlier) = other_name();
+        let second = Yours { start: T + 30 * MIN, end: T + 40 * MIN, opponents: names("someone"), ..yours.clone() };
+        for now in [theirs.reported + 5 * MIN, theirs.reported + A_DAY_S] {
+            let found = matched(&[second.clone(), yours.clone()], std::slice::from_ref(&theirs), std::slice::from_ref(&earlier), now);
+            assert_eq!(found.pairs, [], "SGG-soon-late-right-set: one of two sets in time paired at {now}");
+        }
     }
 
     #[test]
@@ -500,6 +588,44 @@ mod tests {
         assert_eq!(pairs(&split, &finals, NEXT_DAY), [(0, 0), (1, 1)]);
         let does_not_add_up = [finals[0].clone(), Theirs { lost: 1, ..finals[1].clone() }];
         assert_eq!(pairs(&[set(49, (5, 3), "bo")], &does_not_add_up, NEXT_DAY), []);
+    }
+
+    #[test]
+    fn sgg_wl_fit_a_win_or_a_loss_pairs_with_the_set_whose_winner_agrees() {
+        let you_won = [bracket_wl(1, 21, true, "bo")];
+        assert_eq!(pairs(&[set(20, (2, 0), "bo")], &you_won, SOON), [(0, 0)], "SGG-wl-fit: a set the winner agrees with is not paired at once");
+        assert_eq!(pairs(&[set(20, (0, 2), "bo")], &[bracket_wl(1, 21, false, "bo")], SOON), [(0, 0)], "SGG-wl-fit: a loss is not paired at once");
+        for (tie, you_won) in [((1, 1), true), ((1, 1), false), ((0, 0), false)] {
+            let theirs = [bracket_wl(1, 21, you_won, "bo")];
+            assert_eq!(pairs(&[set(20, tie, "bo")], &theirs, NEXT_DAY), [], "SGG-wl-fit: a tied set {tie:?} took a W/L set");
+        }
+    }
+
+    #[test]
+    fn sgg_wl_disagree_a_winner_that_differs_is_no_fit_and_the_only_set_a_day_later() {
+        let you_lost = [bracket_wl(1, 21, false, "bo")];
+        assert_eq!(pairs(&[set(20, (2, 0), "bo")], &you_lost, SOON), [], "SGG-wl-disagree: a disagreeing winner paired at once");
+        assert_eq!(pairs(&[set(20, (2, 0), "bo")], &you_lost, NEXT_DAY), [(0, 0)], "SGG-wl-disagree: the only finished set not paired a day later");
+    }
+
+    #[test]
+    fn sgg_wl_nosum_a_win_or_a_loss_never_adds_up_with_another_set() {
+        let final_and_reset = [bracket(1, 30, (2, 1), "bo"), bracket_wl(1, 50, false, "bo")].map(|set| Theirs { round_no: Some(4), phase_group: Some(7), ..set });
+        let as_older_apps_read_it = final_and_reset.clone().map(|set| Theirs { winner: None, ..set });
+        for (who, theirs) in [("this app", final_and_reset), ("an app that does not know winner", as_older_apps_read_it)] {
+            assert_eq!(pairs(&[set(44, (1, 0), "bo")], &theirs, SOON), [], "SGG-wl-nosum: a W/L set joined into a sum, read by {who}");
+        }
+    }
+
+    #[test]
+    fn sgg_wl_gf_a_grand_final_and_its_reset_as_wins_or_losses_go_to_the_one_whose_winner_fits() {
+        let final_and_reset = |first, reset| {
+            [bracket_wl(1, 30, first, "bo"), bracket_wl(1, 50, reset, "bo")].map(|set| Theirs { round_no: Some(4), phase_group: Some(7), ..set })
+        };
+        let lost = [set(49, (3, 5), "bo")];
+        assert_eq!(pairs(&lost, &final_and_reset(true, false), SOON), [(0, 1)], "SGG-wl-gf: the reset the player lost does not take the set");
+        assert_eq!(pairs(&lost, &final_and_reset(true, false), NEXT_DAY), [(0, 1)], "SGG-wl-gf: the set changes a day later");
+        assert_eq!(pairs(&lost, &final_and_reset(true, true), NEXT_DAY), [], "SGG-wl-gf: two wins took a lost set");
     }
 
     #[test]
