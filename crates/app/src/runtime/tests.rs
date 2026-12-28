@@ -1575,6 +1575,44 @@ fn late_catchup_games_played_before_the_app_started_are_recorded_and_fetched_onc
     assert_eq!(rig.report(), want, "LATE-catchup");
 }
 
+/// The app closes in the middle of a session. The session ends, the game starts again and its log grows past the
+/// saved position before the app opens.
+#[test]
+fn session_late_a_longer_new_session_is_recorded_from_its_first_game() {
+    let (old, new) = (fixture_lines(B), fixture_lines(C));
+    let last = game_ids(&old, started).pop().unwrap();
+    let cut = first_line_with(&old, |k| started(k) == Some(&last));
+    let games = |rig: &Rig| rig.jobs().into_iter().map(|j| j.game).collect::<Vec<_>>();
+    let log_len = |rig: &Rig| std::fs::metadata(rig.places.log_dir.join("Lion.log")).unwrap().len();
+
+    let mut clean = Rig::new(served());
+    clean.play_all(&old);
+    clean.game.relaunch();
+    clean.play_all(&new);
+
+    let mut rig = Rig::new(served());
+    rig.play(&old[..cut], cut);
+    let saved_end = log_len(&rig);
+    rig.kill();
+    rig.game.append(&old[cut..]);
+    rig.game.relaunch();
+    rig.game.append(&new);
+    assert!(log_len(&rig) > saved_end, "the new log is longer than the saved position");
+    rig.clock.set(LogTime(last_time(&new).0 + 300_000));
+    rig.restart();
+    rig.drive_until(finish_time(&new));
+
+    let recorded = games(&rig);
+    let lost: Vec<GameId> = game_ids(&new, ended).into_iter().filter(|g| !recorded.contains(g)).collect();
+    assert_eq!(lost, vec![], "SESSION-late: games of the new session never recorded");
+    assert_eq!(recorded, games(&clean), "SESSION-late: the same games want a lookup as when the app was open");
+    for job in rig.jobs().iter().filter(|job| rig.riot.serves(&job.game.0)) {
+        assert_eq!(job.state, FetchState::Done, "SESSION-late: {}", job.game.0);
+        assert_eq!(rig.riot.calls_for(&job.game), 1, "SESSION-late: {}", job.game.0);
+    }
+    assert_eq!(rig.report(), clean.report(), "SESSION-late");
+}
+
 #[test]
 fn a_pending_fetch_keeps_its_region_when_the_game_is_reopened_elsewhere() {
     let mut rig = Rig::new(served());

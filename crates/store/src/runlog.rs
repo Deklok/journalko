@@ -32,6 +32,8 @@ pub enum Record {
 pub struct Position {
     pub file_id: u64,
     pub pos: u64,
+    /// The last stored line, which ends at `pos`. None when the run has none.
+    pub last_text: Option<String>,
 }
 
 pub trait RunSink {
@@ -127,7 +129,6 @@ struct Scan {
     last_text: Option<String>,
     closed: bool,
     player_line: bool,
-    any_line: bool,
 }
 
 /// Finds the last complete, well-formed record. `None` if the header itself is unusable.
@@ -136,7 +137,7 @@ fn scan(path: &Path) -> io::Result<Option<Scan>> {
     let mut buf = Vec::new();
     let Some(n) = read_complete_line(&mut r, &mut buf)? else { return Ok(None) };
     let Some(header) = std::str::from_utf8(&buf).ok().and_then(parse_header) else { return Ok(None) };
-    let mut s = Scan { valid_len: n as u64, last_end: header.start, header, last_text: None, closed: false, player_line: false, any_line: false };
+    let mut s = Scan { valid_len: n as u64, last_end: header.start, header, last_text: None, closed: false, player_line: false };
     while !s.closed {
         let Some(n) = read_complete_line(&mut r, &mut buf)? else { break };
         let Some(record) = std::str::from_utf8(&buf).ok().and_then(parse_record) else { break };
@@ -147,7 +148,6 @@ fn scan(path: &Path) -> io::Result<Option<Scan>> {
                 }
                 s.last_end = end;
                 s.player_line |= is_player_line(&text);
-                s.any_line = true;
                 s.last_text = Some(text);
             }
             Record::Closed { .. } => s.closed = true,
@@ -204,6 +204,7 @@ struct OpenRun {
     path: PathBuf,
     header: RunHeader,
     pos: u64,
+    last_text: Option<String>,
     /// No player line is taken any more: one is stored, or the run was picked up with lines already stored and none of them a player line. Such a run was not read from its top, so the next player line could be anybody's.
     player_line: bool,
     out: BufWriter<File>,
@@ -305,7 +306,8 @@ fn repair(path: &Path, must_work: &mut bool, repaired: &mut u32) -> io::Result<O
         return Ok(Some(OpenRun {
             path: path.to_path_buf(),
             pos: s.last_end,
-            player_line: s.player_line || s.any_line,
+            player_line: s.player_line || s.last_text.is_some(),
+            last_text: s.last_text,
             header: s.header,
             out,
         }));
@@ -345,7 +347,7 @@ impl RunSink for RunLog {
             out.write_all(header_line(&header).as_bytes())?;
             out.flush()?;
             out.get_ref().sync_data()?;
-            log.open = Some(OpenRun { path, pos: header.start, player_line: false, header, out });
+            log.open = Some(OpenRun { path, pos: header.start, last_text: None, player_line: false, header, out });
             Ok(())
         })
     }
@@ -368,6 +370,7 @@ impl RunSink for RunLog {
             let record = format!("{end}\t{text}\n");
             run.out.write_all(record.as_bytes())?;
             run.pos = end;
+            run.last_text = Some(text.to_string());
             run.player_line |= player_line;
             Ok(true)
         })
@@ -396,7 +399,7 @@ impl RunSink for RunLog {
     }
 
     fn position(&self) -> Option<Position> {
-        self.open.as_ref().map(|r| Position { file_id: r.header.file_id, pos: r.pos })
+        self.open.as_ref().map(|r| Position { file_id: r.header.file_id, pos: r.pos, last_text: r.last_text.clone() })
     }
 
     fn open_run(&self) -> Option<String> {
@@ -612,7 +615,7 @@ mod tests {
         )
         .unwrap();
         let mut log = RunLog::open(tmp.path()).unwrap();
-        assert_eq!(log.position(), Some(Position { file_id: 0xabc, pos: 130 }));
+        assert_eq!(log.position(), Some(Position { file_id: 0xabc, pos: 130, last_text: Some(L2.into()) }));
         assert!(!log.append(900, &photo(FRIEND)).unwrap());
         assert!(log.append(1000, L3).unwrap());
         log.sync().unwrap();
@@ -644,7 +647,7 @@ mod tests {
         assert!(log.append(100, &photo(ME)).unwrap());
         assert!(!log.append(200, &photo(FRIEND)).unwrap());
         // A refused line does not move the position: nothing was stored for it.
-        assert_eq!(log.position().unwrap().pos, 100);
+        assert_eq!(log.position(), Some(Position { file_id: 0xabc, pos: 100, last_text: Some(photo(ME)) }));
         assert!(log.append(300, L1).unwrap());
         log.sync().unwrap();
         drop(log);
@@ -667,7 +670,7 @@ mod tests {
         drop(log);
 
         let log = RunLog::open(tmp.path()).unwrap();
-        assert_eq!(log.position(), Some(Position { file_id: 0xabc, pos: 200 }));
+        assert_eq!(log.position(), Some(Position { file_id: 0xabc, pos: 200, last_text: Some(L3.into()) }));
         let files = run_files(tmp.path()).unwrap();
         assert_eq!(files.len(), 1);
         let reader = RunReader::open(&files[0]).unwrap();
@@ -693,7 +696,7 @@ mod tests {
         log.sync().unwrap();
         drop(log);
         let log = RunLog::open(tmp.path()).unwrap();
-        assert_eq!(log.position().unwrap().pos, 4096);
+        assert_eq!(log.position(), Some(Position { file_id: 0xabc, pos: 4096, last_text: None }));
     }
 
     #[test]

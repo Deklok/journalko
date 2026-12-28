@@ -237,11 +237,11 @@ impl FakeGame {
         ends
     }
 
-    /// The game starts again: the log is renamed to a backup and a new empty one is created.
+    /// The game starts again: the log is copied to a backup, then emptied in place, so it keeps its file id.
     pub fn relaunch(&mut self) {
         self.backups += 1;
         if self.live().exists() {
-            std::fs::rename(self.live(), self.dir.path().join(format!("Lion-backup-{}.log", self.backups))).unwrap();
+            std::fs::copy(self.live(), self.dir.path().join(format!("Lion-backup-{}.log", self.backups))).unwrap();
         }
         std::fs::File::create(self.live()).unwrap();
     }

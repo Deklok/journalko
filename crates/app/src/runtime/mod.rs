@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use journal_core::ids::{GameId, LogTime};
-use journal_core::log::line_time;
+use journal_core::log::{line_time, Line};
 use journal_core::machine::fetch::{new_job, step, FetchInput, FetchState, Outcome};
 use journal_core::machine::run::RunRegion;
 use journal_core::region::RegionKey;
@@ -343,7 +343,11 @@ impl Runtime {
                 journal
             }
         };
-        let following = sink.position().map(|p| Following { file_id: p.file_id, pos: p.pos });
+        let following = sink.position().map(|p| Following {
+            file_id: p.file_id,
+            pos: p.pos,
+            last_line: p.last_text.map(|text| Line { end: p.pos, text }),
+        });
         let tailer = Tailer::new(places.log_dir.clone(), following);
         let mut rt = Runtime {
             places,
