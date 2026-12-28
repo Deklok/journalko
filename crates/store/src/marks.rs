@@ -20,11 +20,22 @@ use crate::Result;
 
 /// The bracket sets marked on the journal's sets, and those the player took off.
 pub const TABLE: &str = "CREATE TABLE IF NOT EXISTS web_tourney(bracket_set INTEGER PRIMARY KEY, removed_at INTEGER, \
-  games TEXT, series_key TEXT, series_name TEXT, tourney TEXT, round TEXT, url TEXT, at INTEGER, event TEXT, event_id INTEGER);";
-/// A `web_tourney` made before the event columns gets them at open, with no version change: an older build names its
-/// columns in every statement, so it still opens the table after a roll-back.
-pub const EVENT_COLUMNS_EXIST: &str = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('web_tourney') WHERE name = 'event_id')";
-pub const ADD_EVENT_COLUMNS: &str = "ALTER TABLE web_tourney ADD COLUMN event TEXT; ALTER TABLE web_tourney ADD COLUMN event_id INTEGER;";
+  games TEXT, series_key TEXT, series_name TEXT, tourney TEXT, round TEXT, url TEXT, at INTEGER, event TEXT, event_id INTEGER, \
+  tourney_id INTEGER, placement INTEGER, entrants INTEGER, place_final INTEGER, icon TEXT);";
+/// Whether `web_tourney` has the columns of a step, and what adds them. A table made before a step gets it at open, with no
+/// version change: an older build names its columns in every statement, so it still opens the table after a roll-back.
+pub const COLUMN_STEPS: [(&str, &str); 2] = [
+    (
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('web_tourney') WHERE name = 'event_id')",
+        "ALTER TABLE web_tourney ADD COLUMN event TEXT; ALTER TABLE web_tourney ADD COLUMN event_id INTEGER;",
+    ),
+    (
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('web_tourney') WHERE name = 'icon')",
+        "ALTER TABLE web_tourney ADD COLUMN tourney_id INTEGER; ALTER TABLE web_tourney ADD COLUMN placement INTEGER; \
+         ALTER TABLE web_tourney ADD COLUMN entrants INTEGER; ALTER TABLE web_tourney ADD COLUMN place_final INTEGER; \
+         ALTER TABLE web_tourney ADD COLUMN icon TEXT;",
+    ),
+];
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -36,6 +47,10 @@ const SOON: i64 = 5 * MINUTE;
 const AGAIN_UNTIL: i64 = 15 * MINUTE;
 /// A set the game never closed (it crashed) is over this long after its last game.
 pub const UNCLOSED_MS: i64 = 15 * MINUTE;
+/// How long after the player's last set in an event it is still asked for a final placement, and for how long every hour, not
+/// every day.
+pub(crate) const OPEN_FOR: i64 = 14 * DAY;
+const OPEN_HOURLY: i64 = 6 * HOUR;
 /// The sets this long before the ones looked at are compared too, and keep the marks they have: a bracket set can be theirs.
 const AROUND: i64 = 6 * HOUR;
 /// Pages asked for before a minute's rest: what the site lets one app ask in a minute (`STARTGG_TRIES`), and within the 50
@@ -118,9 +133,9 @@ pub struct Shown {
 const UNKNOWN: &str = "unknown";
 /// When it is out of reach.
 const DOWN: &str = "1";
-/// Raised when reading start.gg finds sets an older reading missed: a journal noted with another looks at its whole
-/// history once.
-pub const RULE: &str = "4";
+/// Raised when reading start.gg finds sets an older reading missed, or says more of them: a journal noted with another
+/// looks at its whole history once.
+pub const RULE: &str = "5";
 
 /// A look still due. `from`: the start of the oldest set it is for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -251,7 +266,7 @@ impl<P: Place> Marks<'_, P> {
         let asking = self.0.note("startgg_link")?;
         let user = self.0.note("startgg_user")?.or_else(|| asking.clone()).or(unknown.then(String::new));
         let Some(user) = user else { return Ok(None) };
-        let marked = "SELECT count(DISTINCT games), count(DISTINCT tourney) FROM web_tourney WHERE removed_at IS NULL";
+        let marked = "SELECT count(DISTINCT games), count(DISTINCT coalesce(tourney_id, tourney)) FROM web_tourney WHERE removed_at IS NULL";
         let (sets, tourneys) = self.0.db().query_row(marked, [], |r| Ok((r.get(0)?, r.get(1)?)))?;
         let trouble = trouble.is_some() && !unknown;
         let now = self.0.now_ms();
@@ -347,22 +362,8 @@ impl<P: Place> Marks<'_, P> {
 
     /// The bracket sets that are some set's.
     pub fn rows(&self) -> Result<Vec<TourneyRow>> {
-        let sql = "SELECT bracket_set, games, series_key, series_name, tourney, round, url, at, event, event_id FROM web_tourney \
-                   WHERE removed_at IS NULL ORDER BY bracket_set";
-        self.0.db().rows(sql, [], |r| {
-            Ok(TourneyRow {
-                bracket_set: r.get(0)?,
-                games: serde_json::from_str(&r.get::<_, String>(1)?)?,
-                series_key: r.get(2)?,
-                series_name: r.get(3)?,
-                tourney: r.get(4)?,
-                round: r.get(5)?,
-                url: r.get(6)?,
-                at: r.get(7)?,
-                event: r.get(8)?,
-                event_id: r.get(9)?,
-            })
-        })
+        let sql = format!("SELECT bracket_set, games, {} FROM web_tourney WHERE removed_at IS NULL ORDER BY bracket_set", TourneyRow::COLUMNS);
+        self.0.db().rows(&sql, [], TourneyRow::read)
     }
 
     /// Fills the journal's copy. A mark whose games are no longer one set goes, and its set is looked for again.
@@ -497,7 +498,8 @@ impl<P: Place> Marks<'_, P> {
             let Some(page) = self.under_way()?.filter(|page| page.began == began) else { return Ok(()) };
             let (over, first) = self.over_around(&page)?;
             let (found, open) = self.found(&over, &page)?;
-            let before: Vec<TourneyRow> = self.rows()?.into_iter().filter(|mark| of_any(mark, &over[first..])).collect();
+            let stored = self.rows()?;
+            let (mut before, others): (Vec<TourneyRow>, _) = stored.iter().cloned().partition(|mark| of_any(mark, &over[first..]));
             // The name fitted when the mark was made, and no longer does: they changed it, or were forgotten.
             let renamed = |mark: &&TourneyRow| {
                 let k = over.iter().position(|set| set.games.iter().eq(&mark.games));
@@ -516,14 +518,23 @@ impl<P: Place> Marks<'_, P> {
                     None => fresh.push(row(open[x], &over[k].games)),
                 }
             }
-            let with_event = |mark: &TourneyRow| {
-                let bracket = open.iter().find(|bracket| bracket.set.id == mark.bracket_set)?;
-                Some(TourneyRow { event: bracket.event.clone(), event_id: bracket.event_id, ..mark.clone() })
-            };
-            fresh.extend(before.iter().filter(renamed).filter_map(with_event));
+            fresh.extend(before.iter().filter(renamed).cloned());
+            // What is said of an event is said of every mark of it, also those of sets this look is not for.
+            let removed = self.removed()?;
+            let said: Vec<&BracketSet> = page.found.iter().filter(|bracket| !removed.contains(&bracket.set.id)).collect();
+            let of_event = |mark: &TourneyRow| said.iter().any(|bracket| same_event(mark, bracket));
+            for mark in others.into_iter().filter(of_event) {
+                if fresh.iter().all(|new| new.bracket_set != mark.bracket_set) {
+                    fresh.push(mark.clone());
+                }
+                before.push(mark);
+            }
+            let mut fresh: Vec<TourneyRow> = fresh.into_iter().map(|mark| stamped(mark, &said, &stored)).collect();
             fresh.sort_by_key(|mark| mark.bracket_set);
+            before.sort_by_key(|mark| mark.bracket_set);
             let emptied = "UPDATE web_tourney SET games = NULL, series_key = NULL, series_name = NULL, tourney = NULL, round = NULL, \
-                           url = NULL, at = NULL, event = NULL, event_id = NULL WHERE removed_at IS NOT NULL AND games IS NOT NULL";
+                           url = NULL, at = NULL, event = NULL, event_id = NULL, tourney_id = NULL, placement = NULL, \
+                           entrants = NULL, place_final = NULL, icon = NULL WHERE removed_at IS NOT NULL AND games IS NOT NULL";
             self.0.db().execute(emptied, params![])?;
             if fresh != before {
                 self.replace(&before, &fresh)?;
@@ -539,11 +550,42 @@ impl<P: Place> Marks<'_, P> {
             // A set this new may still be reported, and no other look may be due for it.
             let day_ago = self.0.now_ms() - DAY;
             let newest = over[first..].iter().filter(|o| o.set.end * 1000 > day_ago).map(|o| o.set.start * 1000).min();
-            match newest.filter(|start| self.looks().is_ok_and(|looks| !looks.iter().any(|look| look.after > SOON && look.from <= start + 999))) {
-                Some(start) => self.add_look(SOON + DAY, start),
-                None => Ok(()),
+            let looks = self.looks()?;
+            if let Some(start) = newest.filter(|start| !looks.iter().any(|look| look.after == SOON + DAY && look.from <= start + 999)) {
+                self.add_look(SOON + DAY, start)?;
             }
+            self.ask_again(&marks)
         })
+    }
+
+    /// Looks again for the events of `marks` whose placement is not final yet.
+    fn ask_again(&self, marks: &[TourneyRow]) -> Result<()> {
+        let mut events: BTreeMap<_, Vec<&TourneyRow>> = BTreeMap::new();
+        for mark in marks {
+            events.entry(mark.bracket()).or_default().push(mark);
+        }
+        // As its newest mark says: an older one of an event with no number keeps what was said then.
+        let is_open = |event: &Vec<&TourneyRow>| {
+            let newest = event.iter().max_by_key(|mark| (mark.at, mark.bracket_set));
+            newest.is_some_and(|mark| mark.placement.is_none() || mark.place_final != Some(true))
+        };
+        events.retain(|_, event| is_open(event));
+        if events.is_empty() {
+            return Ok(());
+        }
+        let now = self.0.now_ms();
+        let over = self.0.over_since(now - OPEN_FOR)?;
+        let last_of = |event: &Vec<&TourneyRow>| {
+            let of_event = over.iter().filter(|set| event.iter().any(|mark| of_any(mark, std::slice::from_ref(set))));
+            of_event.map(|set| (set.set.end * 1000, set.set.start * 1000)).max().filter(|(end, _)| *end > now - OPEN_FOR)
+        };
+        let last: Vec<(i64, i64)> = events.values().filter_map(last_of).collect();
+        let Some(from) = last.iter().map(|(_, start)| *start).min() else { return Ok(()) };
+        let after = if last.iter().any(|(end, _)| *end > now - OPEN_HOURLY) { HOUR } else { DAY };
+        if self.looks()?.iter().any(|look| look.at <= now + after && look.from <= from + 999) {
+            return Ok(());
+        }
+        self.add_look(after, from)
     }
 
     /// One bracket set over two sets of the player's: its mark over both, and the merge choice written first, in the same
@@ -566,12 +608,14 @@ impl<P: Place> Marks<'_, P> {
             self.0.db().execute("DELETE FROM web_tourney WHERE bracket_set = ?1", [mark.bracket_set])?;
         }
         for mark in fresh {
-            let sql = "INSERT OR REPLACE INTO web_tourney(bracket_set, games, series_key, series_name, tourney, round, url, at, event, event_id) \
-                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
-            let games = serde_json::to_string(&mark.games)?;
-            let (event, event_id) = (&mark.event, mark.event_id);
-            let row = params![mark.bracket_set, games, mark.series_key, mark.series_name, mark.tourney, mark.round, mark.url, mark.at, event, event_id];
-            self.0.db().execute(sql, row)?;
+            let sql = format!(
+                "INSERT OR REPLACE INTO web_tourney(bracket_set, games, {}) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                TourneyRow::COLUMNS
+            );
+            let mut row = params![mark.bracket_set, serde_json::to_string(&mark.games)?];
+            row.extend(mark.told());
+            self.0.db().execute(&sql, row)?;
         }
         self.put_back()
     }
@@ -593,6 +637,36 @@ fn of_any(mark: &TourneyRow, over: &[Over]) -> bool {
     over.iter().any(|set| mark.games.iter().any(|game| set.games.contains(game)))
 }
 
+/// Whether a mark is of the event `bracket` was played in. One with no event yet is only of its own bracket set.
+fn same_event(mark: &TourneyRow, bracket: &BracketSet) -> bool {
+    match mark.event_id {
+        Some(event) => bracket.event_id == Some(event),
+        None => bracket.set.id == mark.bracket_set,
+    }
+}
+
+/// `mark` with the event its own bracket set names now, and what that event's newest set says of it; what that one lacks is
+/// the newest `stored`.
+fn stamped(mut mark: TourneyRow, said: &[&BracketSet], stored: &[TourneyRow]) -> TourneyRow {
+    if let Some(own) = said.iter().find(|bracket| bracket.set.id == mark.bracket_set) {
+        (mark.event, mark.event_id) = (own.event.clone(), own.event_id);
+    }
+    let of_event = said.iter().filter(|bracket| same_event(&mark, bracket));
+    let Some(newest) = of_event.max_by_key(|bracket| (bracket.set.reported, bracket.set.id)) else { return mark };
+    let mut kept: Vec<&TourneyRow> = stored.iter().filter(|kept| same_event(kept, newest)).collect();
+    kept.sort_by_key(|kept| std::cmp::Reverse((kept.at, kept.bracket_set)));
+    TourneyRow {
+        event: newest.event.clone(),
+        tourney_id: Some(newest.set.tourney),
+        placement: newest.placement.or_else(|| kept.iter().find_map(|kept| kept.placement)),
+        entrants: newest.entrants.or_else(|| kept.iter().find_map(|kept| kept.entrants)),
+        place_final: newest.place_final.or_else(|| kept.iter().find_map(|kept| kept.place_final)),
+        icon: newest.icon.clone().or_else(|| kept.iter().find_map(|kept| kept.icon.clone())),
+        ..mark
+    }
+}
+
+/// `stamped` says the rest of it.
 fn row(bracket: &BracketSet, games: &BTreeSet<String>) -> TourneyRow {
     TourneyRow {
         bracket_set: bracket.set.id,
@@ -605,15 +679,18 @@ fn row(bracket: &BracketSet, games: &BTreeSet<String>) -> TourneyRow {
         at: bracket.set.reported * 1000,
         event: bracket.event.clone(),
         event_id: bracket.event_id,
+        ..TourneyRow::default()
     }
 }
 
-/// Adds the event columns to a `web_tourney` made before them. A web journal is one writer: no lock is needed.
-pub fn add_event_columns(db: &dyn Db) -> Result<()> {
-    if db.query_row(EVENT_COLUMNS_EXIST, [], |r| r.get::<_, bool>(0))? {
-        return Ok(());
+/// Adds the columns a `web_tourney` was made before. A web journal is one writer: no lock is needed.
+pub fn add_columns(db: &dyn Db) -> Result<()> {
+    for (exist, add) in COLUMN_STEPS {
+        if !db.query_row(exist, [], |r| r.get::<_, bool>(0))? {
+            db.batch(&mut || db.run_script(add))?;
+        }
     }
-    db.batch(&mut || db.run_script(ADD_EVENT_COLUMNS))
+    Ok(())
 }
 
 // --- what a `Place` reads of a journal ----------------------------------------------------------------------

@@ -1,11 +1,12 @@
 // The demo's site, inside the page: answers what the real one would, from a file of made-up games (made by
 // `crates/store/examples/export_demo.rs`). Nothing is sent anywhere, and nothing is kept past a reload.
 import { language, t } from '../lib/i18n/lang.svelte';
-import type { Board, CharacterDetail, CharactersView, HistoryPage, HomeView, LabSessionsPage, RivalDetail, RivalsView, SetDetail, SetTourney, ShellView, TeamRow, TrainingView } from '../lib/types';
+import type { Board, BracketCard, CharacterDetail, CharactersView, HistoryPage, HomeView, LabSessionsPage, RivalDetail, RivalsView, SetDetail, SetTourney, ShellView, TeamRow, TournamentDetail, TournamentsView, TourneySort, TrainingView } from '../lib/types';
 import type { PublicProfile, PublicSet } from '../web/public';
 import { showNothing, type Choices, type Import, type Me } from '../web/server';
 import { revive, setClock } from './clock';
-import { matches, pageOf, rivalsFound } from './rows';
+import { filtered, pageOf, rivalsFound } from './rows';
+import { cardsLeft, detailOf, listOf } from './tourneys';
 
 type Shell = Pick<ShellView, 'player' | 'sinceMs' | 'sets' | 'roster' | 'series'>;
 // A training view is put together from what the star and the range change, and the month on screen.
@@ -25,6 +26,9 @@ type Views = {
   lab_sessions_page: LabSessionsPage;
   rivals_view: Record<string, Record<string, { all: RivalsView; top: RivalsView }>>;
   rival_detail: Record<string, Record<string, Record<string, RivalDetail>>>;
+  tournaments_view: Record<TourneySort, TournamentsView>;
+  // `cards`: all of them, once. `pages`: by series, "" for all of them, and bracket, "" for both, without their cards.
+  tournament_detail: { cards: BracketCard[]; pages: Record<string, Record<string, TournamentDetail>> };
 };
 type Team = NonNullable<PublicProfile['mainTeam']>;
 // Everything on and every set; the parts are taken out here.
@@ -172,10 +176,11 @@ function view(g: Games, name: string, a: Record<string, any>): unknown {
   if (!imported()) return name in g.empty.views ? g.empty.views[name as keyof Views] : undefined;
   const v = g.views;
   const mode = a.mode ?? '';
+  const cards = () => cardsLeft(v.tournament_detail.cards, v.history_page.rows.map((row) => marked('', row)));
   switch (name) {
     case 'history_page': {
-      const rows = v.history_page.rows.map((row) => marked('', row)).filter((row) => matches(row, a.filter ?? {}, v.set_detail[row.seriesId] ?? null));
-      return { ...v.history_page, ...pageOf(rows, a.before ?? null, PAGE) };
+      const { rows, total } = filtered(v.history_page.rows.map((row) => marked('', row)), a.filter ?? {}, (row) => v.set_detail[row.seriesId] ?? null);
+      return { ...v.history_page, ...pageOf(rows, a.before ?? null, PAGE), total: a.before == null ? total : null };
     }
     case 'set_detail':
       return v.set_detail[a.seriesId] ?? null;
@@ -195,6 +200,12 @@ function view(g: Games, name: string, a: Record<string, any>): unknown {
       return v.rivals_view[mode][a.sort][a.all ? 'all' : 'top'];
     case 'rival_detail':
       return v.rival_detail[mode][a.id]?.[a.range] ?? null;
+    case 'tournaments_view':
+      return listOf(cards(), a.sort);
+    case 'tournament_detail': {
+      const page = v.tournament_detail.pages[a.series ?? ''];
+      return detailOf(cards(), a.series, a.bracket, (page?.[a.bracket ?? ''] ?? page?.[''])?.faces ?? []);
+    }
   }
   return undefined;
 }

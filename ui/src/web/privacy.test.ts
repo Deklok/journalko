@@ -44,8 +44,20 @@ describe('WEB-privacy: the privacy page', () => {
   });
 
   it('SGG-leave: says what connecting start.gg keeps, who sees it, and that Disconnect deletes it', () => {
-    expect(main('en')).toContain("<li>If you connect start.gg, here or in a linked Windows app: a link to your profile there, the tournament, the round and the bracket's link for each set it matches, and the ones you said don't match. Only you can see them, and Disconnect deletes them.</li>");
-    expect(main('es')).toContain('<li>Si conectas start.gg, aquí o en una app de Windows vinculada: el link de tu perfil y, de cada set que coincide, el torneo, la ronda y el link del bracket, y los que dijiste que no coinciden. Solo tú puedes verlos, y Desconectar los borra.</li>');
+    expect(main('en')).toContain("<li>If you connect start.gg, here or in a linked Windows app: a link to your profile there and, for each set it matches, the tournament and its picture's address, the round, your placement, the number of entrants and the bracket's link, and the ones you said don't match. Only you can see them, and Disconnect deletes them. The Tournaments tab loads those pictures from start.gg, which can see your IP address.</li>");
+    expect(main('es')).toContain('<li>Si conectas start.gg, aquí o en una app de Windows vinculada: el link de tu perfil y, de cada set que coincide, el torneo y la dirección de su imagen, la ronda, tu lugar, el número de participantes y el link del bracket, y los que dijiste que no coinciden. Solo tú puedes verlos, y Desconectar los borra. La pestaña Torneos carga esas imágenes desde start.gg, que puede ver tu dirección IP.</li>');
+  });
+
+  it('TOUR-texts: says that start.gg can see the address of whoever opens Tournaments, for the app and for the web', () => {
+    for (const [lang, app, web, whose] of [
+      ['en', "The Tournaments tab loads each tournament's picture from start.gg, which can see your IP address.", 'The Tournaments tab loads those pictures from start.gg, which can see your IP address.', 'start.gg can see it too when you open the Tournaments tab.'],
+      ['es', 'La pestaña Torneos carga la imagen de cada torneo desde start.gg, que puede ver tu dirección IP.', 'La pestaña Torneos carga esas imágenes desde start.gg, que puede ver tu dirección IP.', 'start.gg también puede verla cuando abres la pestaña Torneos.'],
+    ]) {
+      const [, windows, site] = main(lang).split('<h2>');
+      expect(windows, `TOUR-texts: the app, ${lang}`).toContain(app);
+      expect(site, `TOUR-texts: the web, ${lang}`).toContain(web);
+      expect(main(lang), `TOUR-texts: where the data is, ${lang}`).toContain(whose);
+    }
   });
 
   it('NAME-all: says where a name can show without sharing, and how to have it removed', () => {

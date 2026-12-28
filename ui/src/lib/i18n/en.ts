@@ -8,7 +8,7 @@ type Span = '7d' | '30d' | 'all';
 export const fmt = (n: number) => n.toLocaleString('en-US');
 
 export const en = {
-  tabs: { home: 'Home', history: 'History', characters: 'Characters', training: 'Training', rivals: 'Rivals', profile: 'Profile' },
+  tabs: { home: 'Home', history: 'History', tournaments: 'Tournaments', characters: 'Characters', training: 'Training', rivals: 'Rivals', profile: 'Profile' },
   tabsLabel: 'Tabs',
   trackingSince: (date: string) => `Games since ${date}`,
   accounts: 'Accounts',
@@ -78,12 +78,27 @@ export const en = {
   mode: 'Mode',
   allModes: 'All modes',
   connectStartgg: 'Connect start.gg…',
-  startggSends: 'It sends your profile link to journalko.com, which asks start.gg for your tournament sets. Your journal stays on this PC.',
+  startggSends: 'It sends your profile link to journalko.com, which asks start.gg for your tournament sets. The Tournaments tab loads pictures from start.gg, which can see your IP address. Your journal stays on this PC.',
   startggSharedWeb: 'Connected here and on journalko.com.',
   casual: 'Casual',
   private: 'Private',
   tournament: 'Tournament',
   oneSeries: 'One series',
+  allTourneys: 'All tournaments',
+  winRate: 'Win rate',
+  seeEachOne: 'See each one ›',
+  yourSeries: 'Your series',
+  tourneyCount: (n: number) => `${fmt(n)} ${n === 1 ? 'tournament' : 'tournaments'}`,
+  seriesCount: (n: number) => `${fmt(n)} series`,
+  bestResult: 'Best result',
+  allBrackets: 'All',
+  // `short`: where three have to fit side by side on a phone.
+  brackets: { main: 'Main bracket', side: 'Redemption bracket', short: { main: 'Main', side: 'Redemption' } },
+  placeOf: (n: number) => `${n}${(n % 100 > 10 && n % 100 < 14 ? '' : ['', 'st', 'nd', 'rd'][n % 10]) || 'th'}`,
+  ofEntrants: (n: string) => `of ${n}`,
+  soFar: 'so far',
+  tourneyCounts: 'Counts the sets JournalKO has. Results from start.gg.',
+  tourneysUnreadable: 'These tournaments could not be read.',
   noSetsInMode: 'No sets in this mode.',
   notThisOne: 'Not this one',
   removed: 'Removed',
@@ -217,7 +232,7 @@ export const en = {
   firstParagraphs: [
     "JournalKO is a fan project. It isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. You use it at your own risk.",
     "What it reads on this PC: the game's log, the player names in the game's last replay file, and the Riot Client's sign-in for your own account. With that sign-in it asks Riot's service for the summary of each online game you finish. If the summary isn't ready yet or the request fails, it asks again, at most 5 times for that game. It reads nothing else.",
-    "Your journal stays on this PC. The app goes online to ask Riot for your games and to look for a newer version. If you connect start.gg, it sends your profile link to journalko.com to get your tournament sets. If you send a bug report, the developer gets what you wrote, the app's log and a list of your sets, without player names.",
+    "Your journal stays on this PC. The app goes online to ask Riot for your games and to look for a newer version. If you connect start.gg, it sends your profile link to journalko.com to get your tournament sets, and loads the tournaments' pictures from start.gg. If you send a bug report, the developer gets what you wrote, the app's log and a list of your sets, without player names.",
   ],
   // Shown under the first paragraph when the notice is not in English: Riot's own wording, kept as it is.
   firstLegal: null as string | null,
@@ -313,6 +328,7 @@ export const en = {
     connectPrivate: 'Keep it private',
     whatIsKept: 'What’s kept and how to delete it',
     unknownRiotId: (riotId: string) => `Riot doesn’t know ${riotId}. Ask for a new invite.`,
+    takenRiotId: (riotId: string) => `${riotId} is already connected to another account.`,
 
     inviteTitle: 'JournalKO web is invite-only for now',
     // "<email> isn’t on the list. …"

@@ -30,6 +30,10 @@ import Sharing from './Sharing.svelte';
 import Notice from '../components/Notice.svelte';
 import ModeMenu from '../components/ModeMenu.svelte';
 import StartggBox from '../components/StartggBox.svelte';
+import TourneyIcon from '../components/TourneyIcon.svelte';
+import TourneyList from '../components/TourneyList.svelte';
+import TourneyPage from '../components/TourneyPage.svelte';
+import TourneyTotal from '../components/TourneyTotal.svelte';
 import Strip from './Strip.svelte';
 import Updating from './Updating.svelte';
 import webSource from './Web.svelte?raw';
@@ -37,6 +41,8 @@ import appSource from '../App.svelte?raw';
 import aboutSource from '../components/AboutDialog.svelte?raw';
 import historySource from '../screens/History.svelte?raw';
 import homeSource from '../screens/Home.svelte?raw';
+import rivalsSource from '../screens/Rivals.svelte?raw';
+import tournamentsSource from '../screens/Tournaments.svelte?raw';
 import { en } from '../lib/i18n/en';
 import { es } from '../lib/i18n/es';
 
@@ -139,7 +145,7 @@ const sharing = { shared: true, choices: EVERYTHING };
 describe('WEB-screens: around the journal', () => {
   const invite: Me = { state: 'invite', email: 'you@email.com' };
   const connect: Me = { state: 'connect', email: 'you@email.com', riotId: 'YourName#MX1' };
-  const outside = (me: Me, more = {}) => both(Outside, { me, left: false, unknownPlayer: false, busy: false, onconnect: none, ...more });
+  const outside = (me: Me, more = {}) => both(Outside, { me, left: false, notConnected: null, busy: false, onconnect: none, ...more });
 
   it('WEB-screens: an email nobody invited', () => {
     expect(outside(invite)).toEqual({
@@ -187,7 +193,14 @@ describe('WEB-screens: around the journal', () => {
   });
 
   it('WEB-screens: an invite for a Riot ID nobody has', () => {
-    expect(outside(connect, { unknownPlayer: true }).en).toContain('Riot doesn’t know YourName#MX1. Ask for a new invite.');
+    expect(outside(connect, { notConnected: 'unknown' }).en).toContain('Riot doesn’t know YourName#MX1. Ask for a new invite.');
+  });
+
+  it('WEB-taken: a player connected to another account', () => {
+    const card = outside(connect, { notConnected: 'taken' });
+    expect(card.en).toContain('\nYourName#MX1 is already connected to another account.\n');
+    expect(card.es).toContain('\nYourName#MX1 ya está conectado a otra cuenta.\n');
+    expect(card.en).not.toContain('Riot doesn’t know');
   });
 
   it('WEB-screens: Profile, and Disconnect asks once', () => {
@@ -713,6 +726,16 @@ describe('TRN: a set from a tournament', () => {
     phone.current = false;
   });
 
+  it('TOUR-line: the box says whose record it is, the sets, the win rate and the games', () => {
+    const total = { sets: 35, won: 12, lost: 22, gamesWon: 38, gamesLost: 1051 };
+    expect(both(TourneyTotal, { name: 'The Cup', total })).toEqual({ en: 'The Cup\n12-22Sets\n35%Win rate\n38-1,051Games', es: 'The Cup\n12-22Sets\n35%% victorias\n38-1,051Partidas' });
+  });
+
+  it('TOUR-all: the number beside All is the list’s own total, and every set until there is one', () => {
+    expect(words(HistoryFilters, { filter: {}, onfilter: none, showMine: false, onshowmine: none, roster: [], total: 1034 })).toMatch(/All\s1,034\nWins/);
+    expect(historySource, 'TOUR-all: All N does not follow the filters').toContain('total={list.total?.sets ?? shell?.sets ?? null}');
+  });
+
   it('WSG-box: the menu ends in Connect start.gg where there is a profile to connect', () => {
     const last = (props: object) => {
       const { body } = render(ModeMenu, { props: { onmode: none, ...props } });
@@ -723,6 +746,81 @@ describe('TRN: a set from a tournament', () => {
     expect(last({ onconnect: none, series: [{ key: 'cup', name: 'The Cup' }] })).toEqual(['connect', 'Connect start.gg…']);
     language.current = 'es';
     expect(last({ onconnect: none })).toEqual(['connect', 'Conectar start.gg…']);
+  });
+});
+
+describe('TOUR: the Tournaments tab', () => {
+  const total = (won: number, lost: number) => ({ sets: won + lost, won, lost, gamesWon: 2 * won, gamesLost: 2 * lost });
+  const entry = (key: string | null, tournaments: number) => ({ key, name: key && 'The Cup', icon: null, tournaments, lastAtMs: at(12, 17), total: total(12, 22) });
+  const tile = { seriesId: 's', names: ['Bo', 'Cy'], faces: [], score: [2, 1], outcome: 'win', rounds: ['Grand Final', 'Grand Final Reset'] };
+  const main = { id: '1', seriesKey: 'cup', series: 'The Cup', tourney: 'The Cup #59', side: false, label: { kind: 'main' }, atMs: at(12, 17), icon: null, placement: 33, entrants: 58, finished: true, total: total(0, 2), sets: [tile] };
+  const side = { ...main, id: '2', side: true, label: { kind: 'side' }, placement: 2, entrants: 8, total: total(3, 1), sets: [] };
+  const page = (change: object = {}) => ({ detail: { rebuilding: false, key: 'cup', name: 'The Cup', icon: null, faces: [], total: total(3, 3), split: null, best: null, cards: [main], ...change }, bracket: null, onbracket: none, onopen: none });
+  const cards = (change: object, detail: object = {}) => {
+    const said = both(TourneyPage, page({ cards: [{ ...main, sets: [], label: null, ...change }], ...detail }));
+    return [said.en, said.es].map((text) => text.split('start.gg.')[1].replace(/\s+/g, ' '));
+  };
+
+  it('TOUR-list: all of them first, then each series with its tournaments, last day, record and rate', () => {
+    const view = { rebuilding: false, all: entry(null, 51), series: [entry('cup', 9), entry('one', 1)] };
+    const said = both(TourneyList, { view, sort: 'recent', picked: '', onsort: none, onpick: none });
+    expect(said.en).toBe('Your series Recent\nSets\nWin %\nAll tournaments51 tournaments · 2 series 12-22 35%\nThe Cup9 tournaments · Dec 17 12-22 35%\nThe Cup1 tournament · Dec 17 12-22 35%');
+    expect(said.es).toBe('Tus series Recientes\nSets\n% victorias\nTodos los torneos51 torneos · 2 series 12-22 35%\nThe Cup9 torneos · 17 dic 12-22 35%\nThe Cup1 torneo · 17 dic 12-22 35%');
+  });
+
+  it('TOUR-split TOUR-page: the record, the best result and the three parts, shorter on a phone', () => {
+    const split = { all: total(3, 3), main: total(0, 2), side: total(3, 1) };
+    const said = () => both(TourneyPage, page({ split, best: 33, cards: [] }));
+    const { en, es } = said();
+    expect(en.replace(/\s+/g, ' ')).toBe('The Cup 3-3Sets 50%Win rate 6-6Games 33rdBest result All3-350% Main bracket0-20% Redemption bracket3-175% Counts the sets JournalKO has. Results from start.gg.');
+    expect(es.replace(/\s+/g, ' ')).toBe('The Cup 3-3Sets 50%% victorias 6-6Partidas 33ºMejor resultado Todo3-350% Bracket principal0-20% Redemption bracket3-175% Cuenta los sets que tiene JournalKO. Resultados de start.gg.');
+    phone.current = true;
+    const small = said();
+    phone.current = false;
+    expect(small.en).toMatch(/Main0-2[^]*Redemption3-1/);
+    expect(small.es).toMatch(/Principal0-2[^]*Redemption3-1/);
+    expect(both(TourneyPage, page()).en).not.toMatch(/Main bracket3|Best result/);
+  });
+
+  it('TOUR-sofar: where they finished of how many, or so far, or only the record', () => {
+    const words = { en: '', es: '' };
+    [words.en, words.es] = cards({});
+    expect(words).toEqual({ en: expect.stringMatching(/33rdof 58/), es: expect.stringMatching(/33ºde 58/) });
+    const [soFar, porAhora] = cards({ finished: false, placement: 9 });
+    expect([soFar, porAhora], 'TOUR-sofar: an entrants count for a place that is not final').toEqual([expect.stringMatching(/9thso far/), expect.stringMatching(/9ºpor ahora/)]);
+    expect(soFar).not.toContain('58');
+    expect(cards({ entrants: null })[0]).not.toMatch(/of|so far/);
+    expect(cards({ placement: null, finished: false })[0]).not.toMatch(/th|so far|58/);
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 112].map(en.placeOf)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '112th']);
+  });
+
+  it('TOUR-card: gold and the names a card says', () => {
+    const { body } = render(TourneyPage, { props: page({ cards: [side, { ...main, placement: 3 }] }) as never });
+    expect(body.match(/<article class="card[^"]*"/g)!.map((tag) => / gold/.test(tag))).toEqual([false, true]);
+    expect(body.replace(/<[^>]+>/g, ' ')).toMatch(/#59\s+Redemption bracket[^]*#59\s+Main bracket[^]*2-1\s+Bo \+ Cy\s+Grand Final \+ Reset/);
+    const mixed = cards({ label: { kind: 'event', name: 'Oct 9' } }, { key: null })[0];
+    expect(mixed).toMatch(/The Cup ?#59 ?Oct 9/);
+    expect(cards({ tourney: 'The Cup' }, { key: null })[0].match(/The Cup/g)).toHaveLength(1);
+  });
+
+  it('TOUR-nav: the box leads to its page while there is a tab, and a tile to its set with the series picked', () => {
+    const box = (props: object) => words(TourneyTotal, { name: 'The Cup', total: total(1, 0), ...props });
+    expect(box({ onsee: none })).toContain('See each one ›');
+    expect(box({})).not.toContain('See each one');
+    expect(historySource).toContain("onsee(series?.key ?? '', $state.snapshot(filter))");
+    expect(appSource).toContain('onsee={tournaments.there ? seeTourneys : undefined}');
+    expect(tournamentsSource, 'TOUR-nav: a set without its series').toContain('onhistory({ filter: { lobby: modeOf({ key }) }, seriesId })');
+  });
+
+  it('TOUR-icon: start.gg is not told where the picture is shown', () => {
+    const icon = (src: string | null) => render(TourneyIcon, { props: { src, px: 46 } }).body;
+    expect(icon('https://images.start.gg/a.png')).toMatch(/<img (?=[^>]*src="https:\/\/images\.start\.gg\/a-optimized\.png")(?=[^>]*referrerpolicy="no-referrer")(?=[^>]*loading="lazy")(?=[^>]*alt="")/);
+    expect(icon(null)).not.toContain('<img');
+    expect(icon(null)).toContain('<svg');
+  });
+
+  it('TOUR-empty: a page that cannot be read says so in the words the window gate looks for', () => {
+    expect([en.tourneysUnreadable, es.tourneysUnreadable]).toEqual([expect.stringContaining('could not be read'), expect.stringContaining('No se pudo leer')]);
   });
 });
 
@@ -748,8 +846,8 @@ describe('SGG: start.gg in Profile', () => {
 
   it('WSG-box: the app says what goes online, where a profile is asked for', () => {
     const { en, es } = box(null, false, { app: true });
-    expect(en).toContain('\nConnect\nIt sends your profile link to journalko.com, which asks start.gg for your tournament sets. Your journal stays on this PC.\n');
-    expect(es).toContain('\nConectar\nManda el link de tu perfil a journalko.com, que le pide a start.gg tus sets de torneo. Tu diario se queda en esta PC.\n');
+    expect(en).toContain('\nConnect\nIt sends your profile link to journalko.com, which asks start.gg for your tournament sets. The Tournaments tab loads pictures from start.gg, which can see your IP address. Your journal stays on this PC.\n');
+    expect(es).toContain('\nConectar\nManda el link de tu perfil a journalko.com, que le pide a start.gg tus sets de torneo. La pestaña Torneos carga imágenes desde start.gg, que puede ver tu dirección IP. Tu diario se queda en esta PC.\n');
     expect(box(found, false, { app: true })).toEqual(box(found));
   });
 
@@ -792,7 +890,15 @@ describe('SGG: start.gg in Profile', () => {
 
 describe('TRN-rivals: Rivals by mode', () => {
   const menu = (() => {}) as never;
-  const list = (props: object) => both(RivalList, { rivals: [], under: 0, sort: 'games', picked: null, all: false, onsort: none, onsearch: none, onpick: none, onall: none, everyone: false, emptyMode: null, menu, ...props });
+  const listProps = { rivals: [], under: 0, sort: 'games' as const, search: '', picked: null, all: false, onsort: none, onsearch: none, onpick: none, onall: none, everyone: false, emptyMode: null, menu };
+  const list = (props: object) => both(RivalList, { ...listProps, ...props });
+
+  it('RIV-search: a list made again shows the search it is filtered by', () => {
+    const box = (search: string) => /<input class="search[^>]*>/.exec(render(RivalList, { props: { ...listProps, search } }).body)![0];
+    expect(box('tuco')).toContain('value="tuco"');
+    expect(box('')).toContain('value=""');
+    expect(rivalsSource).toMatch(/<RivalList\s[^]*?\{search\}/);
+  });
 
   it('TRN-rivals: tournaments show everyone, with no switch', () => {
     expect(list({})).toMatchObject({ en: expect.stringContaining('5+ games'), es: expect.stringContaining('5+') });
@@ -836,7 +942,7 @@ describe('DEMO-start: the demo’s own words', () => {
 
   it('DEMO-start: the Connect card says it is a demo, and how the real one signs in', async () => {
     const { both, Outside } = await demo();
-    expect(both(Outside, { me: connect, left: false, unknownPlayer: false, busy: false, onconnect: none })).toEqual({
+    expect(both(Outside, { me: connect, left: false, notConnected: null, busy: false, onconnect: none })).toEqual({
       en: `Connect your games\nThis is a demo with made-up games. Nothing you do here is saved.\nOnce this is open to everyone, you’ll sign in here with your Riot account. JournalKO doesn’t save any games until you connect.\nIf you share, other players can see your main team, stats, characters and last 20 sets. You can change this later in Profile.\nIf you keep it private, your name and the score can still show on sets other players share, but not your stats.\nConnect and share\nKeep it private\nBy connecting, you accept the Terms\n.\nWhat’s kept and how to delete it\n${NOTICES.en}`,
       es: `Conecta tus partidas\nEsto es una demo con partidas inventadas. Nada de lo que hagas aquí se guarda.\nCuando esto abra para todos, aquí vas a entrar con tu cuenta de Riot. JournalKO no guarda ninguna partida hasta que te conectas.\nSi compartes, otros jugadores pueden ver tu equipo main, tus stats, tus personajes y tus últimos 20 sets. Puedes cambiarlo después en Perfil.\nSi lo dejas privado, tu nombre y el marcador pueden salir en sets que otros jugadores comparten, pero no tus stats.\nConectar y compartir\nDejarlo privado\nAl conectar, aceptas los Términos\n.\nQué se guarda y cómo borrarlo\n${NOTICES.es}`,
     });

@@ -131,16 +131,19 @@ impl StartggInfo {
 }
 
 pub(crate) fn info(data: &DataDir, can_connect: bool) -> StartggInfo {
+    read_info(data, can_connect).unwrap_or(StartggInfo { can_connect, startgg: None, shared: false })
+}
+
+/// `None` when it cannot be read, which is not the same as no profile.
+pub(crate) fn read_info(data: &DataDir, can_connect: bool) -> Option<StartggInfo> {
     let shown = |state: StateDb| {
         let here = Here::new(&state, None, SystemClock.now().0);
         let read = || Ok((Marks(&here).shown()?, KnownLink::of(&state)?.is_some_and(|link| has_same(&state, &here, &link).unwrap_or(false))));
         read().map_err(|e: StoreError| store_error_text(&e))
     };
-    let (startgg, shared) = open_state(data).and_then(|state| state.map_or(Ok((None, false)), shown)).unwrap_or_else(|e| {
-        applog::warn(&format!("start.gg: not read: {e}"));
-        (None, false)
-    });
-    StartggInfo { can_connect, startgg, shared }
+    let read = open_state(data).and_then(|state| state.map_or(Ok((None, false)), shown));
+    let (startgg, shared) = read.inspect_err(|e| applog::warn(&format!("start.gg: not read: {e}"))).ok()?;
+    Some(StartggInfo { can_connect, startgg, shared })
 }
 
 /// Puts the marks of `state` in `journal`. Answers whether it wrote there.

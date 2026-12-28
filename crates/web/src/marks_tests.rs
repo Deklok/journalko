@@ -69,7 +69,7 @@ fn casual(world: &World, id: &str) {
 fn reports(world: &World, id: i64, at: i64, (won, lost): (i64, i64), rival: &str, tourney: &str) {
     let tourney_id: i64 = tourney.bytes().map(i64::from).sum();
     let side = |player: i64, riot_id: &str, score: i64| {
-        json!({ "entrant": { "participants": [{ "player": { "id": player }, "connectedAccounts": { "riot": { "value": riot_id } } }] },
+        json!({ "entrant": { "standing": { "placement": 5, "isFinal": true }, "participants": [{ "player": { "id": player }, "connectedAccounts": { "riot": { "value": riot_id } } }] },
                 "standing": { "stats": { "score": { "value": score } } } })
     };
     let set = json!({
@@ -500,6 +500,53 @@ fn sgg_remove_one_taken_off_stays_off() {
 }
 
 #[test]
+fn tour_rule_a_journal_of_the_version_before_keeps_its_marks_and_reads_its_whole_history_once() {
+    let world = many(3);
+    connect(&world);
+    world.run();
+    let old = "UPDATE meta SET value = '15' WHERE key = 'schema_version'; \
+               UPDATE web_tourney SET tourney_id = NULL, placement = NULL, entrants = NULL, place_final = NULL";
+    world.journal(CODED).execute_batch(old).unwrap();
+    world.set_meta(CODED, "startgg_rule", "4");
+    let before = marks(&world);
+    asked(&world);
+    // start.gg is down when the journal is made again.
+    world.startgg.borrow_mut().instead = vec![(500, String::new())];
+    posts(&world, "me", &Value::Null);
+    world.next_alarm();
+    assert_eq!((marks(&world), &shown(&world)["tourneys"]), (before.clone(), &json!(3)), "TOUR-rule: not the marks it had, each its own tournament by name");
+    world.run();
+    let placed = "SELECT count(*) FROM set_tourney WHERE placement = 5 AND place_final = 1 AND tourney_id IS NOT NULL";
+    let placed: i64 = world.journal(CODED).query_row(placed, [], |r| r.get(0)).unwrap();
+    assert_eq!((marks(&world), placed), (before, 3), "TOUR-rule: the older marks did not get their placements");
+    asked(&world);
+    posts(&world, "me", &Value::Null);
+    world.run();
+    assert_eq!(asked(&world), 0, "TOUR-rule: the whole history is read again");
+}
+
+#[test]
+fn tour_stamp_a_new_placement_reaches_open_pages_and_the_same_one_does_not() {
+    let world = many(3);
+    connect(&world);
+    world.run();
+    let look = |placement: i64| {
+        for (_, set) in world.startgg.borrow_mut().sets.get_mut(&PLAYER).unwrap() {
+            set["slots"][0]["entrant"]["standing"]["placement"] = json!(placement);
+        }
+        let before = rev(&world);
+        world.set_meta(CODED, "startgg_looks", r#"[{"after":0,"at":0,"from":0,"first":0}]"#);
+        world.ask(CODED, Act::Continue).unwrap();
+        world.run();
+        let placements = world.dump(CODED, false).remove("set_tourney").map_or(0, |rows| rows.len());
+        assert_eq!(placements, 3);
+        rev(&world) != before
+    };
+    assert!(!look(5), "TOUR-stamp: the same answer moved the number open pages look at");
+    assert!(look(3), "TOUR-stamp: a new placement did not reach open pages");
+}
+
+#[test]
 fn sgg_both_one_taken_off_leaves_the_other() {
     let world = ana();
     plays(&world, "a", NOW - 3 * DAY, "Bo", "ww");
@@ -750,17 +797,25 @@ fn sgg_down_riots_games_do_not_wait_and_neither_does_start_gg() {
     assert_eq!((world.meta(CODED, "riot_refused").as_deref(), marks(&world).len()), (Some("1"), 1));
 }
 
-/// BRK-event: a journal whose `web_tourney` was made before the event columns gets them, and keeps its marks.
+/// BRK-event, TOUR-carry: a journal whose `web_tourney` was made before the event columns, or before the placement, gets what
+/// it lacks at one call, and keeps its marks.
 #[test]
-fn brk_event_an_older_web_tourney_gains_the_event_columns() {
-    let world = ana();
-    let old = "DROP TABLE web_tourney; CREATE TABLE web_tourney(bracket_set INTEGER PRIMARY KEY, removed_at INTEGER, games TEXT, \
-               series_key TEXT, series_name TEXT, tourney TEXT, round TEXT, url TEXT, at INTEGER); \
-               INSERT INTO web_tourney(bracket_set, games) VALUES (7, '[]');";
-    world.journal(CODED).execute_batch(old).unwrap();
-    assert_eq!(posts(&world, "me", &Value::Null).status, 200);
-    let row: (i64, Option<String>) = world.journal(CODED).query_row("SELECT bracket_set, event FROM web_tourney", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-    assert_eq!(row, (7, None), "BRK-event: the event columns were not added");
+fn tour_carry_brk_event_an_older_web_tourney_gains_every_column() {
+    for events in ["", ", event TEXT, event_id INTEGER"] {
+        let world = ana();
+        let old = format!(
+            "DROP TABLE web_tourney; CREATE TABLE web_tourney(bracket_set INTEGER PRIMARY KEY, removed_at INTEGER, games TEXT, \
+             series_key TEXT, series_name TEXT, tourney TEXT, round TEXT, url TEXT, at INTEGER{events}); \
+             INSERT INTO web_tourney(bracket_set, games) VALUES (7, '[]');"
+        );
+        world.journal(CODED).execute_batch(&old).unwrap();
+        assert_eq!(posts(&world, "me", &Value::Null).status, 200);
+        let columns = "SELECT group_concat(name, ', ') FROM pragma_table_info('web_tourney')";
+        let columns: String = world.journal(CODED).query_row(columns, [], |r| r.get(0)).unwrap();
+        assert_eq!(columns, crate::move_key::TOURNEY_COLUMNS, "TOUR-carry: a table made without{events} did not get every column");
+        let kept: i64 = world.journal(CODED).query_row("SELECT bracket_set FROM web_tourney", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, 7, "TOUR-carry: the mark was not kept");
+    }
 }
 
 // --- Merge and Split -----------------------------------------------------------------------------------------------

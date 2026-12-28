@@ -16,10 +16,10 @@ describe('first-start notice', () => {
 
   it('APP-words: paragraph 3 says when the app goes online and what a bug report carries', () => {
     expect(PARAGRAPHS[2]).toBe(
-      "Your journal stays on this PC. The app goes online to ask Riot for your games and to look for a newer version. If you connect start.gg, it sends your profile link to journalko.com to get your tournament sets. If you send a bug report, the developer gets what you wrote, the app's log and a list of your sets, without player names.",
+      "Your journal stays on this PC. The app goes online to ask Riot for your games and to look for a newer version. If you connect start.gg, it sends your profile link to journalko.com to get your tournament sets, and loads the tournaments' pictures from start.gg. If you send a bug report, the developer gets what you wrote, the app's log and a list of your sets, without player names.",
     );
     expect(es.firstParagraphs[2]).toBe(
-      'Tu diario se queda en esta PC. La app se conecta a internet para pedirle a Riot tus partidas y para buscar una versión nueva. Si conectas start.gg, manda el link de tu perfil a journalko.com para traer tus sets de torneo. Si envías un reporte de error, al desarrollador le llega lo que escribiste, el log de la app y una lista de tus sets, sin nombres de jugadores.',
+      'Tu diario se queda en esta PC. La app se conecta a internet para pedirle a Riot tus partidas y para buscar una versión nueva. Si conectas start.gg, manda el link de tu perfil a journalko.com para traer tus sets de torneo, y carga las imágenes de los torneos desde start.gg. Si envías un reporte de error, al desarrollador le llega lo que escribiste, el log de la app y una lista de tus sets, sin nombres de jugadores.',
     );
   });
 

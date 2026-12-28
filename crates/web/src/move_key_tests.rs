@@ -198,7 +198,8 @@ fn ana_with_everything() -> (World, String) {
     for (note, value) in [("main_team", "ahri"), ("startgg_user", "ana"), ("startgg_player", "7"), ("startgg_link", "ana"), ("startgg_app_has_it", "1"), ("startgg_rule", journal_store::marks::RULE)] {
         world.set_meta(CODED, note, value);
     }
-    let tourney = "INSERT INTO web_tourney(bracket_set, removed_at, games, url, at) VALUES (11, 5, NULL, NULL, NULL), (12, NULL, '[\"m0\"]', 'https://x', 9); \
+    let tourney = "INSERT INTO web_tourney(bracket_set, removed_at, games, url, at, tourney_id, placement, entrants, place_final, icon) \
+                     VALUES (11, 5, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL), (12, NULL, '[\"m0\"]', 'https://x', 9, 7, 3, 58, 1, 'https://images.start.gg/a.png'); \
                    INSERT INTO web_merges(at, kind, by, groups, sent) VALUES (7, 'merge', 'hand', '[[\"m0\"],[\"m1\"]]', 1)";
     world.journal(CODED).execute_batch(tourney).unwrap();
     new_ids_given(&world);
@@ -298,11 +299,11 @@ fn move_carry_every_column_of_web_merges_moves() {
 }
 
 #[test]
-fn move_carry_every_column_of_web_tourney_moves() {
+fn tour_carry_move_carry_every_column_of_web_tourney_moves() {
     let world = two();
     let columns: Vec<String> = world.journal(CODED).prepare("SELECT name FROM pragma_table_info('web_tourney')").unwrap()
         .query_map([], |r| r.get(0)).unwrap().map(|name| name.unwrap()).collect();
-    assert_eq!(columns.join(", "), crate::move_key::TOURNEY_COLUMNS, "MOVE-carry: a column of web_tourney the move would leave out");
+    assert_eq!(columns.join(", "), crate::move_key::TOURNEY_COLUMNS, "TOUR-carry: a column of web_tourney the move would leave out");
 }
 
 fn is_carried(world: &World, player: &str) -> bool {

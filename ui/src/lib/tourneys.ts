@@ -1,8 +1,10 @@
 // The tournaments of a journal's sets: which of them a mode shows, what a row says of them, and the titles over
 // History's rows.
-import type { HistoryRow, SeriesName, SetTourney } from './types';
+import { fmt } from './i18n/en';
+import { t } from './i18n/lang.svelte';
+import type { BracketCard, HistoryRow, SeriesName, SetTotal, SetTourney, WonLost } from './types';
 
-export const modeOf = (series: SeriesName) => `series:${series.key}`;
+export const modeOf = (series: Pick<SeriesName, 'key'>) => `series:${series.key}`;
 
 export const isTournament = (mode?: string) => mode === 'tournament' || !!mode?.startsWith('series:');
 
@@ -11,17 +13,50 @@ export function stillThere(mode: string | undefined, series: SeriesName[] = []):
   return !isTournament(mode) || series.some((s) => mode === 'tournament' || mode === modeOf(s));
 }
 
+export const wonLost = (won: number, lost: number): WonLost => ({ won: fmt(won), lost: fmt(lost) });
+
+// The share of sets won, rounded half up as `win_share` does (crates/store/src/views/text.rs).
+export function rateOf({ won, lost }: { won: number; lost: number }): string {
+  return won + lost === 0 ? '–' : `${Math.floor((won * 200 + won + lost) / ((won + lost) * 2))}%`;
+}
+
+// The box over History's list: whose record it is (`series: null`, every tournament's), or no box.
+export function boxOf(total: SetTotal | null, mode: string | undefined, series: SeriesName[] = []): { series: SeriesName | null; total: SetTotal } | null {
+  if (!total || total.sets === 0 || !isTournament(mode) || !stillThere(mode, series)) return null;
+  return { series: series.find((s) => mode === modeOf(s)) ?? null, total };
+}
+
+// What is said where there is no tournament to list.
+export function nothingYet(rebuilding: boolean, search: { looking: boolean; trouble: boolean }): string {
+  if (rebuilding) return t().rebuilding;
+  if (search.looking) return t().web.startggLooking;
+  return search.trouble ? t().web.startggDown : t().web.startggNone;
+}
+
 // Those of a row that `mode` shows: all of them, or those of its series.
 export function tourneysIn(row: HistoryRow, mode?: string): SetTourney[] {
   const all = row.tourneys ?? [];
   return mode?.startsWith('series:') ? all.filter((t) => mode === `series:${t.seriesKey}`) : all;
 }
 
+// What tells a tournament from the others of its series: "Vol. 3", what follows "|", "#59", or its whole name.
+export function editionOf(name: string): string {
+  return /\bVol\. ?\d+/.exec(name)?.[0] ?? /\|\s*(.+)$/.exec(name)?.[1] ?? /#\d+/.exec(name)?.[0] ?? name;
+}
+
+// A final top 3 of a main bracket.
+export const isGold = ({ side, placement, finished }: Pick<BracketCard, 'side' | 'placement' | 'finished'>) => finished && !side && placement !== null && placement <= 3;
+
+// Where to load a picture from after `failed` addresses did not work: start.gg's small copy, then the whole one, then nowhere.
+export function pictureOf(src: string | null, failed: number): string | null {
+  return src === null ? null : ([src.replace(/\.\w+$/, '-optimized$&'), src][failed] ?? null);
+}
+
 const unique = (words: string[]) => [...new Set(words)];
 
 // "Grand Final + Reset": the second drops the words it shares with the first. An event is there only where the
 // tournament had two of the player's, and goes before the round.
-export function roundOf(tourneys: SetTourney[], short = false): string {
+export function roundOf(tourneys: Pick<SetTourney, 'round' | 'event'>[], short = false): string {
   const rounds = unique(tourneys.map((t) => (t.event && t.round ? `${t.event} · ${t.round}` : t.round)).filter(Boolean));
   const said = rounds.map((r, i) => (i > 0 && r.startsWith(`${rounds[0]} `) ? r.slice(rounds[0].length + 1) : r)).join(' + ');
   return short ? said.replace(/\bRound (?=\d)/g, 'R') : said;

@@ -23,16 +23,18 @@
   import { dismissFirstStart } from './lib/firstStart';
   import { t } from './lib/i18n/lang.svelte';
   import { latest } from './lib/latest';
-  import { initial, isStep, scrollAfter, step, tabs, undone, type Screen, type ScreenEvent, type Tab } from './lib/screen';
+  import { initial, isStep, narrowed, scrollAfter, step, tabs, undone, type Screen, type ScreenEvent, type Tab } from './lib/screen';
   import { oneAtATime } from './lib/oneAtATime.svelte';
   import { phone } from './lib/phone.svelte';
+  import { connected, tournaments } from './lib/tournaments.svelte';
   import { caps } from './lib/transport';
-  import type { ShellView } from './lib/types';
+  import type { HistoryFilter, ShellView } from './lib/types';
   import History from './screens/History.svelte';
   import Home from './screens/Home.svelte';
   import Characters from './screens/Characters.svelte';
   import Training from './screens/Training.svelte';
   import Rivals from './screens/Rivals.svelte';
+  import Tournaments from './screens/Tournaments.svelte';
   import { parseDeepLink } from './lib/deeplink';
   import SetDetail from './screens/SetDetail.svelte';
   import FirstStartNotice from './components/FirstStartNotice.svelte';
@@ -150,15 +152,16 @@
     loadShell();
   }
 
-  // On a phone, Rivals and Characters show one of theirs or the list.
+  // On a phone, Rivals, Characters and Tournaments show one of theirs or the list.
   const rivalPage = oneAtATime();
   const characterPage = oneAtATime();
+  const tourneyPage = oneAtATime();
   let character: string | null = $state(null);
   let openedCharacter = $derived(characterPage.opened ? character : null);
 
   // What a step of Back returns to.
   function place() {
-    return { screen, rival: rivalPage.opened, character: openedCharacter };
+    return { screen, rival: rivalPage.opened, character: openedCharacter, tourney: tourneyPage.opened };
   }
 
   function undo(was: ReturnType<typeof place>) {
@@ -167,6 +170,7 @@
     rivalPage.undo(was.rival, left);
     if (was.character) character = was.character;
     characterPage.undo(was.character !== null, left);
+    tourneyPage.undo(was.tourney, left);
     show(undone(screen, was.screen));
   }
 
@@ -203,11 +207,18 @@
     window.scrollTo(0, scroll === 'list' ? listScroll : 0);
   }
 
+  function seeTourneys(series: string, filter: HistoryFilter) {
+    screen = narrowed(screen, filter);
+    send({ t: 'tourney', series });
+  }
+
   // `byItself`: nobody asked for it, so Back doesn't undo it.
   function send(e: ScreenEvent, byItself = false) {
     const was = place();
     if (phone.current && e.t === 'rival') rivalPage.open(screen.tab === 'rivals');
     if (phone.current && (e.t === 'tab' || e.t === 'history')) rivalPage.leave();
+    if (phone.current && e.t === 'tourney') tourneyPage.open(screen.tab === 'tournaments');
+    if (tourneyPage.opened && (e.t === 'tab' || e.t === 'history')) tourneyPage.leave();
     if (characterPage.opened && (e.t === 'tab' || e.t === 'history' || e.t === 'rival')) characterPage.leave();
     if (e.t === 'scope') tiles = e.tiles;
     if (e.t === 'history' || e.t === 'tab' || e.t === 'account') {
@@ -215,8 +226,8 @@
       newest = null;
     }
     const next = step(screen, e);
-    const asked = !byItself && (e.t === 'open' || e.t === 'tab' || e.t === 'history' || e.t === 'rival');
-    const turned = was.rival !== rivalPage.opened || was.character !== openedCharacter;
+    const asked = !byItself && (e.t === 'open' || e.t === 'tab' || e.t === 'history' || e.t === 'rival' || e.t === 'tourney');
+    const turned = was.rival !== rivalPage.opened || was.character !== openedCharacter || was.tourney !== tourneyPage.opened;
     if (asked && (covered || turned || isStep(was.screen, next, wide))) web?.steps.add(() => undo(was));
     if (e.t === 'gone') web?.steps.clear();
     show(next);
@@ -227,7 +238,7 @@
     if (screen.tab === 'history' && wide && screen.set === null && newest !== null) send({ t: 'open', seriesId: newest }, true);
   });
 
-  // The last of the training was taken back.
+  // The last of the training was taken back, or start.gg disconnected.
   $effect(() => {
     if (!tabs().includes(screen.tab)) send({ t: 'tab', tab: 'home' }, true);
   });
@@ -271,6 +282,7 @@
       account = next;
       useAccount(next.current);
       shell = view;
+      if (view.startgg !== undefined) connected(view.startgg);
       if (moved) send({ t: 'account' });
     } catch {
       // The bar keeps what it had.
@@ -398,6 +410,19 @@
     <main class="full">
       <Home {pastGames} onrival={(id) => send({ t: 'rival', id })} onhistory={(to) => send({ t: 'history', ...to })} onready={ready} />
     </main>
+  {:else if screen.tab === 'tournaments'}
+    <main class="full">
+      <Tournaments
+        series={screen.tourney ?? ''}
+        bracket={screen.bracket}
+        opened={tourneyPage.opened}
+        onback={() => goBack(tourneyPage.back)}
+        onseries={(series, byItself) => send({ t: 'tourney', series }, byItself)}
+        onbracket={(bracket) => send({ t: 'bracket', bracket })}
+        onhistory={(to) => send({ t: 'history', ...to })}
+        onready={ready}
+      />
+    </main>
   {:else if screen.tab === 'characters'}
     <main class="full">
       <Characters opened={openedCharacter} onopen={openCharacter} onback={() => goBack(characterPage.back)} onrival={(id) => send({ t: 'rival', id })} onhistory={(to) => send({ t: 'history', ...to })} onready={ready} {onconnect} {shell} />
@@ -438,6 +463,7 @@
           onnewest={(id) => (newest = id)}
           onready={ready}
           {onconnect}
+          onsee={tournaments.there ? seeTourneys : undefined}
         />
       {/key}
     </div>

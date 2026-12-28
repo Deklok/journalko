@@ -1,5 +1,6 @@
 // What the app sends to the screens. Mirrors crates/store/src/views/mod.rs (camelCase).
-// Every number arrives as display text: the UI never adds or formats.
+// Every number arrives as display text: the UI never adds or formats. `SetTotal` is the exception: the demo counts it
+// again when a bracket set is taken off.
 
 export type Face = { slug: string; name: string };
 
@@ -68,6 +69,8 @@ export type ShellView = {
   marks?: number;
   // The app can ask for bracket sets, and no start.gg profile is connected.
   startggToConnect: boolean;
+  // The app's only: the web's is in its `Me`.
+  startgg?: Startgg | null;
   status: string;
   // What the status is; the bar's dot reads this, never the words.
   statusKind: 'watching' | 'gameRunning' | 'fetching' | 'problem';
@@ -126,7 +129,12 @@ export type HistoryPage = {
   nextBefore: number | null;
   banner: Banner | null;
   rebuilding: boolean;
+  // Of every set the filter leaves, whatever result it asks for. Only on the first page.
+  total: SetTotal | null;
 };
+
+// `sets`: tied and unfinished ones too, which are neither won nor lost.
+export type SetTotal = { sets: number; won: number; lost: number; gamesWon: number; gamesLost: number };
 
 export type Tile = {
   label: string;
@@ -353,3 +361,57 @@ export type LobbyKind = 'casual' | 'private' | 'tournament';
 // `name` is the tournament's, `series` what its editions are called together.
 export type SetTourney = { bracketSet: number; name: string; series: string; seriesKey: string; round: string; url: string; event?: string };
 export type SeriesName = { key: string; name: string };
+
+// The Tournaments screen. Mirrors crates/store/src/views/tourneys.rs.
+export type TourneySort = 'recent' | 'sets' | 'winrate';
+
+// A series, or all of them: `key` and `name` are null.
+export type SeriesEntry = { key: string | null; name: string | null; icon: string | null; tournaments: number; lastAtMs: number; total: SetTotal };
+
+// `all`: null when there are none.
+export type TournamentsView = { rebuilding: boolean; all: SeriesEntry | null; series: SeriesEntry[] };
+
+export type Bracket = 'main' | 'side';
+
+export type TournamentDetail = {
+  rebuilding: boolean;
+  key: string | null;
+  name: string | null;
+  icon: string | null;
+  // The player's team in the most sets here.
+  faces: Face[];
+  total: SetTotal;
+  // Null unless main and side brackets were played.
+  split: { all: SetTotal; main: SetTotal; side: SetTotal } | null;
+  best: number | null;
+  // The newest first.
+  cards: BracketCard[];
+};
+
+export type BracketCard = {
+  id: string;
+  seriesKey: string;
+  series: string;
+  tourney: string;
+  side: boolean;
+  // What tells it from the others of its tournament.
+  label: { kind: Bracket } | { kind: 'event'; name: string } | null;
+  atMs: number;
+  icon: string | null;
+  placement: number | null;
+  entrants: number | null;
+  // False while the placement is only the one so far.
+  finished: boolean;
+  total: SetTotal;
+  // The first played first.
+  sets: BracketTile[];
+};
+
+export type BracketTile = {
+  seriesId: string;
+  names: string[];
+  faces: Face[];
+  score: [number, number] | null;
+  outcome: Outcome;
+  rounds: string[];
+};

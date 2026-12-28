@@ -5,15 +5,17 @@
   import { groupByDay } from '../lib/days';
   import { historyList, isFiltered, type ListState } from '../lib/historyList';
   import { latest } from '../lib/latest';
-  import { stillThere, titled } from '../lib/tourneys';
+  import { boxOf, stillThere, titled } from '../lib/tourneys';
   import { caps, WEB } from '../lib/transport';
   import { showNotice, turnOff } from '../lib/startup';
   import type { HistoryFilter, ShellView, StartupView } from '../lib/types';
+  import { whenSeen } from '../lib/whenSeen';
   import Banner from '../components/Banner.svelte';
   import HistoryFilters from '../components/HistoryFilters.svelte';
   import HistoryRow from '../components/HistoryRow.svelte';
   import Mode from '../components/Mode.svelte';
   import Notice from '../components/Notice.svelte';
+  import TourneyTotal from '../components/TourneyTotal.svelte';
 
   // `onnewest`: the newest set of the list, after every first read (the wide layout opens it when
   // nothing is picked). `preset`: a filter another tab sent (Home's "All N sets", a character's sets);
@@ -24,6 +26,7 @@
     onready,
     onnewest,
     onconnect,
+    onsee,
     compact = false,
     picked = null,
     shell,
@@ -35,6 +38,8 @@
     onready: () => void;
     onnewest: (seriesId: string | null) => void;
     onconnect?: () => void;
+    // From the box over the list to that series' page (`''`: all of them), with the filter to come back to.
+    onsee?: (series: string, filter: HistoryFilter) => void;
     compact?: boolean;
     picked?: string | null;
     shell: ShellView | null;
@@ -44,7 +49,7 @@
 
   const KEY = 'journal.showMine';
 
-  let list: ListState = $state({ rows: [], nextBefore: null, banner: null, rebuilding: false, loaded: false, failed: false });
+  let list: ListState = $state({ rows: [], nextBefore: null, banner: null, rebuilding: false, loaded: false, failed: false, total: null });
   let filter: HistoryFilter = $state(untrack(() => ({ ...(preset?.filter ?? {}) })));
   let presetSeen = untrack(() => preset?.n ?? 0);
   let startup: StartupView | null = $state(null);
@@ -73,6 +78,7 @@
 
   let groups = $derived(groupByDay(list.rows, list.nextBefore === null, new Date()));
   let filtered = $derived(isFiltered(filter));
+  let box = $derived(boxOf(list.total, list.mode, shell?.series));
 
   export function focusRow(seriesId: string) {
     section
@@ -145,12 +151,7 @@
 
   $effect(() => {
     list.rows.length;
-    if (!sentinel) return;
-    const seen = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) pages.more();
-    });
-    seen.observe(sentinel);
-    return () => seen.disconnect();
+    return whenSeen(sentinel, () => pages.more());
   });
 
   $effect(() => {
@@ -197,8 +198,12 @@
     roster={shell?.roster ?? []}
     series={shell?.series}
     {onconnect}
-    total={shell ? shell.sets : null}
+    total={list.total?.sets ?? shell?.sets ?? null}
   />
+  {#if box}
+    {@const series = box.series}
+    <TourneyTotal name={series?.name ?? t().allTourneys} total={box.total} onsee={onsee && (() => onsee(series?.key ?? '', $state.snapshot(filter)))} />
+  {/if}
   {#if list.failed}
     <div class="note">
       <p>{t().journalUnreadable}</p>

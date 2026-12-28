@@ -164,7 +164,7 @@
   {#if LOGIN === 'riot' && over !== null && over !== 'link'}
     {@render page()}
   {:else if me}
-    <Outside {me} left={session.left} unknownPlayer={session.unknownPlayer} {busy} onconnect={(share) => pressed('connect', { share })} onsignin={signIn} onfind={find} onsignout={signOut} />
+    <Outside {me} left={session.left} notConnected={session.notConnected} {busy} onconnect={(share) => pressed('connect', { share })} onsignin={signIn} onfind={find} onsignout={signOut} />
   {/if}
 {/if}
 

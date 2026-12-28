@@ -186,6 +186,32 @@ fn trn_demo_every_mode_sort_and_range_has_an_answer() {
     }
 }
 
+/// TOUR-demo: every page of the Tournaments screen is there, and the demo has one of everything it can show.
+#[test]
+fn tour_demo_every_page_and_split_is_there() {
+    let file = Demo::new(demo_now(SUNDAY_22)).file(Lang::En);
+    let list = &file["views"]["tournaments_view"];
+    let (cards, pages) = (file["views"]["tournament_detail"]["cards"].as_array().unwrap(), &file["views"]["tournament_detail"]["pages"]);
+    for sort in ["recent", "sets", "winrate"] {
+        assert_eq!(list[sort]["series"].as_array().unwrap().len(), 2, "{sort}");
+    }
+    for series in ["", "midnight ladle", "teapot open"] {
+        let whole = &pages[series][""];
+        let parts: Vec<&String> = pages[series].as_object().unwrap().keys().collect();
+        assert_eq!(parts, if whole["split"].is_null() { vec![""] } else { vec!["", "main", "side"] }, "TOUR-demo: {series:?}");
+        for part in ["main", "side"].into_iter().filter(|_| !whole["split"].is_null()) {
+            assert_eq!(pages[series][part]["total"], whole["split"][part], "TOUR-demo: {series:?} {part}");
+        }
+        assert!(whole["best"].is_i64() && !whole["faces"].as_array().unwrap().is_empty(), "{series:?}");
+        assert!(whole["cards"].as_array().unwrap().is_empty(), "the cards are there once");
+    }
+    assert!(pages[""][""]["split"].is_object() && pages["teapot open"][""]["split"].is_null());
+    assert_eq!(cards.len(), 9);
+    assert!(cards.iter().any(|card| card["side"] == true));
+    assert!(cards.iter().any(|card| card["side"] == false && card["placement"].as_i64().unwrap() <= 3));
+    assert!(cards.iter().all(|card| card["icon"].is_null()), "the demo asks start.gg for nothing");
+}
+
 #[test]
 fn name_all_the_demo_names_every_opponent_and_shows_the_numbers_of_the_one_who_shares() {
     let file = Demo::new(demo_now(SUNDAY_22)).file(Lang::En);

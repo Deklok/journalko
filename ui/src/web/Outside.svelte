@@ -10,7 +10,7 @@
   let {
     me,
     left,
-    unknownPlayer,
+    notConnected,
     busy,
     onconnect,
     onsignin = () => {},
@@ -19,7 +19,7 @@
   }: {
     me: Exclude<Me, { state: 'ready' }>;
     left: boolean;
-    unknownPlayer: boolean;
+    notConnected: null | 'unknown' | 'taken';
     busy: boolean;
     onconnect: (share: boolean) => void;
     onsignin?: () => void;
@@ -65,7 +65,7 @@
       {/if}
       <p>{w.connectAsk}</p>
       <p>{w.connectNamed}</p>
-      {#if unknownPlayer}<p class="no">{w.unknownRiotId(me.riotId)}</p>{/if}
+      {#if notConnected}<p class="no">{notConnected === 'taken' ? w.takenRiotId(me.riotId) : w.unknownRiotId(me.riotId)}</p>{/if}
       <Button disabled={busy} onclick={() => onconnect(true)}>{w.connectShare}</Button>
       <Button kind="ghost" disabled={busy} onclick={() => onconnect(false)}>{w.connectPrivate}</Button>
       <p class="terms">{w.connectTerms[0]}<a href="/terms">{w.terms}</a>{w.connectTerms[1]}</p>

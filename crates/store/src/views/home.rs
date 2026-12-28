@@ -163,13 +163,7 @@ struct SetLine {
 
 impl SetLine {
     fn outcome(&self) -> Outcome {
-        match (self.closed, self.wins.cmp(&self.losses)) {
-            (false, _) => Outcome::Open,
-            (true, std::cmp::Ordering::Greater) => Outcome::Win,
-            (true, std::cmp::Ordering::Less) => Outcome::Loss,
-            (true, std::cmp::Ordering::Equal) if self.wins == 0 => Outcome::None,
-            (true, std::cmp::Ordering::Equal) => Outcome::Even,
-        }
+        Outcome::of(self.closed, self.wins, self.losses)
     }
 }
 

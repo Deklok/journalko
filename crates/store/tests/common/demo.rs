@@ -30,6 +30,7 @@ const HOUR_MS: i64 = 3_600_000;
 const RANGES: [&str; 3] = ["7d", "30d", "all"];
 const CHAR_SORTS: [&str; 5] = ["games", "sets", "winrate", "time", "recent"];
 const RIVAL_SORTS: [&str; 4] = ["games", "sets", "winrate", "recent"];
+const TOURNEY_SORTS: [&str; 3] = ["recent", "sets", "winrate"];
 
 /// The last Sunday 22:00 UTC at or before `ms`: the demo's now. Its sets end that Sunday evening.
 pub fn demo_now(ms: i64) -> i64 {
@@ -149,6 +150,20 @@ impl Demo {
             .map(|(key, main)| (key, RANGES.iter().map(|&range| (range, without_month(labbed(range, main, &[])))).collect()))
             .collect();
 
+        // The cards once, on the page of all of them: the demo picks a series' and a bracket's out of those.
+        let page = |series: Option<&str>, bracket: Option<&str>| ask(None, "tournament_detail", json!({ "series": series, "bracket": bracket }));
+        let cards = page(None, None)["cards"].take();
+        let mut pages: BTreeMap<&str, BTreeMap<&str, Value>> = BTreeMap::new();
+        for series in std::iter::once(None).chain(shell.series.iter().map(|series| Some(series.key.as_str()))) {
+            let parts: &[&str] = if page(series, None)["split"].is_null() { &[""] } else { &["", "main", "side"] };
+            let of = |part: &str| {
+                let mut page = page(series, (!part.is_empty()).then_some(part));
+                page["cards"] = json!([]);
+                page
+            };
+            pages.insert(series.unwrap_or_default(), parts.iter().map(|&part| (part, of(part))).collect());
+        }
+
         let views = json!({
             "history_page": history,
             "set_detail": sets,
@@ -160,10 +175,13 @@ impl Demo {
             "lab_sessions_page": sessions,
             "rivals_view": rivals,
             "rival_detail": rival_details,
+            "tournaments_view": by(&TOURNEY_SORTS, |sort| ask(None, "tournaments_view", json!({ "sort": sort }))),
+            "tournament_detail": { "cards": cards, "pages": pages },
         });
         let args = json!({ "window": window, "sort": "games", "range": "all", "all": false, "seriesId": "", "slug": "", "id": "" });
         let empty_of = |name: &str| match name {
             "training_view" => labbed_on(&new, "all", None, &[]),
+            "tournaments_view" => ask_on(&new, None, name, json!({ "sort": "recent" })),
             _ => ask_on(&new, None, name, args.clone()),
         };
         let empty: BTreeMap<&String, Value> = views.as_object().unwrap().keys().map(|name| (name, empty_of(name))).collect();

@@ -12,7 +12,10 @@ pub mod training;
 pub mod build;
 pub mod public;
 mod read;
+pub mod tourneys;
 pub mod words;
+
+use std::cmp::Ordering;
 
 use crate::journal::SummaryState;
 use journal_core::machine::series::Picks;
@@ -29,6 +32,7 @@ pub use home::{HomeView, HomeWindow, MainCard, SetChip, TeamRow, Today, Week, We
 pub use account::AccountRow;
 pub use read::{GroupedGame, GroupedSet, Reader};
 pub use rivals::{RivalDetail, RivalEntry, RivalSort, RivalStep, RivalsView, TeamVsRow, RIVAL_LINE_MAX, RIVAL_MIN_GAMES, RIVAL_SETS_SHOWN};
+pub use tourneys::{Bracket, TournamentDetail, TournamentsView, TourneySort};
 pub use training::{CalendarDay, LabSession, LabSessionsPage, LabTeamCard, LabTeamRow, TrainingView, TrainingWindow, LAB_PAGE};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -56,6 +60,18 @@ pub enum Outcome {
     Open,
     /// The set is closed and no game of it has a score.
     None,
+}
+
+impl Outcome {
+    pub(crate) fn of(closed: bool, wins: u32, losses: u32) -> Outcome {
+        match wins.cmp(&losses) {
+            _ if !closed => Outcome::Open,
+            Ordering::Greater => Outcome::Win,
+            Ordering::Less => Outcome::Loss,
+            Ordering::Equal if wins == 0 => Outcome::None,
+            Ordering::Equal => Outcome::Even,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -122,7 +138,7 @@ pub struct SetTourney {
     pub event: Option<String>,
 }
 
-/// A tournament series the player has sets of, by its newest edition's name.
+/// A tournament series the player has sets of, by the name most of its tournaments carry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SeriesName {
     pub key: String,
@@ -189,6 +205,20 @@ pub struct HistoryPage {
     pub next_before: Option<i64>,
     pub banner: Option<Banner>,
     pub rebuilding: bool,
+    /// Of every set the filter leaves, whatever result it asks for. Only on the first page.
+    pub total: Option<SetTotal>,
+}
+
+/// Sets and games counted. Numbers, not text: the demo recounts them when a mark is taken off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetTotal {
+    /// Tied and unfinished ones too, which are neither won nor lost.
+    pub sets: u32,
+    pub won: u32,
+    pub lost: u32,
+    pub games_won: u32,
+    pub games_lost: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

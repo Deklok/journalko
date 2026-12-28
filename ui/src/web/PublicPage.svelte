@@ -11,6 +11,7 @@
   import { language, t } from '../lib/i18n/lang.svelte';
   import { latest } from '../lib/latest';
   import { phone } from '../lib/phone.svelte';
+  import { whenSeen } from '../lib/whenSeen';
   import { follow, rowOf, UPDATING_MS, type Answer, type PublicProfile } from './public';
   import PublicSet from './PublicSet.svelte';
   import RiotId from './RiotId.svelte';
@@ -85,13 +86,10 @@
 
   $effect(() => {
     rows.length;
-    if (!sentinel) return;
-    const seen = new IntersectionObserver((entries) => {
+    return whenSeen(sentinel, () => {
       const next = page?.sets?.nextBefore;
-      if (next != null && entries.some((e) => e.isIntersecting)) load(next);
+      if (next != null) load(next);
     });
-    seen.observe(sentinel);
-    return () => seen.disconnect();
   });
 
   // Read again in another language, and once the site answers again.

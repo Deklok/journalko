@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n/lang.svelte';
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import type { RivalEntry, RivalSort } from '../lib/types';
   import { dayLabel } from '../lib/when';
   import Face from './Face.svelte';
@@ -10,6 +10,7 @@
     rivals,
     under,
     sort,
+    search,
     picked,
     all,
     onsort,
@@ -23,6 +24,8 @@
     rivals: RivalEntry[];
     under: number;
     sort: RivalSort;
+    // What `rivals` is filtered by. A phone makes this list again on the way back from a rival.
+    search: string;
     picked: string | null;
     all: boolean;
     onsort: (s: RivalSort) => void;
@@ -42,7 +45,7 @@
   const fmt = new Intl.NumberFormat('en-US');
   const now = Date.now();
 
-  let text = $state('');
+  let text = $state(untrack(() => search));
   let more = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let searching = $derived(text.trim() !== '');

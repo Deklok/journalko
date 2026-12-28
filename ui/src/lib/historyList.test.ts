@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { historyList, isFiltered, type ListState } from './historyList';
-import type { HistoryFilter, HistoryPage, HistoryRow } from './types';
+import type { HistoryFilter, HistoryPage, HistoryRow, SetTotal } from './types';
 
 const row = (id: string, startedAtMs: number) => ({ seriesId: id, startedAtMs }) as HistoryRow;
-const page = (rows: HistoryRow[], nextBefore: number | null): HistoryPage => ({ rows, nextBefore, banner: null, rebuilding: false });
+const page = (rows: HistoryRow[], nextBefore: number | null, total: SetTotal | null = null): HistoryPage => ({ rows, nextBefore, banner: null, rebuilding: false, total });
+const won = (sets: number): SetTotal => ({ sets, won: sets, lost: 0, gamesWon: 2 * sets, gamesLost: 0 });
 
 // Every fetch waits until the test answers it, so answers can be given in any order.
 function rig(anyPage = false) {
@@ -65,6 +66,24 @@ describe('historyList', () => {
     expect(r.calls[2].filter).toEqual({ result: 'loss' });
     await r.calls[2].answer(page([row('new', 40), row('a', 30)], 30));
     expect(r.state().rows.map((x) => x.seriesId)).toEqual(['new', 'a', 'b']);
+  });
+
+  it('TOUR-line: the total stays with its mode until the next filter is answered, and through later pages', async () => {
+    const r = rig();
+    const shown = () => [r.state().total, r.state().mode];
+    r.list.setFilter({ lobby: 'series:cup' });
+    await r.calls[0].answer(page([row('a', 30)], 30, won(34)));
+    expect(shown()).toEqual([won(34), 'series:cup']);
+    r.list.more();
+    await r.calls[1].answer(page([row('b', 20)], null));
+    expect(shown(), 'TOUR-line: a later page took the total away').toEqual([won(34), 'series:cup']);
+    r.list.setFilter({ lobby: 'series:open' });
+    expect(shown(), 'TOUR-line: the total is gone, or another series has it, before the answer').toEqual([won(34), 'series:cup']);
+    await r.calls[2].answer(page([row('c', 10)], null, won(3)));
+    expect(shown()).toEqual([won(3), 'series:open']);
+    r.list.reload();
+    await r.calls[3].answer(page([row('d', 40)], null, won(4)));
+    expect(shown(), 'TOUR-line: a new set is not counted').toEqual([won(4), 'series:open']);
   });
 
   it('WSG-live: other marks read every page on screen again, and no more', async () => {

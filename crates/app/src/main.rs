@@ -125,7 +125,7 @@ fn main() {
             if launch == Launch::Quit {
                 std::process::exit(0);
             }
-            let (places, moved) = places_after_move();
+            let places = folders::places_from_env();
             // Before the tray, which is worded in it. Without a data folder there is nothing stored.
             let (stored, unread) = lang::stored_at_start(places.as_ref().ok().map(|(places, _)| &places.data));
             let (language, junk) = lang::resolve(stored.as_deref());
@@ -161,13 +161,6 @@ fn main() {
                         applog::warn(&format!("update: the daily switch cannot be read ({e}); checks stay on"));
                     }
                     reopen = can_update && update::take_reopen(&places.data);
-                    match moved {
-                        Some(folders::DataMove::Moved) => applog::info("data folder moved to the new name"),
-                        Some(folders::DataMove::BothExist) => {
-                            applog::error("old data folder found beside the new one; it is not used");
-                        }
-                        Some(folders::DataMove::Nothing) | None => {}
-                    }
                     // The commands read it; managed before the watcher can signal a change.
                     app.manage(places.data.clone());
                     let (data, site) = (places.data.clone(), link::target(can_update));
@@ -272,26 +265,11 @@ fn main() {
     });
 }
 
-/// The places, after the data folder of the old name took the new one on a real run. A failed move
-/// refuses the places: nothing may create the new folder while the old one is still there, so the
-/// failure reaches the tray only (it cannot be written to a log in either folder).
-fn places_after_move() -> (Result<(runtime::Places, std::path::PathBuf), folders::FoldersError>, Option<folders::DataMove>) {
-    let places = folders::places_from_env();
-    if places.is_err() {
-        return (places, None);
-    }
-    match folders::settle_data(folders::overridden_from_env(), std::env::var_os("LOCALAPPDATA")) {
-        None => (places, None),
-        Some(Ok(moved)) => (places, Some(moved)),
-        Some(Err(_)) => (Err(folders::FoldersError::OldDataNotMoved), None),
-    }
-}
-
 /// `--report`: writes `diagnostics/report.txt` and returns the exit code (0, or 1 when the data
 /// folder cannot be opened). Release builds have no console, so the report goes to the file only.
 fn write_report() -> i32 {
-    // A half-isolated run writes nothing, and neither does one whose old data folder cannot move.
-    let Ok((places, _)) = places_after_move().0 else { return 1 };
+    // A half-isolated run writes nothing.
+    let Ok((places, _)) = folders::places_from_env() else { return 1 };
     let data = places.data;
     let text = report::report_text(&data, false);
     let written = std::fs::create_dir_all(data.diagnostics())
@@ -459,8 +437,10 @@ mod tests {
         let code = hooks.lines().map(str::trim).filter(|l| !l.starts_with(';'));
         let recursive: Vec<&str> = code.filter(|l| l.contains("rd /s /q")).collect();
         assert_eq!(recursive, [r#"nsExec::Exec '"$SYSDIR\cmd.exe" /d /c rd /s /q "$LOCALAPPDATA\JournalKO"'"#]);
-        // The start-with-Windows values have the names the app writes, the old one included.
-        assert!(hooks.contains(&format!("\"{}\"", crate::startup::APP_NAME)));
-        assert!(hooks.contains(&format!("\"{}\"", crate::startup::OLD_APP_NAME)));
+        // The uninstaller removes the value the app writes and Task Manager's record of it.
+        for key in ["Run", r"Explorer\StartupApproved\Run"] {
+            let line = format!(r#"DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\{key}" "{}""#, crate::startup::APP_NAME);
+            assert!(lines.contains(&line.as_str()), "the hooks have no {line}");
+        }
     }
 }

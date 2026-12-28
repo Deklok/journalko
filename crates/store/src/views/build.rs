@@ -90,13 +90,8 @@ fn wins_losses(scope: &Scope) -> (u32, u32) {
 pub fn history_row(set: &SetFacts, names: &Names, roster: &Roster, lang: Lang) -> HistoryRow {
     let scope = scored(set);
     let score = (!scope.is_empty()).then(|| wins_losses(&scope));
-    let outcome = match score {
-        _ if !set.closed => Outcome::Open,
-        None => Outcome::None,
-        Some((w, l)) if w > l => Outcome::Win,
-        Some((w, l)) if w < l => Outcome::Loss,
-        Some(_) => Outcome::Even,
-    };
+    let (wins, losses) = score.unwrap_or_default();
+    let outcome = Outcome::of(set.closed, wins, losses);
     let mut row = HistoryRow {
         series_id: set.series_id.clone(),
         started_at_ms: set.started_at_ms,

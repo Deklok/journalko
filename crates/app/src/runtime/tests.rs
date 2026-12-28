@@ -1033,7 +1033,8 @@ fn rig_with_a_mark() -> Rig {
     let (_, rig) = uninterrupted(&fixture_lines(A));
     let games: Vec<String> = summaries_of_series("a77ea608").into_keys().collect();
     let sql = format!(
-        "INSERT INTO web_tourney VALUES (7, NULL, '{}', 'cup', 'Cup', 'Cup #1', 'Final', 'https://www.start.gg/x', 20, NULL, NULL); \
+        "INSERT INTO web_tourney(bracket_set, games, series_key, series_name, tourney, round, url, at) \
+           VALUES (7, '{}', 'cup', 'Cup', 'Cup #1', 'Final', 'https://www.start.gg/x', 20); \
          INSERT INTO settings(key, value) VALUES ('startgg_user', 'a1b2c3d4'), ('startgg_player', '77')",
         serde_json::to_string(&games).unwrap()
     );
@@ -1064,6 +1065,34 @@ fn wsg_again_the_marks_are_put_in_the_journal_when_told_and_at_every_start() {
     std::fs::remove_file(rig.places.data.journal_db()).unwrap();
     rig.restart();
     assert_eq!(marked_sets(&rig), ["a77ea608 7"], "a journal made again");
+}
+
+/// TOUR-stamp: a placement that came with no new game reaches the journal.
+#[test]
+fn tour_stamp_a_mark_whose_placement_alone_changed_is_written() {
+    let mut rig = rig_with_a_mark();
+    rig.rt().handle(Wake::Marks).unwrap();
+    open_state(&rig).db().execute_batch("UPDATE web_tourney SET placement = 5").unwrap();
+    assert!(rig.rt().handle(Wake::Marks).unwrap().changed, "TOUR-stamp: the journal was not written");
+    let journal = journal_store::views::Reader::open_whole(&rig.places.data.journal_db()).unwrap().unwrap();
+    let placement: Option<i64> = journal.query_row("SELECT placement FROM set_tourney", [], |r| r.get(0)).unwrap();
+    assert_eq!(placement, Some(5), "TOUR-stamp: the journal has the placement of before");
+}
+
+#[test]
+fn tour_rule_a_journal_of_the_version_before_is_made_again_with_its_marks() {
+    let mut rig = rig_with_a_mark();
+    rig.restart();
+    rig.kill();
+    let old = format!(
+        "ATTACH '{}' AS j; UPDATE j.meta SET value = '15' WHERE key = 'schema_version'; UPDATE j.set_tourney SET round = 'old'",
+        rig.places.data.journal_db().display()
+    );
+    open_state(&rig).db().execute_batch(&old).unwrap();
+    rig.restart();
+    let journal = journal_store::views::Reader::open_whole(&rig.places.data.journal_db()).unwrap().expect("TOUR-rule: not made again");
+    let marks: Vec<String> = journal.rows("SELECT bracket_set || ' ' || round FROM set_tourney", [], |r| r.get(0)).unwrap();
+    assert_eq!(marks, ["7 Final"], "TOUR-rule: the marks were not kept");
 }
 
 #[test]

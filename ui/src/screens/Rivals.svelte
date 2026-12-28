@@ -158,6 +158,7 @@
           rivals={view.rivals}
           under={view.under}
           {sort}
+          {search}
           {all}
           picked={rival}
           onsort={(s) => {

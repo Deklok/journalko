@@ -309,7 +309,7 @@ impl Reader {
         Ok(RivalsView { rivals, under })
     }
 
-    fn latest_names(&self) -> Result<Names> {
+    pub(super) fn latest_names(&self) -> Result<Names> {
         let mut names = Names::new();
         // Oldest first, so the latest name of an id wins, whatever case the id was stored in.
         let mut stmt = self.conn.prepare("SELECT puuid, name FROM names ORDER BY at, name")?;

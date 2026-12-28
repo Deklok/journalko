@@ -6,7 +6,7 @@ type Span = '7d' | '30d' | 'all';
 const spanEs = (span: Span) => (span === '7d' ? 'en los últimos 7 días' : span === '30d' ? 'en los últimos 30 días' : 'todavía');
 
 export const es: Words = {
-  tabs: { home: 'Inicio', history: 'Historial', characters: 'Personajes', training: 'Lab', rivals: 'Rivales', profile: 'Perfil' },
+  tabs: { home: 'Inicio', history: 'Historial', tournaments: 'Torneos', characters: 'Personajes', training: 'Lab', rivals: 'Rivales', profile: 'Perfil' },
   // Kept in English on purpose: a label for screen readers only.
   tabsLabel: en.tabsLabel,
   trackingSince: (date) => `Partidas desde el ${date}`,
@@ -75,12 +75,26 @@ export const es: Words = {
   mode: 'Modo',
   allModes: 'Todos los modos',
   connectStartgg: 'Conectar start.gg…',
-  startggSends: 'Manda el link de tu perfil a journalko.com, que le pide a start.gg tus sets de torneo. Tu diario se queda en esta PC.',
+  startggSends: 'Manda el link de tu perfil a journalko.com, que le pide a start.gg tus sets de torneo. La pestaña Torneos carga imágenes desde start.gg, que puede ver tu dirección IP. Tu diario se queda en esta PC.',
   startggSharedWeb: 'Conectado aquí y en journalko.com.',
   casual: 'Casual',
   private: 'Privada',
   tournament: 'Torneo',
   oneSeries: 'Una serie',
+  allTourneys: 'Todos los torneos',
+  winRate: '% victorias',
+  seeEachOne: 'Ver cada uno ›',
+  yourSeries: 'Tus series',
+  tourneyCount: (n) => `${fmt(n)} ${n === 1 ? 'torneo' : 'torneos'}`,
+  seriesCount: (n) => `${fmt(n)} series`,
+  bestResult: 'Mejor resultado',
+  allBrackets: 'Todo',
+  brackets: { main: 'Bracket principal', side: 'Redemption bracket', short: { main: 'Principal', side: 'Redemption' } },
+  placeOf: (n) => `${n}º`,
+  ofEntrants: (n) => `de ${n}`,
+  soFar: 'por ahora',
+  tourneyCounts: 'Cuenta los sets que tiene JournalKO. Resultados de start.gg.',
+  tourneysUnreadable: 'No se pudo leer esta página de torneos.',
   noSetsInMode: 'Ningún set en este modo.',
   notThisOne: 'No es este',
   removed: 'Quitado',
@@ -208,7 +222,7 @@ export const es: Words = {
   firstParagraphs: [
     'JournalKO es un proyecto de fans. Riot Games no lo respalda, y no refleja las opiniones de Riot Games ni de nadie involucrado oficialmente en producir o gestionar sus propiedades. Lo usas bajo tu propio riesgo.',
     'Lo que lee en esta PC: el log del juego, los nombres de jugadores del último replay del juego y la sesión del Riot Client de tu propia cuenta. Con esa sesión le pide al servicio de Riot el resumen de cada partida en línea que terminas. Si el resumen todavía no está listo o la petición falla, vuelve a pedirlo, 5 veces como máximo por partida. No lee nada más.',
-    'Tu diario se queda en esta PC. La app se conecta a internet para pedirle a Riot tus partidas y para buscar una versión nueva. Si conectas start.gg, manda el link de tu perfil a journalko.com para traer tus sets de torneo. Si envías un reporte de error, al desarrollador le llega lo que escribiste, el log de la app y una lista de tus sets, sin nombres de jugadores.',
+    'Tu diario se queda en esta PC. La app se conecta a internet para pedirle a Riot tus partidas y para buscar una versión nueva. Si conectas start.gg, manda el link de tu perfil a journalko.com para traer tus sets de torneo, y carga las imágenes de los torneos desde start.gg. Si envías un reporte de error, al desarrollador le llega lo que escribiste, el log de la app y una lista de tus sets, sin nombres de jugadores.',
   ],
   firstLegal: en.firstParagraphs[0],
 
@@ -297,6 +311,7 @@ export const es: Words = {
     connectPrivate: 'Dejarlo privado',
     whatIsKept: 'Qué se guarda y cómo borrarlo',
     unknownRiotId: (riotId) => `Riot no conoce ${riotId}. Pide una invitación nueva.`,
+    takenRiotId: (riotId) => `${riotId} ya está conectado a otra cuenta.`,
 
     inviteTitle: 'Por ahora, JournalKO web es solo con invitación',
     notOnList: ' no está en la lista. Aún puedes usar la app de Windows.',

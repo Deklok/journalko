@@ -1,8 +1,8 @@
 //! Builds the generated large data folder (1,500 sets, 5,000 games, 40 teams) with a rebuilt
 //! journal, for measuring the screens at scale: `cargo run -p journal-store --release --example big_data_dir -- <empty folder>`.
 //! With `--split` after the folder, the last third of its days is played by a second account.
-//! `--sets <n> --games <n>` writes another number of them.
-//! `--lang en|es` stores the app's language in `state.db`.
+//! `--sets <n> --games <n>` writes another number of them, and `--brackets <n>` as many of them as bracket sets.
+//! `--lang en|es` stores the app's language in `state.db`. `--startgg` connects a start.gg profile.
 //! `--showcase <player name>` writes the journal for the download page's screenshots: that name for the player,
 //! made-up gamer tags for opponents, and the 90 days ending at the last UTC midnight before now (or before
 //! `--now-ms <UTC ms>`, the clock the screenshots are taken at), so no set is in the future; the newest set is a 3-2.
@@ -65,7 +65,13 @@ fn main() {
     let started = Instant::now();
     drop(rebuild(&data, &state).unwrap());
     let rebuild_ms = started.elapsed().as_millis();
-    brackets::mark(&data);
+    match number("--brackets") {
+        Some(count) => brackets::mark_many(&data, count),
+        None => brackets::mark(&data),
+    }
+    if std::env::args().any(|a| a == "--startgg") {
+        brackets::connect(&data, None);
+    }
     eprintln!(
         "sets {}, games {} ({} pending), written in {write_ms} ms, rebuild {rebuild_ms} ms, into {out}",
         counts.sets, counts.games, counts.pending

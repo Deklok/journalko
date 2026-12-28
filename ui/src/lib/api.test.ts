@@ -22,6 +22,8 @@ const READS: [call: () => Promise<unknown>, name: string, args: Record<string, u
   [() => api.trainingView('all', 2026, 10, NOW), 'training_view', { account, range: 'all', window: trainingWindow(NOW, 2026, 10) }],
   [() => api.labSessionsPage(), 'lab_sessions_page', { account, before: null }],
   [() => api.rivalsView('sets', true), 'rivals_view', { account, sort: 'sets', all: true, search: null }],
+  [() => api.tournamentsView('sets'), 'tournaments_view', { account, sort: 'sets' }],
+  [() => api.tournamentDetail(null, 'side'), 'tournament_detail', { account, series: null, bracket: 'side' }],
   [() => api.rivalDetail('r1', '30d'), 'rival_detail', { account, id: 'r1', range: '30d' }],
 ];
 

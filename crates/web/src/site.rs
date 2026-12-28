@@ -27,7 +27,7 @@ const NAME_LASTS_MS: i64 = 24 * 3_600_000;
 const NAMES_AT_ONCE: usize = 10;
 
 /// The views the web shows.
-pub const VIEWS: [&str; 10] = [
+pub const VIEWS: [&str; 12] = [
     "history_page",
     "set_detail",
     "home_view",
@@ -38,6 +38,8 @@ pub const VIEWS: [&str; 10] = [
     "lab_sessions_page",
     "rivals_view",
     "rival_detail",
+    "tournaments_view",
+    "tournament_detail",
 ];
 
 /// How people sign in, as the Worker was set up.

@@ -9,6 +9,7 @@ use std::{
     time::Instant,
 };
 
+use journal_store::marks::Shown;
 use journal_store::paths::DataDir;
 use journal_store::state::{StateDb, PAST_TOLD};
 use journal_core::ids::LogTime;
@@ -107,6 +108,9 @@ pub struct ShellView {
     pub series: Vec<SeriesName>,
     /// There is somewhere to ask for bracket sets, and no start.gg profile to ask for.
     pub startgg_to_connect: bool,
+    /// The start.gg profile connected, `null` for none. Left out when that could not be read: the window keeps what it knew.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub startgg: Option<Option<Shown>>,
     /// Another number when the bracket sets are others.
     pub marks: u32,
 }
@@ -157,6 +161,7 @@ fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Optio
             update: None,
             series: f.series,
             startgg_to_connect: false,
+            startgg: None,
             marks: f.marks,
         },
         None => {
@@ -177,6 +182,7 @@ fn shell_for(data: Option<&DataDir>, status: &Status, lang: Lang, account: Optio
                 update: None,
                 series: Vec::new(),
                 startgg_to_connect: false,
+                startgg: None,
                 marks: 0,
             }
         }
@@ -269,8 +275,12 @@ pub fn shell_view(app: AppHandle, account: Option<String>) -> Result<ShellView, 
     view.can_feedback = feedback::can_send(placed);
     view.trouble = trouble::current(&status, view.can_feedback, lang);
     view.update = app.try_state::<update::Updates>().and_then(|updates| updates.offer(trouble::game_active(), lang));
-    let to_connect = |data: &DataDir| startgg::info(data, true).nothing_connected();
-    view.startgg_to_connect = link_site(&app).is_some() && data.as_deref().is_some_and(to_connect);
+    if let Some(data) = data.as_deref() {
+        if let Some(info) = startgg::read_info(data, link_site(&app).is_some()) {
+            view.startgg_to_connect = info.can_connect && info.nothing_connected();
+            view.startgg = Some(info.startgg);
+        }
+    }
     // Without a tracked data folder the choice could not be stored, so the notice would stay for good.
     if let (Some(data), Some(_)) = (data.as_deref(), placement) {
         view.first_start_notice = first_start::notice(placed, first_start::dismissed_this_run(), || first_start::stored(data));
@@ -507,6 +517,8 @@ fn startgg_changed(app: &AppHandle, work: impl FnOnce(&DataDir) -> Result<bool, 
         put_marks(app);
     }
     poke(app, startgg::Wake::Asked);
+    // Now, not once start.gg answered: the window has the tab while its sets are looked for.
+    tell(app, "startgg-changed");
     startgg_info(app.clone())
 }
 
@@ -682,9 +694,8 @@ pub fn ui_ready(app: AppHandle) -> Result<u64, String> {
     Ok(ms)
 }
 
-/// `data` is the folder the app tracks into, managed only once the start went through (the old
-/// data folder moved, or there was none). Without it nothing is written: creating the real folder
-/// here would leave a new, empty one beside the old data.
+/// `data` is the folder the app tracks into, managed only once the start went through.
+/// Without it nothing is written: a refused run must not create the real folder.
 fn append_log(data: Option<&DataDir>, line: &str) -> std::io::Result<()> {
     let Some(data) = data else { return Ok(()) };
     let dir = data.diagnostics();
@@ -710,8 +721,8 @@ mod tests {
     #[test]
     fn the_paint_time_is_written_only_into_a_tracked_data_folder() {
         let tmp = tempfile::tempdir().unwrap();
-        // Not tracking (a refused start, or an old data folder that could not move): no folder is
-        // made and nothing is written, wherever the real folders would be.
+        // Not tracking (a refused start): no folder is made and nothing is written, wherever the
+        // real folders would be.
         append_log(None, "first_paint_ms=1 cold=true").unwrap();
         assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
         let data = DataDir::at(tmp.path().join("data"));
@@ -830,6 +841,13 @@ mod tests {
         let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
         assert_eq!(keys, ["account", "accounts", "canFeedback", "firstStartNotice", "marks", "pastGames", "player", "roster", "series", "sets", "sinceMs", "startggToConnect", "status", "statusKind", "trouble", "update"]);
+    }
+
+    /// TOUR-icon: the window shows pictures of its own and of start.gg, and nobody else's.
+    #[test]
+    fn tour_icon_the_window_may_load_start_ggs_pictures_only() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["app"]["security"]["csp"], "default-src 'self'; img-src 'self' https://images.start.gg", "TOUR-icon");
     }
 
     /// PST-notice: twenty or more games the player was not told of are told, once, and again after another link.

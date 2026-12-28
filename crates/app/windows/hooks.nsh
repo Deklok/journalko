@@ -57,12 +57,11 @@
   !insertmacro JOURNALKO_ASK_TO_QUIT
 !macroend
 
-; A real uninstall, not the one an update runs, removes the start-with-Windows values the app
-; writes (the current name and the older one) and the record of the user turning it off in
-; Task Manager. Only when app data is to be deleted does it also remove the app's data folder:
-; that one folder, by its full name. App data is deleted when the user ticked the box on the
-; confirm page or, since a silent uninstall never shows that page, when the uninstaller was
-; started with /DELETEAPPDATA.
+; A real uninstall, not the one an update runs, removes the start-with-Windows value the app
+; writes and the record of the user turning it off in Task Manager. Only when app data is to be
+; deleted does it also remove the app's data folder: that one folder, by its full name. App data
+; is deleted when the user ticked the box on the confirm page or, since a silent uninstall never
+; shows that page, when the uninstaller was started with /DELETEAPPDATA.
 ;
 ; The folder is removed by the system's own directory removal, which removes a link inside the
 ; folder (a junction or a symbolic link) as a link, without following it: whatever the link
@@ -73,7 +72,6 @@
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "JournalKO"
-    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Journal for 2XKO"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "JournalKO"
     Push $0
     Push $1

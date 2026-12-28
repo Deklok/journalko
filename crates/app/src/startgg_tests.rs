@@ -172,6 +172,10 @@ impl Pc {
             url: format!("https://www.start.gg/tournament/cup-9/event/main/set/{id}"),
             event: None,
             event_id: None,
+            placement: Some(5),
+            entrants: Some(16),
+            place_final: Some(true),
+            icon: None,
         };
         self.site.sets.borrow_mut().insert(0, bracket);
     }
@@ -234,6 +238,39 @@ impl Pc {
         let sql = "SELECT key FROM settings WHERE key LIKE 'startgg%' UNION ALL SELECT 'set ' || bracket_set FROM web_tourney";
         self.state().db().rows(sql, [], |r| r.get(0)).unwrap()
     }
+}
+
+/// TOUR-old: the site is deployed before the app is released, and either can be rolled back.
+#[test]
+fn tour_old_an_app_and_a_site_that_do_not_know_the_placements_and_the_icons_work_as_before() {
+    /// A bracket set as 1.6.0 reads it.
+    #[derive(Deserialize)]
+    struct Old {
+        set: Theirs,
+        series: Series,
+        tourney: String,
+        round: String,
+        url: String,
+        #[serde(default)]
+        event: Option<String>,
+        #[serde(default)]
+        event_id: Option<i64>,
+    }
+    let pc = Pc::new();
+    pc.reported(7, now() - DAY_MS, "Bo", "ww");
+    let new = BracketSet { event: Some("2XKO".into()), event_id: Some(3), icon: Some("https://images.start.gg/a.png".into()), ..pc.site.sets.borrow()[0].clone() };
+    let mut sent = json!(new);
+    assert_eq!((sent["placement"].clone(), sent["place_final"].clone()), (json!(5), json!(true)));
+    let old: Old = serde_json::from_value(sent.clone()).expect("TOUR-old: 1.6.0 drops the page of a new site");
+    assert_eq!((old.set, old.series, old.tourney, old.round, old.url), (new.set.clone(), new.series.clone(), new.tourney.clone(), new.round.clone(), new.url.clone()));
+    assert_eq!((old.event, old.event_id), (new.event.clone(), new.event_id));
+
+    for field in ["placement", "entrants", "place_final", "icon"] {
+        sent.as_object_mut().unwrap().remove(field);
+    }
+    pc.site.instead.borrow_mut().push_back(Ok((200, json!({ "sets": [sent], "pages": 1 }))));
+    let Ok((read, _)) = sets_since(&pc.site, 77, 0, 1) else { panic!("TOUR-old: this app drops the page of an older site") };
+    assert_eq!(read, [BracketSet { placement: None, entrants: None, place_final: None, icon: None, ..new }]);
 }
 
 #[test]
@@ -474,6 +511,22 @@ fn wsg_remove_not_this_one_stays_off_after_the_next_look_until_it_is_undone() {
     assert!(mark(&pc.data, 1, true).unwrap());
     pc.turn(now() + 2 * SECOND_MS);
     assert_eq!(pc.marks(), ["a0 1", "b0 2"]);
+}
+
+#[test]
+fn tour_stamp_a_new_placement_reaches_the_journal_with_no_new_game() {
+    let pc = Pc::new();
+    pc.both("a", now() - 3 * DAY_MS, "Bo", "ww", 1);
+    pc.connect();
+    let look = |placement: i64| {
+        pc.site.sets.borrow_mut()[0].placement = Some(placement);
+        change(&pc.state(), None, now(), |marks| marks.look_now(0)).unwrap();
+        pc.turn(now() + SECOND_MS);
+        assert_eq!(pc.marks(), ["a0 1"]);
+        let db = Reader::open_whole(&pc.data.journal_db()).unwrap().unwrap();
+        db.query_row("SELECT placement FROM set_tourney", [], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    assert_eq!([look(9), look(5)], [9, 5], "TOUR-stamp: the journal does not have what start.gg says now");
 }
 
 #[test]
@@ -737,4 +790,17 @@ fn wsg_down_the_account_is_not_asked_before_the_site_said_and_a_refused_link_not
     assert!(running.refused, "the rest of the app is told");
     assert_eq!((running.turn(at + HOUR_MS, true).unwrap(), pc.site.told().len()), (None, 0));
     assert_eq!(crate::link::info(Some(&pc.state()), true).state, crate::link::LinkState::Refused);
+}
+
+#[test]
+fn tour_tab_a_state_that_cannot_be_read_is_not_one_with_no_profile() {
+    let pc = Pc::new();
+    pc.connect();
+    assert!(read_info(&pc.data, true).unwrap().startgg.is_some());
+    drop(pc.state());
+    std::fs::write(pc.data.state_db(), vec![7; 4096]).unwrap();
+    for beside in ["state.db-wal", "state.db-shm"] {
+        let _ = std::fs::remove_file(pc.data.state_db().with_file_name(beside));
+    }
+    assert_eq!(read_info(&pc.data, true), None, "TOUR-tab: the window would take the tab away");
 }

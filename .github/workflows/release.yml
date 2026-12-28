@@ -85,6 +85,14 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix ui
       - run: npm run tauri -- build --config release.conf.json
+      - name: A made-up journal, for the install test
+        run: cargo run -q -p journal-store --example fill_data_dir -- made-up-journal
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: made-up-journal
+          path: made-up-journal
+          if-no-files-found: error
+          retention-days: 30
       - name: Sign the installer
         shell: pwsh
         # npm writes no log file here, so the npm cache saved at the end of the job holds nothing from this step.
@@ -107,10 +115,42 @@ jobs:
             target/release/bundle/nsis/*-setup.exe.sig
           if-no-files-found: error
           retention-days: 30
+  # The installer that ships, on a clean Windows: the live version is installed over a made-up journal, updated to it
+  # while it runs, and uninstalled both ways. The script's result decides, not its exit code.
+  install:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: installer, path: 'C:/jk/installer' }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: made-up-journal, path: 'C:/jk/seed' }
+      - name: The live version's installer, to update from
+        run: python .github/site.py live-installer --conf crates/app/tauri.conf.json --out C:/jk/previous
+      - name: Install the live version, update it, uninstall it
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force C:\jk\out | Out-Null
+          Set-Content C:\jk\scenario.txt update
+          Copy-Item .github/install-test.ps1 C:\jk
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\jk\install-test.ps1
+          exit 0
+      - name: The install test passed
+        shell: bash
+        env: { RESULT: 'C:/jk/out/result.txt' }
+        run: |
+          if [ ! -s "$RESULT" ]; then echo "the install test wrote no result"; exit 1; fi
+          cat "$RESULT"
+          IFS= read -r first < "$RESULT" || true
+          [ "${first%$'\r'}" = PASS ]
   # The whole site in one deploy (Pages replaces everything): the page, the feed and the installer. It is built
   # in _site: the checkout already holds site/, the page's source.
   site:
-    needs: [test, build]
+    needs: [test, build, install]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: { contents: read }

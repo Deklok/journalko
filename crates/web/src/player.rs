@@ -166,7 +166,7 @@ impl<H: Host> Player<H> {
         self.db.run_script(TABLES)?;
         self.db.run_script(marks::TABLE)?;
         self.db.run_script(journal_store::merges::TABLE)?;
-        marks::add_event_columns(&*self.db)
+        marks::add_columns(&*self.db)
     }
 
     /// Makes an empty journal for a player the index says is connected. Fails for any other.

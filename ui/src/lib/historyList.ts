@@ -1,5 +1,5 @@
 import { latest } from './latest';
-import type { Banner, HistoryFilter, HistoryPage, HistoryRow } from './types';
+import type { Banner, HistoryFilter, HistoryPage, HistoryRow, SetTotal } from './types';
 
 export type ListState = {
   rows: HistoryRow[];
@@ -8,6 +8,9 @@ export type ListState = {
   rebuilding: boolean;
   loaded: boolean;
   failed: boolean;
+  // The last first page's, and the mode it was read in. It stays while another filter's is asked for.
+  total: SetTotal | null;
+  mode?: string;
 };
 
 type Fetch = (before: number | undefined, filter: HistoryFilter) => Promise<HistoryPage>;
@@ -19,7 +22,7 @@ export function isFiltered(f: HistoryFilter): boolean {
 // `lang`: the language the rows are worded in. A switch restarts the list at its first page, so no
 // row stays in the old words. `anyPage`: every change can be in a row of any page, not only other marks.
 export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang = 'en', anyPage = false) {
-  let s: ListState = { rows: [], nextBefore: null, banner: null, rebuilding: false, loaded: false, failed: false };
+  let s: ListState = { rows: [], nextBefore: null, banner: null, rebuilding: false, loaded: false, failed: false, total: null };
   let filter: HistoryFilter = {};
   let loadingMore = false;
   let marks: number | null = null;
@@ -44,9 +47,9 @@ export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang 
       const page = await fetch(undefined, filter);
       if (!wanted()) return;
       whole = false;
-      set({ rows: page.rows, nextBefore: page.nextBefore, banner: page.banner, rebuilding: page.rebuilding, loaded: true });
+      set({ rows: page.rows, nextBefore: page.nextBefore, banner: page.banner, rebuilding: page.rebuilding, loaded: true, total: page.total, mode: filter.lobby });
     } catch {
-      if (wanted()) set({ failed: true });
+      if (wanted()) set({ failed: true, total: null });
     }
   }
 
@@ -72,6 +75,8 @@ export function historyList(fetch: Fetch, publish: (s: ListState) => void, lang 
         nextBefore: older.length === 0 ? page.nextBefore : s.nextBefore,
         banner: page.banner,
         rebuilding: page.rebuilding,
+        total: page.total,
+        mode: filter.lobby,
         failed: false,
         loaded: true,
       });

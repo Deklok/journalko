@@ -13,11 +13,11 @@ use journal_core::summary::GameRecord;
 
 use super::{
     history_row, set_detail, untagged, Banner, Face, GameFacts, HistoryFilter, HistoryPage, Names, ResultFilter, SeriesName, SetDetail,
-    MergeOffer, SetFacts, SetTourney, ShellFacts,
+    MergeOffer, SetFacts, SetTotal, SetTourney, ShellFacts,
 };
 use super::words::{tracking_banner, view_word, Lang, ViewWord};
 use crate::db::{params, Db, OptionalExtension, Row};
-use crate::journal::{is_current, LabRow, SummaryState};
+use crate::journal::{is_current, LabRow, SummaryState, TourneyRow};
 use crate::{Result, StoreError};
 
 /// The runs that say themselves whose they are.
@@ -60,6 +60,14 @@ fn filter_sql() -> String {
     AND (?4 IS NULL OR EXISTS(SELECT 1 FROM set_tags t WHERE t.series_id = sets.series_id \
         AND t.kind = (CASE WHEN ?5 THEN 'mine' ELSE 'champ' END) AND t.value = ?4))"
     )
+}
+
+/// What a `SetTotal` is read from, over rows of `sets`: won and lost as `filter_sql` tells them.
+pub(super) const TOTAL: &str = "count(*), coalesce(sum(closed_at IS NOT NULL AND wins > losses), 0), \
+    coalesce(sum(closed_at IS NOT NULL AND losses > wins), 0), coalesce(sum(wins), 0), coalesce(sum(losses), 0)";
+
+pub(super) fn total_of(r: &Row) -> Result<SetTotal> {
+    Ok(SetTotal { sets: r.get(0)?, won: r.get(1)?, lost: r.get(2)?, games_won: r.get(3)?, games_lost: r.get(4)? })
 }
 
 /// A filter's values, ready to bind. `opp` is a JSON list of the player ids whose name matches.
@@ -113,7 +121,7 @@ pub struct GroupedGame {
 
 impl HistoryPage {
     pub fn rebuilding() -> HistoryPage {
-        HistoryPage { rows: Vec::new(), next_before: None, banner: None, rebuilding: true }
+        HistoryPage { rows: Vec::new(), next_before: None, banner: None, rebuilding: true, total: None }
     }
 }
 
@@ -267,7 +275,14 @@ impl Reader {
         let names = self.names_of(&sets)?;
         let rows: Vec<_> = sets.iter().map(|s| history_row(s, &names, &self.roster, self.lang)).collect();
         let next_before = if more { rows.last().map(|r| r.started_at_ms) } else { None };
-        Ok(HistoryPage { rows, next_before, banner: self.banner(now)?, rebuilding: false })
+        let total = if before.is_none() { Some(self.total(&f)?) } else { None };
+        Ok(HistoryPage { rows, next_before, banner: self.banner(now)?, rebuilding: false, total })
+    }
+
+    /// Of every set `f` leaves without its result, so that Wins and Losses never change it.
+    fn total(&self, f: &Bound) -> Result<SetTotal> {
+        let any: Option<&str> = None;
+        self.conn.query_row(&format!("SELECT {TOTAL} FROM sets WHERE {}", filter_sql()), params![f.opp, any, f.lobby, f.champ, f.mine], total_of)
     }
 
     /// The filter's values. The opponent's text is matched here, not in SQL: as plain text (no
@@ -307,12 +322,12 @@ impl Reader {
             self.conn.query_row("SELECT count(*), min(started_at) FROM sets", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
         let player = self.account_name(&self.account()?)?;
         let roster = self.roster.champions().into_iter().map(|(slug, name)| Face { slug, name }).collect();
-        // Of a group, SQLite takes the other columns from the row that has the max.
-        let newest = "SELECT series_key, series_name, max(at) FROM set_tourney JOIN sets USING (series_id) GROUP BY series_key ORDER BY 3 DESC, 1";
-        let series: Vec<SeriesName> = self.conn.rows(newest, params![], |r| Ok(SeriesName { key: r.get(0)?, name: r.get(1)? }))?;
-        let all = "SELECT json_array(series_id, bracket_set, series_key, series_name, tourney, round, url, event) FROM set_tourney \
-                   JOIN sets USING (series_id) ORDER BY bracket_set";
-        let all: Vec<String> = self.conn.rows(all, params![], |r| r.get(0))?;
+        let series = self.series()?;
+        let all = format!(
+            "SELECT json_array(series_id, bracket_set, {}) FROM set_tourney JOIN sets USING (series_id) ORDER BY bracket_set",
+            TourneyRow::COLUMNS
+        );
+        let all: Vec<String> = self.conn.rows(&all, params![], |r| r.get(0))?;
         let marks = if all.is_empty() { 0 } else { hash_of(&all) };
         Ok(ShellFacts { player, since_ms, sets: u32::try_from(sets).unwrap_or(u32::MAX), roster, series, marks })
     }
@@ -322,10 +337,21 @@ impl Reader {
         self.conn.query_row("SELECT count(*) FROM games JOIN sets USING (series_id) WHERE past = 1", [], |r| r.get(0))
     }
 
-    /// What a `series:` mode is called: its newest edition's word for it.
+    /// The series played, the newest first, each by the name most of its tournaments carry; the newest one's in a tie.
+    pub(super) fn series(&self) -> Result<Vec<SeriesName>> {
+        // Of a group, SQLite takes the other columns from the row that has the max.
+        let named = "WITH votes AS (SELECT series_key, series_name, max(at) AS at FROM set_tourney JOIN sets USING (series_id) \
+                 GROUP BY series_key, coalesce(tourney_id, tourney)), \
+               names AS (SELECT series_key, series_name, count(*) AS n, max(at) AS at FROM votes GROUP BY series_key, series_name) \
+             SELECT series_key, series_name FROM (SELECT series_key, series_name, max(at) OVER (PARTITION BY series_key) AS last, \
+               row_number() OVER (PARTITION BY series_key ORDER BY n DESC, at DESC, series_name) AS place FROM names) \
+             WHERE place = 1 ORDER BY last DESC, series_key";
+        self.conn.rows(named, params![], |r| Ok(SeriesName { key: r.get(0)?, name: r.get(1)? }))
+    }
+
+    /// What a `series:` mode is called.
     pub(super) fn series_name(&self, mode: &str) -> Result<Option<String>> {
-        let newest = "SELECT series_name FROM set_tourney JOIN sets USING (series_id) WHERE 'series:' || series_key = ?1 ORDER BY at DESC LIMIT 1";
-        self.conn.query_row(newest, [mode], |r| r.get(0)).optional()
+        Ok(self.series()?.into_iter().find(|s| mode.strip_prefix("series:") == Some(&s.key)).map(|s| s.name))
     }
 
     fn set_detail_here(&self, series_id: &str) -> Result<Option<SetDetail>> {
@@ -367,7 +393,7 @@ impl Reader {
         let mut stmt = self.conn.prepare(
             "SELECT m.series_id, m.bracket_set, m.tourney, m.series_name, m.series_key, m.round, m.url, \
                CASE WHEN (SELECT count(DISTINCT o.event_id) FROM set_tourney o JOIN sets os USING (series_id) \
-                          WHERE o.tourney = m.tourney AND os.account = s.account) >= 2 THEN m.event END \
+                          WHERE coalesce(o.tourney_id, o.tourney) = coalesce(m.tourney_id, m.tourney) AND os.account = s.account) >= 2 THEN m.event END \
              FROM set_tourney m JOIN sets s USING (series_id) \
              WHERE m.series_id IN (SELECT value FROM json_each(?1)) ORDER BY m.at, m.bracket_set",
         )?;
@@ -624,6 +650,11 @@ mod tests {
             [("p3", None), ("p2", Some("Redemption Bracket")), ("p1", Some("2XKO")), ("c", None)],
             "ROW-event: the event shows where it tells nothing, or not where it does"
         );
+        // Two tournaments of one name, each with one event of theirs.
+        let marks = marks.map(|m| crate::journal::TourneyRow { tourney_id: Some(m.bracket_set), ..m });
+        put_tourneys(&mut j, &marks).unwrap();
+        let rows = page(&over(&tmp), serde_json::json!({})).rows;
+        assert!(rows.iter().all(|row| row.tourneys.iter().all(|t| t.event.is_none())), "TOUR-rule: tournaments are told apart by name");
     }
 
     #[test]
@@ -683,16 +714,87 @@ mod tests {
         assert!(page(&r, mode("series:open")).next_before.is_none());
     }
 
+    /// TOUR-list: the name most of a series' tournaments carry, one vote each, and the newest one's in a tie.
     #[test]
-    fn trn_filter_the_shell_names_each_series_by_its_newest_edition() {
+    fn tour_list_the_shell_names_each_series_as_most_of_its_editions() {
         let (tmp, mut j) = four_sets();
         let r = over(&tmp);
         assert!(serde_json::to_value(r.shell_facts().unwrap()).unwrap().get("series").is_none());
-        let mut marks = marks();
-        marks[1].series_name = "The Cup".into();
-        put_tourneys(&mut j, &marks).unwrap();
-        let series: Vec<(String, String)> = r.shell_facts().unwrap().series.into_iter().map(|s| (s.key, s.name)).collect();
-        assert_eq!(series, [("open".into(), "OPEN".into()), ("cup".into(), "The Cup".into())]);
+        let mut named = |cup: [(&str, &str); 3]| -> Vec<(String, String)> {
+            let row = |id, (tourney, name): (&str, &str), games: &[&str], at| crate::journal::TourneyRow { series_name: name.into(), ..mark(id, "cup", tourney, games, at) };
+            let marks = [row(11, cup[0], &P1, 20), row(22, cup[1], &P2, 30), row(32, cup[2], &["p3-0", "p3-1"], 40), mark(33, "open", "Open #7", &P1, 50)];
+            put_tourneys(&mut j, &marks).unwrap();
+            assert_eq!(r.series_name("series:cup").unwrap(), r.shell_facts().unwrap().series.into_iter().find(|s| s.key == "cup").map(|s| s.name));
+            r.shell_facts().unwrap().series.into_iter().map(|s| (s.key, s.name)).collect()
+        };
+        let cup_is = |name: &str| [("open".to_string(), "OPEN".to_string()), ("cup".to_string(), name.to_string())];
+        assert_eq!(named([("Cup #1", "CUP"), ("Cup #2", "CUP"), ("Cup #3", "The Last Cup")]), cup_is("CUP"), "TOUR-list: most editions are not heard");
+        assert_eq!(named([("Cup #1", "CUP"), ("Cup #1", "CUP"), ("Cup #3", "The Last Cup")]), cup_is("The Last Cup"), "TOUR-list: a tie does not go to the newest, or a tournament votes twice");
+    }
+
+    fn total(sets: u32, sets_won_lost: (u32, u32), games_won_lost: (u32, u32)) -> SetTotal {
+        SetTotal { sets, won: sets_won_lost.0, lost: sets_won_lost.1, games_won: games_won_lost.0, games_lost: games_won_lost.1 }
+    }
+
+    /// TOUR-line: the box's record. A tied set and an open one are sets, and neither won nor lost.
+    #[test]
+    fn tour_line_the_total_counts_the_sets_of_the_mode_the_opponent_and_the_character_and_never_the_result() {
+        let (tmp, mut j) = fresh();
+        let mut put = |id: &str, day: i64, mine: [&str; 2], opp: &str, results: &[bool], closed: bool| {
+            let mut records: Vec<GameRecord> =
+                results.iter().enumerate().map(|(i, won)| rec(&format!("{id}-{i}"), id, mine, ["akali", "ekko"], *won, 100)).collect();
+            records.iter_mut().for_each(|r| r.them.players[0].puuid = opp.into());
+            play_set(&mut j, id, day * DAY, &private(records), closed);
+        };
+        put("won", 1, ["lux", "vi"], "ana", &[true, false, true], true);
+        put("lost", 2, ["lux", "vi"], "bo", &[false, false], true);
+        put("tied", 3, ["sett", "vi"], "bo", &[true, false], true);
+        put("open", 4, ["lux", "vi"], "bo", &[true], false);
+        put("other", 5, ["lux", "vi"], "bo", &[true, true], true);
+        let marks = [
+            mark(1, "cup", "Cup #1", &["won-0", "won-1", "won-2"], 1),
+            mark(2, "cup", "Cup #1", &["lost-0", "lost-1"], 2),
+            mark(3, "cup", "Cup #2", &["tied-0", "tied-1"], 3),
+            mark(4, "cup", "Cup #2", &["open-0"], 4),
+            mark(5, "open", "Open #1", &["other-0", "other-1"], 5),
+        ];
+        assert!(put_tourneys(&mut j, &marks).unwrap().is_empty());
+        let r = over(&tmp);
+        let of = |filter: serde_json::Value| page(&r, filter).total.unwrap();
+        let cup = |more: serde_json::Value| {
+            let mut filter = serde_json::json!({ "lobby": "series:cup" });
+            filter.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            filter
+        };
+        assert_eq!(of(cup(serde_json::json!({}))), total(4, (1, 1), (4, 4)), "TOUR-line: the series");
+        assert_eq!(of(serde_json::json!({ "lobby": "tournament" })), total(5, (2, 1), (6, 4)), "TOUR-line: all tournaments");
+        assert_eq!(of(cup(serde_json::json!({ "opponentId": "bo" }))), total(3, (0, 1), (2, 3)), "TOUR-line: an opponent");
+        assert_eq!(of(cup(serde_json::json!({ "character": "lux", "mine": true }))), total(3, (1, 1), (3, 3)), "TOUR-line: a character");
+        assert_eq!(of(cup(serde_json::json!({ "character": "lux", "mine": true, "opponentId": "bo" }))), total(2, (0, 1), (1, 2)), "TOUR-line: both");
+        for result in ["win", "loss"] {
+            let filtered = page(&r, cup(serde_json::json!({ "result": result })));
+            assert_eq!((filtered.rows.len(), filtered.total), (1, Some(total(4, (1, 1), (4, 4)))), "TOUR-line: {result} changed the total");
+        }
+        assert_eq!(of(serde_json::json!({ "lobby": "series:none" })), SetTotal::default(), "TOUR-line: nothing left");
+        let sent = serde_json::to_value(of(cup(serde_json::json!({})))).unwrap();
+        assert_eq!(sent, serde_json::json!({ "sets": 4, "won": 1, "lost": 1, "gamesWon": 4, "gamesLost": 4 }));
+    }
+
+    /// TOUR-all: the number beside All, on the first page only.
+    #[test]
+    fn tour_all_every_filter_but_the_result_changes_the_count_which_comes_with_the_first_page_only() {
+        let (tmp, mut j) = four_sets();
+        put_tourneys(&mut j, &marks()[..3]).unwrap();
+        let r = over(&tmp);
+        let sets = |filter: serde_json::Value| page(&r, filter).total.unwrap().sets;
+        assert_eq!(sets(serde_json::json!({})), 4, "TOUR-all: no filter");
+        assert_eq!(sets(serde_json::json!({ "result": "loss" })), 4, "TOUR-all: the result counted");
+        assert_eq!(["casual", "private", "tournament", "series:open"].map(|mode| sets(serde_json::json!({ "lobby": mode }))), [1, 1, 2, 1], "TOUR-all: a mode");
+        assert_eq!(sets(serde_json::json!({ "opponentId": "nobody" })), 0, "TOUR-all: an opponent");
+        let next = |before| r.history_page(before, 1, LogTime(9 * DAY), &HistoryFilter::default()).unwrap();
+        let first = next(None);
+        assert_eq!((first.total.map(|t| t.sets), next(first.next_before).total), (Some(4), None), "TOUR-all: not the whole list, or on a later page too");
+        assert_eq!(HistoryPage::rebuilding().total, None);
     }
 
     #[test]
@@ -711,6 +813,32 @@ mod tests {
         assert!(![0, first].contains(&number()));
         put_tourneys(&mut j, &[]).unwrap();
         assert_eq!(number(), 0);
+    }
+
+    #[test]
+    fn tour_stamp_each_new_value_alone_changes_the_journal_and_the_number() {
+        use crate::journal::TourneyRow;
+        let (tmp, mut j) = four_sets();
+        let r = over(&tmp);
+        let was = mark(11, "cup", "Cup #1", &P1, 20);
+        put_tourneys(&mut j, std::slice::from_ref(&was)).unwrap();
+        let first = r.shell_facts().unwrap().marks;
+        let now = [
+            ("event_id", TourneyRow { event_id: Some(1), ..was.clone() }),
+            ("tourney_id", TourneyRow { tourney_id: Some(1), ..was.clone() }),
+            ("placement", TourneyRow { placement: Some(1), ..was.clone() }),
+            ("entrants", TourneyRow { entrants: Some(1), ..was.clone() }),
+            ("place_final", TourneyRow { place_final: Some(false), ..was.clone() }),
+            ("icon", TourneyRow { icon: Some("https://images.start.gg/a.png".into()), ..was.clone() }),
+        ];
+        for (what, mark) in now {
+            let mark = [mark];
+            put_tourneys(&mut j, std::slice::from_ref(&was)).unwrap();
+            assert!(!crate::feed::has_tourneys(&j, &mark).unwrap(), "TOUR-stamp: a new {what} alone would not be written");
+            put_tourneys(&mut j, &mark).unwrap();
+            assert!(crate::feed::has_tourneys(&j, &mark).unwrap(), "TOUR-stamp: the {what} was not written");
+            assert_ne!(r.shell_facts().unwrap().marks, first, "TOUR-stamp: an open screen is not told of a new {what}");
+        }
     }
 
     #[test]

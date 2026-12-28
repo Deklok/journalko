@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HistoryRow, SetTourney } from '../lib/types';
+import type { BracketCard, HistoryRow, SetTourney } from '../lib/types';
 import type { Me } from '../web/server';
 import findSource from '../web/Find.svelte?raw';
 import { arrivalOf } from '../web/link';
+import { moved } from './clock';
 import { answer, importing, reload, YOU, type Games } from './site';
 
 const NOW = Date.UTC(2026, 11, 6, 22);
@@ -16,11 +17,15 @@ const ROWS = [
   row('a', 1),
   row('b', 2, { outcome: 'loss', games: 2 }),
   row('c', 30),
-  row('d', 31, bracket(mark(1, 'Cup', 'Grand Final'), mark(2, 'Cup', 'Grand Final Reset'))),
-  row('e', 32, bracket(mark(3, 'Open'))),
+  row('d', 31, { ...bracket(mark(1, 'Cup', 'Grand Final'), mark(2, 'Cup', 'Grand Final Reset')), score: [2, 0] }),
+  row('e', 32, { ...bracket(mark(3, 'Open')), score: [2, 0] }),
   row('f', 33, { lobbyKind: 'private', lobby: 'Private' }),
 ];
 const IDS = ROWS.map((r) => r.seriesId);
+const played = (seriesId: string, rounds: string[]) => ({ seriesId, names: ['Kairo'], faces: [], score: [2, 0], outcome: 'win', rounds });
+const card = (series: string, seriesId: string, atMs: number, rounds: string[], change: Partial<BracketCard> = {}) =>
+  ({ id: `${series} ${seriesId}`, seriesKey: series.toLowerCase(), series, tourney: `${series} #1`, side: false, label: null, atMs, icon: null, placement: 1, entrants: 8, finished: true, total: total(1, 1), sets: [played(seriesId, rounds)], ...change }) as BracketCard;
+const total = (sets: number, won = 0, lost = 0) => ({ sets, won, lost, gamesWon: 2 * won, gamesLost: 2 * lost });
 const BOTH = [{ key: 'cup', name: 'Cup' }, { key: 'open', name: 'Open' }];
 
 // A sharing player's part of the file: everything on, `sets` sets, a main team per star.
@@ -38,7 +43,7 @@ const FILE = {
   nowMs: NOW,
   shell: { player: YOU, sinceMs: NOW - 30 * HOUR, sets: 6, roster: [], series: BOTH },
   views: {
-    history_page: { rows: ROWS, nextBefore: null, banner: null, rebuilding: false },
+    history_page: { rows: ROWS, nextBefore: null, banner: null, rebuilding: false, total: null },
     set_detail: { a: 'set a', b: 'set b', c: 'set c', e: { boards: [{ lobbyKind: 'tournament', meta: 'Tournament · 3 games' }, null], tourneys: [mark(3, 'Open')] } },
     home_view: { '': 'home', 'ahri+vi': 'home with ahri+vi' },
     team_list: { '': 'teams', 'ahri+vi': 'teams with ahri+vi' },
@@ -54,10 +59,17 @@ const FILE = {
       private: { games: { all: { rivals: [{ name: 'Kairo' }], under: 0 }, top: 'top rivals in private' } },
     },
     rival_detail: { '': { 'big-opp-0001': { '30d': 'kairo 30d' } }, casual: { 'big-opp-0001': { '30d': 'kairo in casual' } } },
+    tournament_detail: {
+      cards: [
+        card('Cup', 'd', NOW - 31 * HOUR, ['Grand Final', 'Grand Final Reset']),
+        card('Open', 'e', NOW - 32 * HOUR, [''], { placement: 3 }),
+      ],
+      pages: { '': { '': { faces: ['all'] } }, cup: { '': { faces: ['cup'] } }, open: { '': { faces: ['open'] } } },
+    },
   },
   empty: {
     shell: { player: null, sinceMs: null, sets: 0, roster: [] },
-    views: Object.fromEntries(['lab_sessions_page', 'history_page', 'set_detail', 'home_view', 'team_list', 'characters_view', 'character_detail', 'rivals_view', 'rival_detail'].map((v): [string, unknown] => [v, `empty ${v}`]).concat([['training_view', { cards: 'nothing labbed', month: '0m' }]])),
+    views: Object.fromEntries(['lab_sessions_page', 'history_page', 'set_detail', 'home_view', 'team_list', 'characters_view', 'character_detail', 'rivals_view', 'rival_detail', 'tournaments_view', 'tournament_detail'].map((v): [string, unknown] => [v, `empty ${v}`]).concat([['training_view', { cards: 'nothing labbed', month: '0m' }]])),
     public: { page: { riotId: YOU }, teams: {}, sets: {} },
   },
   public: {
@@ -68,8 +80,9 @@ const FILE = {
 
 // Every view the web shows (crates/web/src/site.rs `VIEWS`), as the screens ask for it, and its answer in the file.
 const DAYS = (year: number, month: number, days: number) => ({ week: [0, 1], month: Array.from({ length: days + 1 }, (_, i) => new Date(year, month - 1, 1 + i).getTime()) });
+const entry = (name: string | null, hoursAgo: number) => ({ key: name?.toLowerCase() ?? null, name, icon: null, tournaments: 1, lastAtMs: moved(NOW - hoursAgo * HOUR), total: total(1, 1) });
 const VIEWS: [name: string, args: object, full: unknown, empty?: unknown][] = [
-  ['history_page', { before: null, filter: null }, { ...FILE.views.history_page, rows: ROWS, nextBefore: null }],
+  ['history_page', { before: null, filter: null }, { ...FILE.views.history_page, rows: ROWS, nextBefore: null, total: total(6, 2) }],
   ['set_detail', { seriesId: 'b' }, 'set b'],
   ['home_view', { window: { today: [0, 1], week: [] } }, 'home'],
   ['team_list', {}, 'teams'],
@@ -79,6 +92,8 @@ const VIEWS: [name: string, args: object, full: unknown, empty?: unknown][] = [
   ['lab_sessions_page', { before: null }, 'every session'],
   ['rivals_view', { sort: 'games', all: false, search: null }, 'top rivals by games'],
   ['rival_detail', { id: 'big-opp-0001', range: '30d' }, 'kairo 30d'],
+  ['tournaments_view', { sort: 'recent' }, { rebuilding: false, all: { ...entry(null, 31), tournaments: 2, total: total(2, 2) }, series: [entry('Cup', 31), entry('Open', 32)] }],
+  ['tournament_detail', { series: 'open', bracket: null }, { rebuilding: false, key: 'open', name: 'Open', icon: null, faces: ['open'], total: total(1, 1), split: null, best: 3, cards: [{ ...FILE.views.tournament_detail.cards[1], atMs: moved(NOW - 32 * HOUR) }] }],
   ['characters_view', { sort: 'recent', mode: 'tournament' }, 'characters in tournaments'],
   ['character_detail', { slug: 'lux', range: '7d', mode: 'series:cup' }, 'lux in the Cup'],
   ['rivals_view', { sort: 'games', all: false, search: null, mode: 'private' }, 'top rivals in private'],
@@ -264,6 +279,32 @@ describe('TRN-demo: tournament sets, from a start.gg that is connected', () => {
     expect(await modes()).toEqual(MARKED);
     for (const link of ['', 'https://start.gg/tournament/cup-1', 'two words', 'example.com/user']) expect([link, (await ask('startgg', { link })).status]).toEqual([link, 400]);
     expect((await me()).startgg?.profile).toBe('start.gg/user/0a1b2c3d');
+  });
+
+  it('TOUR-line: Not this one takes the set out of the total', async () => {
+    const totals = async () => Promise.all(['tournament', 'series:cup', 'private'].map(async (lobby) => (await ask('view/history_page', { args: { filter: { lobby } } })).body.total));
+    expect(await totals()).toEqual([total(2, 2), total(1, 1), total(1)]);
+    await me('startgg', { remove: 1 });
+    expect(await totals(), 'one of its two marks').toEqual([total(2, 2), total(1, 1), total(1)]);
+    await me('startgg', { remove: 2 });
+    expect(await totals(), 'TOUR-line: it still counts').toEqual([total(1, 1), total(0), total(2, 1)]);
+    for (const undo of [1, 2]) await me('startgg', { undo });
+  });
+
+  it('TOUR-demo: Not this one takes the tile, then its card and series; Disconnect takes them all, and a link brings them back', async () => {
+    const list = async () => (await ask('view/tournaments_view', { args: { sort: 'recent' } })).body;
+    const cup = async () => (await ask('view/tournament_detail', { args: { series: 'cup', bracket: null } })).body;
+    const before = await list();
+    await me('startgg', { remove: 1 });
+    expect((await cup()).cards[0].sets[0].rounds).toEqual(['Grand Final Reset']);
+    await me('startgg', { remove: 2 });
+    expect([await cup(), (await list()).series.map((s: { key: string }) => s.key), (await list()).all.total], 'TOUR-demo: it is still there').toEqual([null, ['open'], total(1, 1)]);
+    for (const undo of [1, 2]) await me('startgg', { undo });
+    expect(await list()).toEqual(before);
+    await me('startgg', { leave: true });
+    expect([await list(), await cup()]).toEqual([{ rebuilding: false, all: null, series: [] }, null]);
+    await me('startgg', { link: '0a1b2c3d' });
+    expect(await list()).toEqual(before);
   });
 
   it('TRN-demo: Not this one takes one mark off, the series with its last, and Undo puts it back', async () => {

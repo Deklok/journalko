@@ -71,6 +71,25 @@ pub struct BracketSet {
     pub event: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_id: Option<i64>,
+    /// The player's place in the event, so far or for good (`place_final`), and how many entered it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entrants: Option<i64>,
+    /// `None`: start.gg did not say, or the site is an older one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place_final: Option<bool>,
+    /// The address of the tournament's picture, on `PICTURES`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// Where start.gg keeps its pictures: the only place one is loaded from (`img-src` in crates/app/tauri.conf.json).
+pub const PICTURES: &str = "https://images.start.gg/";
+
+/// Whether an event is a tournament's side bracket. start.gg has no field for it: its name says it.
+pub fn is_side(event: Option<&str>) -> bool {
+    event.is_some_and(|name| name.to_lowercase().contains("redemption"))
 }
 
 /// Places in the two lists: the player's set, then the bracket set.
@@ -626,6 +645,16 @@ mod tests {
         assert_eq!(pairs(&lost, &final_and_reset(true, false), SOON), [(0, 1)], "SGG-wl-gf: the reset the player lost does not take the set");
         assert_eq!(pairs(&lost, &final_and_reset(true, false), NEXT_DAY), [(0, 1)], "SGG-wl-gf: the set changes a day later");
         assert_eq!(pairs(&lost, &final_and_reset(true, true), NEXT_DAY), [], "SGG-wl-gf: two wins took a lost set");
+    }
+
+    #[test]
+    fn tour_split_an_event_named_a_redemption_bracket_is_a_side_one_and_any_other_a_main_one() {
+        for side in ["Redemption Bracket", "REDEMPTION bracket", "2XKO redemption"] {
+            assert!(is_side(Some(side)), "TOUR-split: {side} is a main bracket");
+        }
+        for main in [Some("2XKO"), Some("Losers bracket"), Some(""), None] {
+            assert!(!is_side(main), "TOUR-split: {main:?} is a side bracket");
+        }
     }
 
     #[test]

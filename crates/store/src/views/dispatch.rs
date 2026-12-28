@@ -6,8 +6,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{
-    CharactersView, HistoryFilter, HistoryPage, HomeView, HomeWindow, LabSessionsPage, Reader, RivalsView, TrainingView,
-    TrainingWindow, LAB_PAGE,
+    CharactersView, HistoryFilter, HistoryPage, HomeView, HomeWindow, LabSessionsPage, Reader, RivalsView, TournamentDetail, TournamentsView,
+    TrainingView, TrainingWindow, LAB_PAGE,
 };
 use crate::{Result, StoreError};
 
@@ -104,6 +104,20 @@ pub fn dispatch(ctx: &ViewCtx, reader: Option<&Reader>, name: &str, args: &Value
         "rival_detail" => {
             let (id, range, mode): (String, _, Option<String>) = (args.get("id")?, args.get("range")?, args.get("mode")?);
             answer(reader.map(|r| r.rival_detail(&id, range, ctx.now, mode.as_deref())).transpose()?.flatten())
+        }
+        "tournaments_view" => {
+            let sort = args.get("sort")?;
+            answer(match reader {
+                Some(r) => r.tournaments(sort)?,
+                None => TournamentsView::rebuilding(),
+            })
+        }
+        "tournament_detail" => {
+            let (series, bracket): (Option<String>, _) = (args.get("series")?, args.get("bracket")?);
+            answer(match reader {
+                Some(r) => r.tournament_detail(series.as_deref(), bracket, ctx.now)?,
+                None => Some(TournamentDetail::rebuilding()),
+            })
         }
         _ => Err(StoreError::Other(format!("unknown view {name}"))),
     }

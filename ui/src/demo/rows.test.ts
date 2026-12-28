@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Face, HistoryRow, RivalEntry, SetDetail, Tile } from '../lib/types';
-import { matches, pageOf, rivalsFound } from './rows';
+import { filtered, matches, pageOf, rivalsFound } from './rows';
 
 const face = (slug: string): Face => ({ slug, name: slug });
 const row = (change: Partial<HistoryRow> = {}): HistoryRow => ({
@@ -26,6 +26,22 @@ describe('DEMO-filter: the store’s rules, in the page', () => {
     expect(matches(row(), { result: 'win' }, null)).toBe(true);
     expect(matches(row(), { result: 'loss' }, null)).toBe(false);
     expect(matches(row({ outcome: 'even' }), { result: 'win' }, null)).toBe(false);
+  });
+
+  it('TOUR-line TOUR-all: the total is of what the other filters leave, with a tied and an open set in neither side', () => {
+    const rows = [
+      row(),
+      row({ score: [0, 2], outcome: 'loss' }),
+      row({ score: [1, 1], outcome: 'even' }),
+      row({ score: [1, 0], outcome: 'open', live: true }),
+      row({ score: null, outcome: 'none' }),
+      row({ lobby: 'Casual', lobbyKind: 'casual' }),
+    ];
+    const total = { sets: 5, won: 1, lost: 1, gamesWon: 4, gamesLost: 4 };
+    const of = (result?: 'win' | 'loss') => filtered(rows, { lobby: 'private', result }, () => null);
+    expect(of()).toEqual({ rows: rows.slice(0, 5), total });
+    expect(of('win')).toEqual({ rows: [rows[0]], total });
+    expect(of('loss')).toEqual({ rows: [rows[1]], total });
   });
 
   it('DEMO-filter: the lobby, whatever language its word is in', () => {

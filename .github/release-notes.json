@@ -1,4 +1,8 @@
 {
+  "1.7.0": {
+    "en": "New: a Tournaments tab with your record in each series and your place in every bracket. It shows up once you connect start.gg.",
+    "es": "Nuevo: la pestaña Torneos, con tu récord en cada serie y tu lugar en cada bracket. Aparece cuando conectas tu perfil de start.gg."
+  },
   "1.6.0": {
     "en": "Tournament sets find their round sooner when your opponent has another name on start.gg. Sets reported only as a win or a loss get one too.",
     "es": "Los sets de torneo hallan su ronda antes si tu rival usa otro nombre en start.gg. Los reportados solo como victoria o derrota también."

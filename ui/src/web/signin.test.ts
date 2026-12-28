@@ -42,7 +42,7 @@ describe('RSO-card: Riot sign-in on the page', () => {
     session.session.me = null;
     await session.refresh();
     expect([session.session.me, session.session.trouble]).toEqual([{ state: 'signin' }, null]);
-    expect(both(Outside, { me: { state: 'signin' }, left: false, unknownPlayer: false, busy: false, onconnect: none })).toEqual({
+    expect(both(Outside, { me: { state: 'signin' }, left: false, notConnected: null, busy: false, onconnect: none })).toEqual({
       en: 'Sign in to JournalKO\nJournalKO doesn’t save any games until you connect.\nSign in with Riot\nFind a player',
       es: 'Entra a JournalKO\nJournalKO no guarda partidas hasta que te conectes.\nEntrar con Riot\nBuscar jugador',
     });
@@ -61,7 +61,7 @@ describe('RSO-card: Riot sign-in on the page', () => {
   it('RSO-out: Sign out on the Connect card leaves the Sign-in card, with no reload', async () => {
     const { both, Outside, session } = await riot();
     const connect: Me = { state: 'connect', riotId: 'Ana#LAN' };
-    const card = both(Outside, { me: connect, left: false, unknownPlayer: false, busy: false, onconnect: none });
+    const card = both(Outside, { me: connect, left: false, notConnected: null, busy: false, onconnect: none });
     expect(card.en.split('\n').slice(0, 2)).toEqual(['Connect your games', 'You’re signed in as Ana#LAN. Sign out']);
     expect(card.es.split('\n').slice(0, 2)).toEqual(['Conecta tus partidas', 'Entraste como Ana#LAN. Salir']);
     const site = vi.fn(async () => new Response(''));

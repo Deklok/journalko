@@ -650,7 +650,7 @@ mod tests {
     }
 
     #[test]
-    fn trn_private_a_shared_profile_and_set_are_the_same_with_and_without_marks() {
+    fn tour_public_trn_private_a_shared_profile_and_set_are_the_same_with_and_without_marks() {
         let (tmp, mut j) = three_sets();
         let shared = || -> Vec<String> {
             let mut r = reader(&tmp);
@@ -665,12 +665,21 @@ mod tests {
         let before = shared();
         let marks = ["one", "two"].map(|of| {
             let games: Vec<String> = (0..if of == "one" { 5 } else { 3 }).map(|i| format!("series-{of}-{i}")).collect();
-            crate::testdata::mark(7, "cup", "Secret Cup", &games.iter().map(String::as_str).collect::<Vec<_>>(), T)
+            crate::journal::TourneyRow {
+                event: Some("Redemption Bracket".into()),
+                event_id: Some(3),
+                tourney_id: Some(9),
+                placement: Some(1),
+                entrants: Some(58),
+                place_final: Some(true),
+                icon: Some("https://images.start.gg/a.png".into()),
+                ..crate::testdata::mark(7, "cup", "Secret Cup", &games.iter().map(String::as_str).collect::<Vec<_>>(), T)
+            }
         });
         assert!(crate::feed::put_tourneys(&mut j, &marks).unwrap().is_empty());
         let own = serde_json::to_string(&reader(&tmp).set_detail("series-one").unwrap()).unwrap();
         assert!(own.contains("Secret Cup"), "the player's own page says it");
-        assert_eq!(shared(), before);
+        assert_eq!(shared(), before, "TOUR-public: the shared profile says something of a bracket set");
     }
 
     #[test]

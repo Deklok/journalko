@@ -158,7 +158,8 @@ async fn carry(host: &impl Host, moving: &Moving) -> Result<()> {
 /// `startgg_rule` too: without it the new journal looks at start.gg at once, for a player nothing is collected for yet.
 const NOTES_THAT_MOVE: [&str; 6] = ["main_team", "startgg_user", "startgg_player", "startgg_link", APP_HAS_IT, "startgg_rule"];
 /// `journal_store::marks::TABLE`'s columns: a column added there and not here would not move.
-pub(crate) const TOURNEY_COLUMNS: &str = "bracket_set, removed_at, games, series_key, series_name, tourney, round, url, at, event, event_id";
+pub(crate) const TOURNEY_COLUMNS: &str = "bracket_set, removed_at, games, series_key, series_name, tourney, round, url, at, event, event_id, \
+  tourney_id, placement, entrants, place_final, icon";
 
 /// `journal_store::merges::TABLE`'s columns, as `TOURNEY_COLUMNS` is the marks'.
 pub(crate) const MERGE_COLUMNS: &str = "at, kind, by, groups, sent";

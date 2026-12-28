@@ -4,12 +4,14 @@ mod common;
 
 use common::{fixture_data_dir, fixtures_home_window, fixtures_training_window, DAY, FIXTURE_SELF, NOV_1, SUNDAY};
 use journal_core::ids::LogTime;
+use journal_store::feed::put_tourneys;
+use journal_store::journal::{Journal, TourneyRow};
 use journal_store::paths::DataDir;
 use journal_store::rebuild::rebuild;
 use journal_store::state::StateDb;
 use journal_store::views::{
-    dispatch, CharSort, HistoryFilter, HistoryPage, HomeView, Range, Reader, ResultFilter, RivalSort, TrainingView, ViewCtx,
-    LAB_PAGE,
+    dispatch, CharSort, HistoryFilter, HistoryPage, HomeView, Range, Reader, ResultFilter, RivalSort, TourneySort, TrainingView,
+    ViewCtx, LAB_PAGE,
 };
 use serde_json::{json, to_value, Value};
 
@@ -22,7 +24,12 @@ fn fixture_reader(data: &DataDir) -> Reader {
     let mut state = StateDb::open(&data.state_db()).unwrap();
     state.add_identity(FIXTURE_SELF, LogTime(0)).unwrap();
     drop(rebuild(data, &state).unwrap());
-    Reader::open(&data.journal_db()).unwrap().unwrap()
+    let reader = Reader::open(&data.journal_db()).unwrap().unwrap();
+    // The newest set was a bracket set.
+    let games = reader.grouped_sets().unwrap()[0].games.iter().map(|game| game.id.clone()).collect();
+    let mark = TourneyRow { bracket_set: 1, games, series_key: "cup".into(), series_name: "Cup".into(), tourney: "Cup #1".into(), ..TourneyRow::default() };
+    assert!(put_tourneys(&mut Journal::open(&data.journal_db()).unwrap().unwrap(), &[mark]).unwrap().is_empty());
+    reader
 }
 
 fn ask(reader: Option<&Reader>, name: &str, args: &Value) -> Result<Value, String> {
@@ -79,6 +86,13 @@ fn every_view(r: &Reader) -> Vec<(&'static str, Value, Value)> {
             json!({ "id": rival, "range": "all", "mode": "private" }),
             to_value(r.rival_detail(&rival, Range::All, NOW, Some("private")).unwrap()).unwrap(),
         ),
+        ("tournaments_view", json!({ "sort": "recent" }), to_value(r.tournaments(TourneySort::Recent).unwrap()).unwrap()),
+        (
+            "tournament_detail",
+            json!({ "series": "cup", "bracket": null }),
+            to_value(r.tournament_detail(Some("cup"), None, NOW).unwrap()).unwrap(),
+        ),
+        ("tournament_detail", json!({ "series": null, "bracket": "main" }), to_value(r.tournament_detail(None, None, NOW).unwrap()).unwrap()),
     ]
 }
 
@@ -112,6 +126,8 @@ fn one_dispatch_with_no_journal_every_view_is_empty() {
             }
             "lab_sessions_page" => assert_eq!(empty, json!({ "rows": [], "nextBefore": null })),
             "rivals_view" => assert_eq!(empty, json!({ "rivals": [], "under": 0 })),
+            "tournaments_view" => assert_eq!(empty, json!({ "rebuilding": true, "all": null, "series": [] }), "TOUR-empty"),
+            "tournament_detail" => assert_eq!((&empty["rebuilding"], &empty["cards"], &empty["key"]), (&json!(true), &json!([]), &Value::Null), "TOUR-empty"),
             "set_detail" | "character_detail" | "rival_detail" => assert_eq!(empty, Value::Null),
             other => panic!("{other} has no empty shape here"),
         }
@@ -127,6 +143,8 @@ fn one_dispatch_an_unknown_view_or_a_bad_argument_is_an_error() {
         ("rivals_view", json!({ "sort": "name", "all": false }), "sort"),
         ("rivals_view", json!({ "sort": "games" }), "all"),
         ("set_detail", json!({ "series_id": "x" }), "seriesId"),
+        ("tournaments_view", json!({ "sort": "games" }), "sort"),
+        ("tournament_detail", json!({ "series": null, "bracket": "redemption" }), "bracket"),
         ("history_page", json!({ "before": "yesterday" }), "before"),
     ] {
         let error = ask(None, name, &args).unwrap_err();

@@ -3,6 +3,7 @@
 import { journalChanged } from '../lib/api';
 import { language } from '../lib/i18n/lang.svelte';
 import { latest } from '../lib/latest';
+import { connected } from '../lib/tournaments.svelte';
 import { training } from '../lib/training.svelte';
 import type { ShellView } from '../lib/types';
 import { LOGIN } from './login';
@@ -13,8 +14,8 @@ export const session = $state({
   trouble: null as Trouble | null,
   // Their games were deleted just now, on this page.
   left: false,
-  // Riot has no player with the invite's Riot ID.
-  unknownPlayer: false,
+  // Why connecting was refused: Riot has no player with the Riot ID, or another login has that player.
+  notConnected: null as null | 'unknown' | 'taken',
   // The link sent last leads to no start.gg profile.
   startggFailed: false,
   // When the site was last asked, for what says "5 min ago".
@@ -31,6 +32,7 @@ function take(me: Me) {
   const moved = session.trouble !== null || mark(before) !== mark(me);
   session.me = me;
   training.there = me.state === 'ready' && me.training;
+  connected(me.state === 'ready' ? me.startgg : null);
   session.trouble = null;
   if (before !== null && moved) journalChanged();
 }
@@ -71,7 +73,7 @@ export async function refresh(): Promise<void> {
 // Presses one of the page's buttons. Whether the site did it.
 export async function press(button: 'connect' | 'share' | 'choices' | 'import' | 'pause' | 'continue' | 'disconnect' | 'pc-unlink' | 'startgg' | 'merge', says: object = {}): Promise<boolean> {
   const wanted = answers.start();
-  session.unknownPlayer = false;
+  session.notConnected = null;
   session.startggFailed = false;
   pressing = true;
   try {
@@ -83,7 +85,7 @@ export async function press(button: 'connect' | 'share' | 'choices' | 'import' |
     failed(e);
     if (e instanceof Failed && e.why === 'refused') {
       if (button === 'startgg') session.startggFailed = true;
-      if (button === 'connect') session.unknownPlayer = true;
+      if (button === 'connect') session.notConnected = e.status === 409 ? 'taken' : 'unknown';
       else await refresh();
     }
     return false;

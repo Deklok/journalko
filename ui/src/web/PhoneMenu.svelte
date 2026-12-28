@@ -7,6 +7,7 @@
   const ICONS: Record<Tab, string> = {
     home: 'M3 11 12 3l9 8v10h-6v-6H9v6H3z',
     history: 'M4 5h16v3H4zm0 6h16v3H4zm0 6h16v3H4z',
+    tournaments: 'M6 2h12v3h4v3c0 3-2 5-5 5.500A6 6 0 0 1 13.500 16v3H18v3H6v-3h4.500v-3A6 6 0 0 1 7 13.500C4 13 2 11 2 8V5h4zm0 6H4.500c.1 1 .7 1.900 1.500 2.300zm12 0v2.300c.8-.4 1.400-1.300 1.500-2.300z',
     characters: 'M12 3a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zM4 21c0-5 4-7 8-7s8 2 8 7z',
     training: 'M2 9h3V6h3v5h8V6h3v3h3v6h-3v3h-3v-5H8v5H5v-3H2z',
     rivals: 'M4 3l8 8 8-8v4l-6 6 6 6v2h-3l-5-5-5 5H4v-2l6-6-6-6z',
@@ -41,7 +42,7 @@
     padding: 9px 0 12px;
     cursor: pointer;
     color: var(--dim);
-    /* Six labels in 360 px: Windows' own display font is too wide for that. */
+    /* Seven labels in 360 px: Windows' own display font is too wide for that. */
     font: 700 12px 'Barlow Condensed', var(--disp);
     letter-spacing: 0;
     text-transform: uppercase;

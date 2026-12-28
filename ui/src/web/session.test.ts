@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import appSource from '../App.svelte?raw';
 import * as api from '../lib/api';
 import { language } from '../lib/i18n/lang.svelte';
+import { tournaments } from '../lib/tournaments.svelte';
 import type { Me } from './server';
 import { ask, press, refresh, session, shellView, view } from './session.svelte';
 
@@ -23,7 +24,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', site);
   vi.stubGlobal('window', {});
   site.mockReset();
-  Object.assign(session, { me: ready(), trouble: null, left: false, unknownPlayer: false });
+  Object.assign(session, { me: ready(), trouble: null, left: false, notConnected: null });
   changed = 0;
   off = api.onJournalChanged(() => changed++);
 });
@@ -77,11 +78,16 @@ describe('WEB-session: what a failed request means', () => {
     expect(site.mock.calls[0]).toEqual(['/api/me', expect.objectContaining({ method: 'GET', redirect: 'manual' })]);
   });
 
-  it('WEB-session: a Riot ID nobody has is not an outage', async () => {
+  it('WEB-session, WEB-taken: a Riot ID nobody has, or someone else connected, is not an outage', async () => {
     session.me = { state: 'connect', email: 'a@b.c', riotId: 'A#B' };
-    status(404);
+    for (const [code, why] of [[404, 'unknown'], [409, 'taken']] as const) {
+      status(code);
+      await press('connect');
+      expect([code, session.notConnected, session.trouble]).toEqual([code, why, null]);
+    }
+    says(ready());
     await press('connect');
-    expect([session.unknownPlayer, session.trouble]).toEqual([true, null]);
+    expect(session.notConnected).toBe(null);
   });
 
   it('SGG-link: a link that is no profile is not an outage either', async () => {
@@ -92,6 +98,19 @@ describe('WEB-session: what a failed request means', () => {
     says(ready({ startgg: { profile: 'start.gg/user/a', sets: 0, tourneys: 0, looking: true, trouble: false } }));
     expect(await press('startgg', { link: 'a' })).toBe(true);
     expect(session.startggFailed).toBe(false);
+  });
+
+  it('TOUR-tab TOUR-empty: the tab follows every answer, also one with nothing new in the journal', async () => {
+    const startgg = { profile: 'start.gg/user/a', sets: 0, tourneys: 0, looking: true, trouble: false };
+    const after = async (change: object) => {
+      says(ready(change));
+      await refresh();
+      return { ...tournaments };
+    };
+    expect(await after({ startgg })).toEqual({ there: true, looking: true, trouble: false });
+    expect(await after({ startgg: { ...startgg, looking: false, trouble: true } }), 'TOUR-empty: the same rev').toEqual({ there: true, looking: false, trouble: true });
+    expect(await after({ startgg: null })).toEqual({ there: false, looking: false, trouble: false });
+    expect(changed).toBe(0);
   });
 
   it('PUB-search: nobody there is an answer, not a failure', async () => {

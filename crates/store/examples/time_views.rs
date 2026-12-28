@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use journal_core::ids::LogTime;
-use journal_store::views::{CharSort, HistoryFilter, HomeWindow, Range, Reader, RivalSort, TrainingWindow, LAB_PAGE};
+use journal_store::views::{CharSort, HistoryFilter, HomeWindow, Range, Reader, RivalSort, TourneySort, TrainingWindow, LAB_PAGE};
 
 const RUNS: usize = 20;
 const DAY: i64 = 86_400_000;
@@ -103,6 +103,14 @@ fn time_account(path: &Path, cold: bool, account: &str, mode: Option<&str>) -> u
             })));
         }
     }
+    for (name, sort) in [("recent", TourneySort::Recent), ("winrate", TourneySort::Winrate)] {
+        all.push(worst(&format!("tournaments ({name})"), || run(&mut |r| {
+            r.tournaments(sort).unwrap();
+        })));
+    }
+    all.push(worst("tournament_detail (all of them)", || run(&mut |r| {
+        r.tournament_detail(None, None, now).unwrap();
+    })));
     let training_window = TrainingWindow { week: (monday, monday + 7 * DAY), month: (0..=30).map(|i| today - 29 * DAY + i * DAY).collect() };
     for (name, range) in [("7d", Range::Days7), ("30d", Range::Days30), ("all", Range::All)] {
         all.push(worst(&format!("training ({name})"), || run(&mut |r| {

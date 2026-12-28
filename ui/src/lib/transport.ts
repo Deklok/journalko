@@ -23,8 +23,8 @@ export async function view<T>(name: string, args: Record<string, unknown>): Prom
 
 // What this build has besides the views. `desktop`: what only a program on the PC knows, such as whether
 // the game is running.
-export type Caps = { training: boolean; updater: boolean; profile: boolean; desktop: boolean };
+export type Caps = { training: boolean; tournaments: boolean; updater: boolean; profile: boolean; desktop: boolean };
 
-export function caps(web = WEB, training = !web): Caps {
-  return { training, updater: !web, profile: web, desktop: !web };
+export function caps(web = WEB, training = !web, tournaments = false): Caps {
+  return { training, tournaments, updater: !web, profile: web, desktop: !web };
 }

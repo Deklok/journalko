@@ -23,6 +23,7 @@
     roster: Face[];
     series?: SeriesName[];
     onconnect?: () => void;
+    // How many sets the other filters leave.
     total: number | null;
   } = $props();
 

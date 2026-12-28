@@ -1,6 +1,8 @@
 //! Builds a data folder with a rebuilt journal from the recorded fixtures, for measuring the window on a
-//! journal with content: `cargo run -p journal-store --example fill_data_dir -- <empty folder> [--lang en|es]`.
-//! `--lang` stores the app's language in `state.db`.
+//! journal with content: `cargo run -p journal-store --example fill_data_dir -- <empty folder> [--lang en|es]
+//! [--startgg [--icon <address>]]`.
+//! `--lang` stores the app's language in `state.db`; `--startgg` connects a start.gg profile, with `--icon` as every
+//! tournament's picture.
 //! The fixtures hold fake player ids only; the names are made up.
 
 #[path = "../tests/common/mod.rs"]
@@ -66,6 +68,9 @@ fn main() {
     drop(rebuild(&data, &state).unwrap());
     brackets::mark(&data);
     drop(state);
+    if std::env::args().any(|a| a == "--startgg") {
+        brackets::connect(&data, std::env::args().skip_while(|a| a != "--icon").nth(1).as_deref());
+    }
 
     copy_all(tmp.path(), Path::new(&out));
     eprintln!("{} games filled into {out}", per_game.len());

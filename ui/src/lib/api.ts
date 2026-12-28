@@ -5,6 +5,7 @@ import { WEB, inApp, noApp, view } from './transport';
 import { localDays, trainingWindow } from './when';
 import type {
   AboutInfo,
+  Bracket,
   CharacterDetail,
   CharactersView,
   CharSort,
@@ -23,6 +24,9 @@ import type {
   StartggInfo,
   StartupView,
   TeamRow,
+  TournamentDetail,
+  TournamentsView,
+  TourneySort,
   TrainingView,
 } from './types';
 
@@ -299,4 +303,13 @@ function onEvent<T>(name: string, cb: (payload?: T) => void): () => void {
     stopped = true;
     off?.();
   };
+}
+
+export function tournamentsView(sort: TourneySort): Promise<TournamentsView> {
+  return view('tournaments_view', { account, sort });
+}
+
+// `series`: null for all of them.
+export function tournamentDetail(series: string | null, bracket: Bracket | null): Promise<TournamentDetail | null> {
+  return view('tournament_detail', { account, series, bracket });
 }

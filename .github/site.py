@@ -9,6 +9,7 @@ JournalKO-setup.exe for the page's button), SHA256SUMS.txt, _headers and robots.
 site --from-live rebuilds that folder around the live release, so a page-only deploy carries the
 release byte for byte. verify refuses a folder that would stop updates. Every answer from the
 live site that is not a 200, or is an HTML page, is a failure.
+live-installer keeps the live version's installer, for the install test to update from.
 page writes only the page and its pictures, for the web version's own site. login prints how that site signs
 people in (LOGIN in crates/web/wrangler.toml); pick keeps, in another page of it, the words of that way only, as
 the page itself does.
@@ -370,6 +371,18 @@ def build_from_live(base, out_dir, get=fetch, shots_dir=None, page_dir=PAGE_DIR)
     return write_site(out_dir, version, latest, exe, installer, signature, shots_dir, page_dir)
 
 
+def live_installer(conf, out_dir, get=fetch):
+    """Writes the live version's installer under its own name in out_dir; returns that version."""
+    version, _, exe, installer, _ = read_live(site_url(conf), get)
+    # The installer refuses to put an older version over a newer one, on a message box nobody would close.
+    if is_newer(version, conf["version"]):
+        raise FeedError("the live version %s is newer than %s" % (version, conf["version"]))
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, exe), "wb") as f:
+        f.write(installer)
+    return version
+
+
 def verify(out_dir):
     """Refuses a folder that would stop updates or show the wrong page; returns its version."""
     missing = [n for n in SITE_FILES if not os.path.isfile(os.path.join(out_dir, n))]
@@ -452,6 +465,9 @@ def main(argv=None):
     cl = sub.add_parser("check-live")
     cl.add_argument("--conf", required=True)
     cl.add_argument("--version", required=True)
+    li = sub.add_parser("live-installer")
+    li.add_argument("--conf", required=True)
+    li.add_argument("--out", required=True)
     pv = sub.add_parser("preview")
     pv.add_argument("--conf", required=True)
     pv.add_argument("--version", required=True)
@@ -486,6 +502,8 @@ def main(argv=None):
             live_unchanged(a.url.rstrip("/"), a.dir)
         elif a.cmd == "check-live":
             check_live(site_url(_load_conf(a.conf)), a.version)
+        elif a.cmd == "live-installer":
+            print("version=" + live_installer(_load_conf(a.conf), a.out))
         elif a.cmd == "login":
             print(read_login())
         elif a.cmd == "pick":

@@ -4,10 +4,13 @@ import samples from './samples.json';
 import recorded from './views.json';
 import recordedEs from './views.es.json';
 import { language } from '../lib/i18n/lang.svelte';
-import { matches } from '../demo/rows';
+import { filtered, totalOf } from '../demo/rows';
+import { detailOf as tourneyDetailOf, listOf } from '../demo/tourneys';
 import type {
   AboutInfo,
   AccountRow,
+  Bracket,
+  BracketCard,
   CharacterDetail,
   CharactersView,
   CharSort,
@@ -31,6 +34,9 @@ import type {
   StartupView,
   TeamRow,
   TeamVsRow,
+  TournamentDetail,
+  TournamentsView,
+  TourneySort,
   TrainingView,
   TrainingWindow, DayTotals } from '../lib/types';
 
@@ -59,11 +65,45 @@ function detailOf(seriesId: string): SetDetail | null {
 }
 
 export async function historyPage(before?: number, filter: HistoryFilter = {}): Promise<HistoryPage> {
-  const pool = allRows().filter((r) => matches(r, filter, detailOf(r.seriesId)));
+  const { rows: pool, total } = filtered(allRows(), filter, (r) => detailOf(r.seriesId));
   // The two lists are each newest first, so a cut by start time keeps their order.
   const rows = (before === undefined ? pool : pool.filter((r) => r.startedAtMs < before)).slice(0, PAGE);
   const more = rows.length === PAGE && pool.some((r) => r.startedAtMs < rows[rows.length - 1].startedAtMs);
-  return { ...own.history, rows, nextBefore: more ? rows[rows.length - 1].startedAtMs : null };
+  return { ...own.history, rows, nextBefore: more ? rows[rows.length - 1].startedAtMs : null, total: before === undefined ? total : null };
+}
+
+// Every set but the live one, five to a bracket, in three made-up series; none unless `#startgg=on`.
+function brackets(): BracketCard[] {
+  if (!startggInfo().startgg?.sets) return [];
+  const rows = allRows().filter((row) => !row.live && row.score);
+  const names = ['Teapot Open', 'Midnight Ladle', 'A Series With a Much Longer Name'];
+  return Array.from({ length: Math.ceil(rows.length / 5) }, (_, i) => {
+    const sets = rows.slice(i * 5, i * 5 + 5).reverse();
+    const [series, edition, side] = [names[(i >> 1) % 3], 90 - i, i % 6 === 0];
+    return {
+      id: `event ${i}`,
+      seriesKey: series.toLowerCase(),
+      series,
+      tourney: i % 6 === 3 ? series : `${series} #${side ? edition - 1 : edition}`,
+      side,
+      label: side ? { kind: 'side' } : i % 6 === 1 ? { kind: 'main' } : null,
+      atMs: sets[sets.length - 1].startedAtMs,
+      icon: null,
+      placement: i === 7 ? null : ((i * 7) % 33) + 2,
+      entrants: 58,
+      finished: i !== 1,
+      total: totalOf(sets),
+      sets: sets.map((row, n) => ({ seriesId: row.seriesId, names: row.theirNames, faces: row.theirFaces, score: row.score, outcome: row.outcome, rounds: n === 4 ? ['Grand Final', 'Grand Final Reset'] : [`Winners Round ${n + 1}`] })),
+    };
+  });
+}
+
+export async function tournamentsView(sort: TourneySort): Promise<TournamentsView> {
+  return listOf(brackets(), sort);
+}
+
+export async function tournamentDetail(series: string | null, bracket: Bracket | null): Promise<TournamentDetail | null> {
+  return tourneyDetailOf(brackets(), series, bracket, duo('ahri', 'ekko'));
 }
 
 let noticeGone = false;
@@ -94,6 +134,7 @@ export async function shellView(account?: string | null): Promise<ShellView> {
     status: language.current === 'es' ? 'Esperando' : 'Watching',
     statusKind: 'watching',
     startggToConnect: startggInfo().startgg === null,
+    startgg: startggInfo().startgg,
     // The preview is not a placed copy; `#notice=1` shows the first-start notice anyway.
     firstStartNotice: typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('notice') === '1' && !noticeGone,
     pastGames: mockPastGames(),
@@ -488,6 +529,10 @@ export async function view<T>(name: string, args: Record<string, unknown>): Prom
       return (await rivalsView(a.sort, a.all, a.search ?? undefined)) as T;
     case 'rival_detail':
       return (await rivalDetail(a.id, a.range)) as T;
+    case 'tournaments_view':
+      return (await tournamentsView(a.sort)) as T;
+    case 'tournament_detail':
+      return (await tournamentDetail(a.series, a.bracket)) as T;
     default:
       throw new Error(`unknown view ${name}`);
   }

@@ -1,7 +1,7 @@
 // History's filters and Rivals' search, by the store's own rules (crates/store/src/views/read.rs `FILTER`,
 // rivals.rs `rivals`), for a page that holds the whole list: the demo, and the browser preview.
 import { isTournament, tourneysIn } from '../lib/tourneys';
-import type { HistoryFilter, HistoryRow, RivalEntry, SetDetail } from '../lib/types';
+import type { HistoryFilter, HistoryRow, RivalEntry, SetDetail, SetTotal } from '../lib/types';
 
 const given = (text?: string) => text?.trim().toLowerCase() || undefined;
 // Names are listed without their tag: a whole Riot ID finds its name.
@@ -22,6 +22,25 @@ export function matches(row: HistoryRow, f: HistoryFilter, detail: SetDetail | n
     if (!played.some((face) => face.slug === f.character)) return false;
   }
   return true;
+}
+
+// A set is won or lost once it is over (`TOTAL` in read.rs).
+export function totalOf(rows: Pick<HistoryRow, 'score' | 'live'>[]): SetTotal {
+  const total = { sets: rows.length, won: 0, lost: 0, gamesWon: 0, gamesLost: 0 };
+  for (const { score, live } of rows) {
+    const [won, lost] = score ?? [0, 0];
+    total.gamesWon += won;
+    total.gamesLost += lost;
+    if (!live && won > lost) total.won++;
+    if (!live && lost > won) total.lost++;
+  }
+  return total;
+}
+
+// History's first page says the total of what the other filters leave.
+export function filtered(rows: HistoryRow[], filter: HistoryFilter, detailOf: (row: HistoryRow) => SetDetail | null): { rows: HistoryRow[]; total: SetTotal } {
+  const left = rows.filter((row) => matches(row, { ...filter, result: undefined }, detailOf(row)));
+  return { rows: left.filter((row) => matches(row, { result: filter.result }, null)), total: totalOf(left) };
 }
 
 // Newest first, `size` at a time, from before `before`.

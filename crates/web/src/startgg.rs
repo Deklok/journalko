@@ -1,6 +1,6 @@
 //! What is asked of start.gg, and what its answers mean.
 
-use journal_core::tourney::{folded, series_of, BracketSet, Theirs, ONLY_A_WINNER};
+use journal_core::tourney::{folded, series_of, BracketSet, Theirs, ONLY_A_WINNER, PICTURES};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -56,8 +56,9 @@ pub async fn sets_since(host: &impl Host, kind: Kind, player: i64, since_s: i64,
 const SETS_QUERY: &str = "query($player: ID!, $since: Timestamp, $page: Int) { player(id: $player) { \
     sets(page: $page, perPage: 12, filters: { updatedAfter: $since, state: [3] }) { pageInfo { totalPages } \
     nodes { id winnerId startedAt completedAt fullRoundText round phaseGroup { id } \
-    slots { entrant { id participants { gamerTag player { id } connectedAccounts } } standing { stats { score { value } } } } \
-    event { id name slug videogame { id } tournament { id name } } } } } }";
+    slots { entrant { id participants { gamerTag player { id } connectedAccounts } standing { placement isFinal } } \
+    standing { stats { score { value } } } } \
+    event { id name slug state numEntrants videogame { id } tournament { id name images { type url } } } } } } }";
 
 /// An answer's `data`, when it is one.
 pub fn data(body: &str) -> Result<Value, Said> {
@@ -106,8 +107,13 @@ fn bracket_set(node: Node, player: i64) -> Option<BracketSet> {
         phase_group: node.phase_group.as_ref().and_then(|group| group["id"].as_i64()),
         winner,
     };
+    let (placement, place_final) = own.placed(event.state.as_ref());
     Some(BracketSet {
         set,
+        placement,
+        entrants: event.num_entrants.as_ref().and_then(Value::as_i64).filter(|n| *n >= 1),
+        place_final,
+        icon: event.tournament.images.as_ref().and_then(icon),
         series: series_of(&event.tournament.name),
         tourney: event.tournament.name,
         round: node.full_round_text.unwrap_or_default(),
@@ -115,6 +121,15 @@ fn bracket_set(node: Node, player: i64) -> Option<BracketSet> {
         event: event.name,
         event_id: event.id.as_ref().and_then(Value::as_i64),
     })
+}
+
+/// The tournament's own picture, or its banner.
+fn icon(images: &Value) -> Option<String> {
+    let of = |kind: &str| {
+        let mut urls = images.as_array()?.iter().filter(|image| image["type"] == kind).filter_map(|image| image["url"].as_str());
+        urls.find(|url| url.starts_with(PICTURES)).map(str::to_string)
+    };
+    of("profile").or_else(|| of("banner"))
 }
 
 /// A set reported as a win or a loss: neither side has a score written, and start.gg names one of them the winner.
@@ -157,10 +172,13 @@ struct Node {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Event {
     id: Option<Value>,
     name: Option<String>,
     slug: String,
+    state: Option<Value>,
+    num_entrants: Option<Value>,
     videogame: Numbered,
     tournament: Tournament,
 }
@@ -174,6 +192,7 @@ struct Numbered {
 struct Tournament {
     id: i64,
     name: String,
+    images: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -186,6 +205,8 @@ struct Slot {
 struct Entrant {
     id: Option<Value>,
     participants: Vec<Person>,
+    /// Its place in the event. A slot's `standing` is another thing: its score in the set.
+    standing: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -199,6 +220,16 @@ struct Person {
 impl Slot {
     fn people(&self) -> impl Iterator<Item = &Person> {
         self.entrant.iter().flat_map(|entrant| &entrant.participants)
+    }
+
+    /// Its place in the event, and whether that is for good. An event that is over (`event_state`) can leave `isFinal` false.
+    fn placed(&self, event_state: Option<&Value>) -> (Option<i64>, Option<bool>) {
+        let standing = self.entrant.as_ref().and_then(|entrant| entrant.standing.as_ref());
+        let is_final = standing.and_then(|standing| standing["isFinal"].as_bool());
+        let state = event_state.and_then(Value::as_str);
+        let known = is_final.is_some() || state.is_some();
+        let placement = standing.and_then(|standing| standing["placement"].as_i64()).filter(|place| *place >= 1);
+        (placement, known.then_some(is_final == Some(true) || state == Some("COMPLETED")))
     }
 
     /// The games this side won. Below 0 is how start.gg writes a disqualification.
@@ -275,6 +306,70 @@ mod tests {
         assert_eq!((old.set.round_no, old.set.phase_group, old.event, old.event_id), (None, None, None, None), "BRK-event: a missing field is not None");
         for field in ["event { id name", "round", "phaseGroup { id }"] {
             assert!(SETS_QUERY.contains(field), "BRK-event: the query does not ask for {field}");
+        }
+    }
+
+    /// A set whose player came 2nd of 8 in an event that is over, and whose opponent came 5th.
+    fn placed(change: impl FnOnce(&mut Value)) -> Value {
+        node(|n| {
+            n["slots"][1]["entrant"]["standing"] = json!({ "placement": 2, "isFinal": false });
+            n["slots"][0]["entrant"]["standing"] = json!({ "placement": 5, "isFinal": true });
+            n["event"]["state"] = json!("COMPLETED");
+            n["event"]["numEntrants"] = json!(8);
+            n["event"]["tournament"]["images"] = json!([
+                { "type": "banner", "url": "https://images.start.gg/images/tournament/70/image-b.png" },
+                { "type": "profile", "url": "https://images.start.gg/images/tournament/70/image-a.png" },
+            ]);
+            change(n);
+        })
+    }
+
+    #[test]
+    fn tour_read_the_placement_the_entrants_whether_it_is_final_and_the_picture() {
+        let read = |change: &dyn Fn(&mut Value)| {
+            let set = read(vec![placed(change)]).pop().expect("TOUR-read: an odd field dropped the set");
+            (set.placement, set.entrants, set.place_final, set.icon.map(|icon| icon.replace("https://images.start.gg/images/tournament/70/image-", "")))
+        };
+        let a = || Some("a.png".to_string());
+        assert_eq!(read(&|_| ()), (Some(2), Some(8), Some(true), a()), "TOUR-read: not the player's own standing, or an event that is over is not final");
+        let own = |standing: Value| read(&move |n| {
+            n["slots"][1]["entrant"]["standing"] = standing.clone();
+            n["event"]["state"] = json!("ACTIVE");
+        });
+        assert_eq!(own(json!({ "placement": 9, "isFinal": false })), (Some(9), Some(8), Some(false), a()), "TOUR-read: so far");
+        assert_eq!(own(json!({ "placement": 9, "isFinal": true })), (Some(9), Some(8), Some(true), a()), "TOUR-read: final before the event is over");
+        assert_eq!(own(Value::Null), (None, Some(8), Some(false), a()), "TOUR-read: no standing yet");
+        for placement in [json!(0), json!("9"), json!(null), json!([1])] {
+            assert_eq!(own(json!({ "placement": placement, "isFinal": false })).0, None, "TOUR-read: {placement} is no placement");
+        }
+        assert_eq!(own(json!("odd")), (None, Some(8), Some(false), a()));
+        let nobody_says = read(&|n| {
+            n["slots"][1]["entrant"]["standing"] = json!({ "placement": 9, "isFinal": "no" });
+            n["event"]["state"] = json!(3);
+            n["event"]["numEntrants"] = json!("8");
+        });
+        assert_eq!(nobody_says, (Some(9), None, None, a()), "TOUR-read: nobody said whether it is final");
+        let images = |images: Value| read(&move |n| n["event"]["tournament"]["images"] = images.clone()).3;
+        let picture = |kind: &str, url: &str| json!({ "type": kind, "url": url });
+        let banner = picture("banner", "https://images.start.gg/images/tournament/70/image-b.png");
+        assert_eq!(images(json!([banner])), Some("b.png".into()), "TOUR-read: the banner does not stand in");
+        for other_host in ["https://example.com/a.png", "https://images.start.gg.example.com/a.png", "http://images.start.gg/a.png"] {
+            assert_eq!(images(json!([picture("profile", other_host), banner])), Some("b.png".into()), "TOUR-read: a picture of {other_host}");
+            assert_eq!(images(json!([picture("profile", other_host)])), None, "TOUR-read: a picture of {other_host}");
+        }
+        for odd in [json!([]), json!(null), json!({}), json!(["x"]), json!([picture("other", "https://images.start.gg/images/x.png")])] {
+            assert_eq!(images(odd.clone()), None, "TOUR-read: {odd}");
+        }
+        for field in ["connectedAccounts } standing { placement isFinal }", "state numEntrants", "images { type url }"] {
+            assert!(SETS_QUERY.contains(field), "TOUR-read: the query does not ask for {field}");
+        }
+    }
+
+    #[test]
+    fn tour_read_an_answer_without_them_sends_what_it_sent_before() {
+        let sent = json!(read(vec![node(|_| ())])[0]);
+        for field in ["placement", "entrants", "place_final", "icon"] {
+            assert_eq!(sent.get(field), None, "TOUR-read: {field} is sent without a value");
         }
     }
 

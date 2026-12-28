@@ -226,7 +226,9 @@ impl StateDb {
         conn.execute_batch(marks::TABLE)?;
         conn.execute_batch(merges::TABLE)?;
         add_columns(&mut conn, REGION_COLUMN_EXISTS, ADD_REGION_COLUMN)?;
-        add_columns(&mut conn, marks::EVENT_COLUMNS_EXIST, marks::ADD_EVENT_COLUMNS)?;
+        for (exist, add) in marks::COLUMN_STEPS {
+            add_columns(&mut conn, exist, add)?;
+        }
         Ok(StateDb { conn })
     }
 
@@ -772,24 +774,28 @@ mod tests {
         assert_eq!(db.all_jobs().unwrap().len(), 2);
     }
 
-    /// BRK-event: a `web_tourney` made before the event columns gets them at open and keeps its marks.
+    /// BRK-event, TOUR-carry: a `web_tourney` made before the event columns, and one made before the placement, get what they
+    /// lack at one open, in the order a new one has, and keep their marks.
     #[test]
-    fn brk_event_an_older_web_tourney_gains_the_event_columns_at_open() {
-        let (dir, db) = open_tmp();
-        db.conn
-            .execute_batch(
+    fn tour_carry_brk_event_an_older_web_tourney_gains_every_column_at_open() {
+        let columns = |db: &StateDb| -> String { db.conn.query_row("SELECT group_concat(name) FROM pragma_table_info('web_tourney')", [], |r| r.get(0)).unwrap() };
+        for events in ["", ", event TEXT, event_id INTEGER"] {
+            let (dir, db) = open_tmp();
+            let new = columns(&db);
+            let old = format!(
                 "DROP TABLE web_tourney; CREATE TABLE web_tourney(bracket_set INTEGER PRIMARY KEY, removed_at INTEGER, games TEXT, \
-                 series_key TEXT, series_name TEXT, tourney TEXT, round TEXT, url TEXT, at INTEGER); \
-                 INSERT INTO web_tourney(bracket_set, games) VALUES (7, '[]');",
-            )
-            .unwrap();
-        drop(db);
-        let db = StateDb::open(&dir.path().join("state.db")).unwrap();
-        let row: (i64, Option<String>, Option<i64>) =
-            db.conn.query_row("SELECT bracket_set, event, event_id FROM web_tourney", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
-        assert_eq!(row, (7, None, None), "BRK-event: the event columns were not added at open");
-        drop(db);
-        StateDb::open(&dir.path().join("state.db")).expect("BRK-event: a second open fails on the columns already there");
+                 series_key TEXT, series_name TEXT, tourney TEXT, round TEXT, url TEXT, at INTEGER{events}); \
+                 INSERT INTO web_tourney(bracket_set, games) VALUES (7, '[]');"
+            );
+            db.conn.execute_batch(&old).unwrap();
+            drop(db);
+            let db = StateDb::open(&dir.path().join("state.db")).unwrap();
+            assert_eq!(columns(&db), new, "TOUR-carry: a table made without{events} did not get every column at open");
+            let kept: (i64, Option<String>) = db.conn.query_row("SELECT bracket_set, icon FROM web_tourney", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+            assert_eq!(kept, (7, None), "TOUR-carry: the mark was not kept");
+            drop(db);
+            StateDb::open(&dir.path().join("state.db")).expect("TOUR-carry: a second open fails on the columns already there");
+        }
     }
 
     #[test]

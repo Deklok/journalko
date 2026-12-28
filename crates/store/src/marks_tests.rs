@@ -122,6 +122,10 @@ fn theirs(id: i64, at: i64, (won, lost): (i64, i64), rival: &str) -> BracketSet 
         url: format!("https://www.start.gg/tournament/cup-7/event/main/set/{id}"),
         event: None,
         event_id: None,
+        placement: Some(5),
+        entrants: Some(16),
+        place_final: Some(true),
+        icon: None,
     }
 }
 
@@ -134,6 +138,19 @@ fn wsg_mark_the_set_that_fits_gets_the_bracket_set() {
     assert_eq!(here.marked(), ["a 1"], "another opponent's is no set of hers");
     let shown = Marks(&here).shown().unwrap().unwrap();
     assert_eq!((shown.profile.as_str(), shown.sets, shown.tourneys, shown.looking, shown.trouble), ("start.gg/user/a1b2c3d4", 1, 1, false, false));
+}
+
+#[test]
+fn tour_rule_tournaments_are_counted_by_their_number_and_by_name_without_one() {
+    let here = Here::new(T + 7 * DAY);
+    here.plays("a", T, "ww", true);
+    here.plays("b", T + DAY, "ww", true);
+    let other = |b: BracketSet| BracketSet { set: Theirs { tourney: 8, ..b.set.clone() }, ..b };
+    here.look(&[theirs(1, T + 3 * MIN, (2, 0), "bo"), other(theirs(2, T + DAY + 3 * MIN, (2, 0), "bo"))]);
+    let tourneys = || Marks(&here).shown().unwrap().unwrap().tourneys;
+    assert_eq!((here.marked().len(), tourneys()), (2, 2), "TOUR-rule: two tournaments of one name");
+    here.db.execute_batch("UPDATE web_tourney SET tourney_id = NULL").unwrap();
+    assert_eq!(tourneys(), 1, "TOUR-rule: a mark with no number is not told by its tournament's name");
 }
 
 /// A week after a set, which is looked for.
@@ -170,13 +187,90 @@ fn sgg_relook_a_journal_from_before_a_rule_change_looks_at_everything_once() {
 }
 
 #[test]
-fn sgg_rule4_a_journal_noted_with_rule_3_looks_at_its_whole_history_once() {
+fn tour_rule_sgg_rule4_a_journal_noted_with_an_older_rule_looks_at_its_whole_history_once() {
     let here = a_week_later();
     here.look(&[]);
-    here.notes.borrow_mut().insert("startgg_rule".into(), "3".into());
-    assert_eq!(here.next(), Some(0), "SGG-rule4: a journal noted 3 does not look at its whole history");
-    here.look(&[]);
-    assert_eq!(here.next(), None, "SGG-rule4: the whole history is looked at again");
+    for older in ["3", "4"] {
+        here.notes.borrow_mut().insert("startgg_rule".into(), older.into());
+        assert_eq!(here.next(), Some(0), "TOUR-rule: a journal noted {older} does not look at its whole history");
+        here.look(&[]);
+        assert_eq!(here.next(), None, "TOUR-rule: the whole history is looked at again");
+    }
+}
+
+/// `b`, of event 3, in which the player stands or finished `placement`th.
+fn placed(b: BracketSet, placement: i64, place_final: bool) -> BracketSet {
+    BracketSet { event: Some("2XKO".into()), event_id: Some(3), placement: Some(placement), place_final: Some(place_final), ..b }
+}
+
+/// A mark's number, placement, whether that is final, and the picture.
+type Placement = (i64, Option<i64>, Option<bool>, Option<String>);
+
+/// Every mark kept, taken off or not.
+fn placements(here: &Here) -> Vec<Placement> {
+    let db: &dyn Db = &*here.db;
+    let sql = "SELECT bracket_set, placement, place_final, icon FROM web_tourney ORDER BY 1";
+    db.rows(sql, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap()
+}
+
+#[test]
+fn tour_stamp_what_a_look_says_of_an_event_goes_on_every_mark_of_it() {
+    let here = Here::new(T + 2 * DAY);
+    for (i, id) in (0..).zip(["a", "b", "c", "d"]) {
+        here.plays(id, T + i * 8 * 60 * MIN, "ww", true);
+    }
+    let picture = Some("https://images.start.gg/images/tournament/7/a.png".to_string());
+    let set = |id: i64| BracketSet { icon: picture.clone(), ..placed(theirs(id, T + (id - 1) * 8 * 60 * MIN + 3 * MIN, (2, 0), "bo"), 9, false) };
+    here.look(&[set(1), set(2), set(3), set(4)]);
+    Marks(&here).remove(2).unwrap();
+    assert_eq!(placements(&here), [1, 2, 3, 4].map(|id| (id, Some(9), Some(false), picture.clone())));
+
+    let last = T + 3 * 8 * 60 * MIN;
+    let now = [BracketSet { icon: None, ..placed(set(4), 5, true) }];
+    Marks(&here).look_now(last).unwrap();
+    assert_eq!(here.look(&now), 1);
+    let fifth = |id| (id, Some(5), Some(true), picture.clone());
+    let after = [fifth(1), (2, None, None, None), fifth(3), fifth(4)];
+    assert_eq!(placements(&here), after, "TOUR-stamp: not every mark of the event has the new placement and the picture it had");
+    let db: &dyn Db = &*here.db;
+    let journal: Vec<Option<i64>> = db.rows("SELECT placement FROM set_tourney", [], |r| r.get(0)).unwrap();
+    assert_eq!(journal, [Some(5); 3], "TOUR-stamp: the journal was not told");
+
+    let writes = || -> i64 { db.query_row("SELECT total_changes()", [], |r| r.get(0)).unwrap() };
+    let before = writes();
+    here.now.set(here.now.get() + MIN);
+    Marks(&here).look_now(last).unwrap();
+    assert_eq!((here.look(&now), writes() - before), (1, 0), "TOUR-stamp: the same answer was written again");
+}
+
+#[test]
+fn tour_stamp_a_renamed_event_is_renamed_on_every_mark_of_it() {
+    let here = Here::new(T + 2 * DAY);
+    let last = T + 8 * 60 * MIN;
+    here.plays("a", T, "ww", true);
+    here.plays("b", last, "ww", true);
+    let (a, b) = (placed(theirs(1, T + 3 * MIN, (2, 0), "bo"), 9, false), placed(theirs(2, last + 3 * MIN, (2, 0), "bo"), 9, false));
+    here.look(&[a, b.clone()]);
+    Marks(&here).look_now(last).unwrap();
+    here.look(&[BracketSet { event: Some("2XKO Redemption".into()), ..b }]);
+    let db: &dyn Db = &*here.db;
+    let events: Vec<Option<String>> = db.rows("SELECT event FROM web_tourney", [], |r| r.get(0)).unwrap();
+    assert_eq!(events, [Some("2XKO Redemption".into()), Some("2XKO Redemption".into())], "TOUR-stamp: half of a bracket is left under its old name");
+}
+
+#[test]
+fn tour_stamp_a_mark_from_before_events_takes_the_event_and_its_placement() {
+    let here = Here::new(T + 2 * DAY);
+    here.plays("a", T, "ww", true);
+    here.plays("b", T + 70 * MIN, "ww", true);
+    let bare = |id: i64, at: i64| BracketSet { placement: None, entrants: None, place_final: None, ..theirs(id, at, (2, 0), "bo") };
+    let (a, b) = (bare(1, T + 15 * MIN), bare(2, T + 73 * MIN));
+    here.look(&[a.clone(), b.clone()]);
+    assert_eq!(placements(&here), [(1, None, None, None), (2, None, None, None)]);
+    // It asks from an hour before the set it is for: the other one's report is in it.
+    Marks(&here).look_now(T + 70 * MIN).unwrap();
+    here.look(&[placed(a, 2, true), placed(b, 2, true)]);
+    assert_eq!(placements(&here), [(1, Some(2), Some(true), None), (2, Some(2), Some(true), None)], "TOUR-stamp: an older mark did not take its event");
 }
 
 #[test]
@@ -369,6 +463,67 @@ fn wsg_retry_found_a_set_that_got_its_mark_is_not_looked_for_again() {
     here.now.set(T + 7 * MIN);
     assert_eq!(here.look(&[theirs(1, T + 3 * MIN, (2, 0), "bo")]), 1);
     assert_eq!((here.marked(), here.next()), (vec!["a 1".to_string()], Some(24 * 60)));
+}
+
+/// The set "a" that just ended and is looked for, and when that was.
+fn just_ended() -> (Here, i64) {
+    let ended = T + 2 * MIN;
+    let here = Here::new(ended);
+    here.look(&[]);
+    here.plays("a", T, "ww", true);
+    here.changed();
+    (here, ended)
+}
+
+/// The minutes after `since` at which it looks, until no look is due; `says`: what start.gg answers that long after.
+fn looks_at(here: &Here, since: i64, says: impl Fn(i64) -> BracketSet) -> Vec<i64> {
+    let mut at = Vec::new();
+    while let Some(next) = Marks(here).next_look().unwrap() {
+        here.now.set(next);
+        at.push((next - since) / MIN);
+        here.look(&[says((next - since) / MIN)]);
+        assert!(at.len() < 50, "TOUR-again: it never stops: {at:?}");
+    }
+    at
+}
+
+const A_DAY: i64 = 24 * 60;
+
+#[test]
+fn tour_again_a_placement_that_is_not_final_is_asked_for_every_hour_then_every_day_for_fourteen_days() {
+    let (here, ended) = just_ended();
+    let set = |final_from: i64| move |min: i64| placed(theirs(1, T + 3 * MIN, (2, 0), "bo"), 9, min >= final_from);
+    let daily: Vec<i64> = (1..=14).map(|day| day * A_DAY + 5).collect();
+    let hourly = [5, 65, 125, 185, 245, 305, 365];
+    assert_eq!(looks_at(&here, ended, set(i64::MAX)), [&hourly[..], &daily].concat(), "TOUR-again: never final");
+    let (here, ended) = just_ended();
+    assert_eq!(looks_at(&here, ended, set(125)), [5, 65, 125, A_DAY + 5], "TOUR-again: final after two hours");
+}
+
+#[test]
+fn tour_again_an_event_with_no_placement_is_asked_for_too_and_a_finished_one_is_not() {
+    let bare = BracketSet { placement: None, ..theirs(1, T + 3 * MIN, (2, 0), "bo") };
+    let (here, ended) = just_ended();
+    assert_eq!(looks_at(&here, ended, |_| bare.clone())[..3], [5, 65, 125], "TOUR-again: no placement yet");
+    let (here, ended) = just_ended();
+    assert_eq!(looks_at(&here, ended, |_| theirs(1, T + 3 * MIN, (2, 0), "bo")), [5, A_DAY + 5], "TOUR-again: a finished one");
+}
+
+#[test]
+fn tour_again_the_look_a_day_later_is_not_left_out_for_one_that_waits_already() {
+    let here = Here::new(T + 2 * DAY);
+    here.plays("a", T, "ww", true);
+    let a = placed(theirs(1, T + 3 * MIN, (2, 0), "bo"), 9, false);
+    here.look(std::slice::from_ref(&a));
+    assert_eq!(here.next(), Some(A_DAY), "TOUR-again: two days later it is asked for every day");
+    // Another set, in the journal and at start.gg, that no look of its own was asked for.
+    here.plays("b", T + 2 * DAY - 60 * MIN, "ww", true);
+    Marks(&here).look_now(0).unwrap();
+    here.look(&[a, placed(theirs(2, T + 2 * DAY - 57 * MIN, (2, 0), "bo"), 9, false)]);
+    let looks: serde_json::Value = serde_json::from_str(&here.notes.borrow()["startgg_looks"]).unwrap();
+    let due: Vec<i64> = looks.as_array().unwrap().iter().map(|look| (look["at"].as_i64().unwrap() - here.now.get()) / MIN).collect();
+    assert!(due.contains(&(A_DAY + 5)), "TOUR-again: no look for the new set a day later: {due:?}");
+    assert!(due.contains(&60), "TOUR-again: the event is not asked for in an hour: {due:?}");
 }
 
 #[test]

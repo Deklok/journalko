@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "JournalKO",
   "mainBinaryName": "journalko",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "identifier": "app.journalko",
   "build": {
     "frontendDist": "../../ui/dist",
@@ -13,7 +13,7 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'"
+      "csp": "default-src 'self'; img-src 'self' https://images.start.gg"
     }
   },
   "bundle": {

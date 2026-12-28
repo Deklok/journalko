@@ -44,6 +44,7 @@ async function me(): Promise<Me> {
     rebuilding: state === 'updating',
     profile,
     pcs,
+    ...(window.location.hash.includes('startgg=') && { startgg: mock.startggInfo().startgg }),
     import: importOf(state),
     training: !window.location.hash.includes('lab=0'),
     checkedAtMs: Date.now() - 5 * 60_000,

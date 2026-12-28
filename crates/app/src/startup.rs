@@ -11,18 +11,12 @@ use crate::applog;
 
 /// The name of the `Run` value, and what Task Manager's Startup tab shows.
 pub const APP_NAME: &str = "JournalKO";
-/// The `Run` value's name under the app's old name. A placed copy removes it (see `apply_logged`).
-pub const OLD_APP_NAME: &str = "Journal for 2XKO";
 /// The argument Windows starts the app with at sign-in: stay in the tray.
 pub const TRAY_ARG: &str = "--tray";
 
 /// Set once the app turned the switch on by itself (or found it on): it never does so again.
 const OFFERED: &str = "startup_offered";
 const NOTICE_DISMISSED: &str = "startup_notice_dismissed";
-/// `1` while an enabled value of the old name is owed a new one: saved before the old value is
-/// removed, `0` once the new one is written (or the player chose). A failed write, or a removal that
-/// stopped halfway, is then finished at the next start instead of being forgotten.
-const CARRY_ON: &str = "startup_carry_on";
 
 /// The `Run` value, reached only through this trait so tests never touch the real registry.
 pub trait Startup {
@@ -35,16 +29,9 @@ pub trait Startup {
     fn register(&self, exe: &str) -> io::Result<()>;
     /// Removes the value and its Task Manager entry.
     fn unregister(&self) -> io::Result<()>;
-    /// The value of the old name (`OLD_APP_NAME`): `None` when there is none, else whether Task
-    /// Manager had it disabled.
-    fn old_registration(&self) -> io::Result<Option<bool>>;
-    /// Removes the value of the old name and its Task Manager entry.
-    fn unregister_old(&self) -> io::Result<()>;
 }
 
 pub struct Facts {
-    /// The exe runs from its permanent place (see `is_placed`).
-    pub placed: bool,
     /// The switch was already turned on once by the app, or set by the player.
     pub offered: bool,
     pub registered: Option<String>,
@@ -62,8 +49,9 @@ pub enum Action {
     RepairPath,
 }
 
+/// Only for a placed copy (see `is_placed`): the caller checks.
 pub fn decide(f: &Facts) -> Action {
-    if !f.placed || f.disabled {
+    if f.disabled {
         return Action::Nothing;
     }
     match &f.registered {
@@ -132,35 +120,14 @@ fn apply_logged(
     if !is_placed(exe, env_overridden) {
         return UNAVAILABLE;
     }
-    // The value of the old name goes first. Its on or off is written down before it is removed:
-    // on is owed to the new name (`CARRY_ON`), and a Task Manager "Disable" was the player's answer
-    // to the offer (`OFFERED`). Anything that fails stops here, off, and the next start goes on.
-    let removed = startup.old_registration().map_err(|e| format!("cannot be read ({})", describe(&e))).and_then(|old| {
-        let Some(disabled) = old else { return Ok(()) };
-        let key = if disabled { OFFERED } else { CARRY_ON };
-        state.set_setting(key, "1").map_err(|_| format!("{key} cannot be saved"))?;
-        startup.unregister_old().map_err(|e| format!("cannot be removed ({})", describe(&e)))
-    });
-    if let Err(why) = removed {
-        warn(&format!("start with Windows: the old switch {why}"));
-        return StartupView { available: true, on: false, notice: false };
-    }
     let Some((registered, disabled)) = read(startup, warn) else {
         return StartupView { available: true, on: false, notice: false };
     };
-    // Unreadable counts as not owed: a guess must never turn the switch on.
-    let carry = matches!(state.setting(CARRY_ON), Ok(Some(v)) if v == "1");
-    let exe_text = exe.to_string_lossy().into_owned();
-    let facts = Facts { placed: true, offered: flag(state, OFFERED, warn), registered, disabled, exe: exe_text.clone() };
-    let action = match &facts.registered {
-        // Only the old name had it on: on under the new name too, whatever was offered before.
-        None if carry && !disabled => Action::TurnOnFirstTime,
-        _ => decide(&facts),
-    };
-    let on = match action {
+    let facts = Facts { offered: flag(state, OFFERED, warn), registered, disabled, exe: exe.to_string_lossy().into_owned() };
+    let on = match decide(&facts) {
         // Its own path (`decide` repairs any other), unless Task Manager turned it off.
         Action::Nothing => facts.registered.is_some() && !disabled,
-        Action::TurnOnFirstTime | Action::RepairPath => match startup.register(&exe_text) {
+        Action::TurnOnFirstTime | Action::RepairPath => match startup.register(&facts.exe) {
             Ok(()) => true,
             Err(e) => {
                 warn(&format!("start with Windows: the switch cannot be written ({})", describe(&e)));
@@ -172,10 +139,6 @@ fn apply_logged(
     // made. A failed write leaves it unmade, so the next start tries again.
     if (on || facts.registered.is_some()) && !facts.offered {
         save_flag(state, OFFERED, warn);
-    }
-    // A new value exists now (written, or found): the carry-over is paid.
-    if carry && (on || facts.registered.is_some()) {
-        clear_carry(state, warn);
     }
     StartupView { available: true, on, notice: on && !flag(state, NOTICE_DISMISSED, warn) }
 }
@@ -194,11 +157,7 @@ pub fn set(
     }
     let written = if on { startup.register(&exe.to_string_lossy()) } else { startup.unregister() };
     match written {
-        Ok(()) => {
-            save_flag(state, OFFERED, warn);
-            // The player's choice replaces anything still owed from the old name.
-            clear_carry(state, warn);
-        }
+        Ok(()) => save_flag(state, OFFERED, warn),
         Err(e) => warn(&format!("start with Windows: the switch cannot be written ({})", describe(&e))),
     }
     view(startup, state, exe, env_overridden, warn)
@@ -278,16 +237,6 @@ fn flag(state: &StateDb, key: &str, warn: &mut dyn FnMut(&str)) -> bool {
     }
 }
 
-fn clear_carry(state: &mut StateDb, warn: &mut dyn FnMut(&str)) {
-    // Only an open debt is written; most starts and every tray click find none.
-    if !matches!(state.setting(CARRY_ON), Ok(Some(v)) if v == "1") {
-        return;
-    }
-    if state.set_setting(CARRY_ON, "0").is_err() {
-        warn(&format!("start with Windows: {CARRY_ON} cannot be saved"));
-    }
-}
-
 fn save_flag(state: &mut StateDb, key: &str, warn: &mut dyn FnMut(&str)) {
     if state.set_setting(key, "1").is_err() {
         warn(&format!("start with Windows: {key} cannot be saved"));
@@ -304,38 +253,30 @@ const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Star
 /// The HRESULT for "file not found": no key or no value.
 const NOT_FOUND: i32 = 0x8007_0002_u32 as i32;
 
-/// Deletes the value `name` under `path` in `HKCU`. A missing key or value counts as deleted.
-fn remove_value(path: &str, name: &str) -> io::Result<()> {
-    match windows_registry::CURRENT_USER.options().write().open(path).and_then(|key| key.remove_value(name)) {
+/// Deletes the app's value under `path` in `HKCU`. A missing key or value counts as deleted.
+fn remove_value(path: &str) -> io::Result<()> {
+    match windows_registry::CURRENT_USER.options().write().open(path).and_then(|key| key.remove_value(APP_NAME)) {
         Ok(()) => Ok(()),
         Err(e) if e.code().0 == NOT_FOUND => Ok(()),
         Err(e) => Err(registry_error(e.code().0, e.message())),
     }
 }
 
-fn run_value(name: &str) -> io::Result<Option<String>> {
-    match windows_registry::CURRENT_USER.open(RUN).and_then(|key| key.get_string(name)) {
-        Ok(value) => Ok(Some(value)),
-        Err(e) if e.code().0 == NOT_FOUND => Ok(None),
-        Err(e) => Err(registry_error(e.code().0, e.message())),
-    }
-}
-
-fn disabled_value(name: &str) -> io::Result<bool> {
-    match windows_registry::CURRENT_USER.open(APPROVED).and_then(|key| key.get_value(name)) {
-        Ok(data) => Ok(!approved_enabled(Some(&data))),
-        Err(e) if e.code().0 == NOT_FOUND => Ok(!approved_enabled(None)),
-        Err(e) => Err(registry_error(e.code().0, e.message())),
-    }
-}
-
 impl Startup for RunKey {
     fn registered_path(&self) -> io::Result<Option<String>> {
-        run_value(APP_NAME)
+        match windows_registry::CURRENT_USER.open(RUN).and_then(|key| key.get_string(APP_NAME)) {
+            Ok(value) => Ok(Some(value)),
+            Err(e) if e.code().0 == NOT_FOUND => Ok(None),
+            Err(e) => Err(registry_error(e.code().0, e.message())),
+        }
     }
 
     fn disabled_by_user(&self) -> io::Result<bool> {
-        disabled_value(APP_NAME)
+        match windows_registry::CURRENT_USER.open(APPROVED).and_then(|key| key.get_value(APP_NAME)) {
+            Ok(data) => Ok(!approved_enabled(Some(&data))),
+            Err(e) if e.code().0 == NOT_FOUND => Ok(!approved_enabled(None)),
+            Err(e) => Err(registry_error(e.code().0, e.message())),
+        }
     }
 
     fn register(&self, exe: &str) -> io::Result<()> {
@@ -343,24 +284,12 @@ impl Startup for RunKey {
             .create(RUN)
             .and_then(|key| key.set_string(APP_NAME, command_line(exe)))
             .map_err(|e| registry_error(e.code().0, e.message()))?;
-        remove_value(APPROVED, APP_NAME)
+        remove_value(APPROVED)
     }
 
     fn unregister(&self) -> io::Result<()> {
-        remove_value(RUN, APP_NAME)?;
-        remove_value(APPROVED, APP_NAME)
-    }
-
-    fn old_registration(&self) -> io::Result<Option<bool>> {
-        match run_value(OLD_APP_NAME)? {
-            Some(_) => Ok(Some(disabled_value(OLD_APP_NAME)?)),
-            None => Ok(None),
-        }
-    }
-
-    fn unregister_old(&self) -> io::Result<()> {
-        remove_value(RUN, OLD_APP_NAME)?;
-        remove_value(APPROVED, OLD_APP_NAME)
+        remove_value(RUN)?;
+        remove_value(APPROVED)
     }
 }
 
@@ -380,8 +309,6 @@ mod fake {
         ReadDisabled,
         Register(String),
         Unregister,
-        ReadOld,
-        UnregisterOld,
     }
 
     /// A registry in memory. Records every call; with `fail` set, every call fails.
@@ -391,13 +318,7 @@ mod fake {
         /// Task Manager's "Disable".
         pub disabled: Cell<bool>,
         pub fail: Cell<bool>,
-        /// The value of the old name: `Some(disabled)` while it exists.
-        pub old: RefCell<Option<bool>>,
-        /// Only removing the old value fails.
-        pub fail_old: Cell<bool>,
-        /// Removing the old value takes its `Run` entry away, then fails on its Task Manager mark.
-        pub half_old: Cell<bool>,
-        /// Only writing the new value fails.
+        /// Only writing the value fails.
         pub fail_register: Cell<bool>,
         pub calls: RefCell<Vec<Call>>,
     }
@@ -439,23 +360,6 @@ mod fake {
             self.disabled.set(false);
             Ok(())
         }
-
-        fn old_registration(&self) -> io::Result<Option<bool>> {
-            self.check(Call::ReadOld)?;
-            Ok(*self.old.borrow())
-        }
-
-        fn unregister_old(&self) -> io::Result<()> {
-            self.check(Call::UnregisterOld)?;
-            if self.fail_old.get() {
-                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied"));
-            }
-            *self.old.borrow_mut() = None;
-            if self.half_old.get() {
-                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied"));
-            }
-            Ok(())
-        }
     }
 }
 
@@ -464,11 +368,11 @@ mod tests {
     use super::*;
 
     const EXE: &str = r"C:\Users\x\AppData\Local\Programs\JournalKO\journalko.exe";
-    /// The placed copy from before the rename: a value pointing at it is repaired to `EXE`.
+    /// Another copy's path, with spaces: a value pointing at it is repaired to `EXE`.
     const OLD: &str = r"C:\Users\x\AppData\Local\Programs\Journal for 2XKO\journal2xko.exe";
 
-    fn facts(placed: bool, offered: bool, registered: Option<&str>) -> Facts {
-        Facts { placed, offered, registered: registered.map(str::to_string), disabled: false, exe: EXE.to_string() }
+    fn facts(offered: bool, registered: Option<&str>) -> Facts {
+        Facts { offered, registered: registered.map(str::to_string), disabled: false, exe: EXE.to_string() }
     }
 
     #[test]
@@ -476,7 +380,7 @@ mod tests {
         let own = command_line(EXE);
         for offered in [false, true] {
             for registered in [None, Some(own.as_str()), Some(OLD)] {
-                let f = Facts { disabled: true, ..facts(true, offered, registered) };
+                let f = Facts { disabled: true, ..facts(offered, registered) };
                 assert_eq!(decide(&f), Action::Nothing, "{offered} {registered:?}");
             }
         }
@@ -503,35 +407,26 @@ mod tests {
     }
 
     #[test]
-    fn a_dev_copy_never_touches_the_registry() {
-        for offered in [false, true] {
-            for registered in [None, Some(EXE), Some(OLD)] {
-                assert_eq!(decide(&facts(false, offered, registered)), Action::Nothing, "{offered} {registered:?}");
-            }
-        }
-    }
-
-    #[test]
     fn the_first_placed_run_turns_it_on() {
-        assert_eq!(decide(&facts(true, false, None)), Action::TurnOnFirstTime);
+        assert_eq!(decide(&facts(false, None)), Action::TurnOnFirstTime);
     }
 
     #[test]
     fn an_offer_already_made_is_never_repeated() {
-        assert_eq!(decide(&facts(true, true, None)), Action::Nothing);
+        assert_eq!(decide(&facts(true, None)), Action::Nothing);
     }
 
     #[test]
     fn a_stale_path_is_repaired_only_when_on() {
-        assert_eq!(decide(&facts(true, true, Some(OLD))), Action::RepairPath);
-        assert_eq!(decide(&facts(true, true, Some(&format!("\"{OLD}\" --tray")))), Action::RepairPath);
+        assert_eq!(decide(&facts(true, Some(OLD))), Action::RepairPath);
+        assert_eq!(decide(&facts(true, Some(&format!("\"{OLD}\" --tray")))), Action::RepairPath);
         // Its own path, written the ways the value can hold it.
         let lower = EXE.to_lowercase();
         for own in [EXE.to_string(), format!("\"{EXE}\" --tray"), format!("\"{lower}\""), format!("{EXE} --tray")] {
-            assert_eq!(decide(&facts(true, true, Some(&own))), Action::Nothing, "{own}");
+            assert_eq!(decide(&facts(true, Some(&own))), Action::Nothing, "{own}");
         }
         // Someone turned it on for another copy before this one ever ran: that counts as offered.
-        assert_eq!(decide(&facts(true, false, Some(OLD))), Action::RepairPath);
+        assert_eq!(decide(&facts(false, Some(OLD))), Action::RepairPath);
     }
 
     #[test]
@@ -612,7 +507,7 @@ mod tests {
     fn the_first_run_registers_and_shows_the_notice() {
         let mut rig = Rig::new();
         assert_eq!(rig.start(EXE, false), shown(true, true));
-        assert_eq!(*rig.startup.calls.borrow(), [Call::ReadOld, Call::Read, Call::ReadDisabled, Call::Register(EXE.into())]);
+        assert_eq!(*rig.startup.calls.borrow(), [Call::Read, Call::ReadDisabled, Call::Register(EXE.into())]);
         assert_eq!(rig.state().setting(OFFERED).unwrap().as_deref(), Some("1"));
         assert_eq!(rig.start(EXE, false), shown(true, true));
         assert_eq!(rig.registers(), 1);
@@ -644,6 +539,26 @@ mod tests {
     }
 
     #[test]
+    fn a_value_found_disabled_counts_as_the_offer() {
+        let mut rig = Rig::new();
+        *rig.startup.value.borrow_mut() = Some(command_line(EXE));
+        rig.startup.disabled.set(true);
+        assert_eq!(rig.start(EXE, false), shown(false, false));
+        assert_eq!(rig.state().setting(OFFERED).unwrap().as_deref(), Some("1"));
+        assert_eq!(rig.registers(), 0);
+    }
+
+    #[test]
+    fn a_choice_made_before_the_offer_went_through_counts_as_the_offer() {
+        let mut rig = Rig::new();
+        rig.startup.fail_register.set(true);
+        rig.start(EXE, false);
+        rig.startup.fail_register.set(false);
+        assert_eq!(rig.set(false), shown(false, false));
+        assert_eq!(rig.start(EXE, false), shown(false, false), "the player's off is kept");
+    }
+
+    #[test]
     fn a_stale_path_is_rewritten_at_start() {
         let mut rig = Rig::new();
         rig.start(EXE, false);
@@ -662,39 +577,14 @@ mod tests {
         assert_eq!(rig.state().setting(OFFERED).unwrap(), None);
         rig.startup.fail.set(false);
         assert_eq!(rig.start(EXE, false), shown(true, true));
-        // Reads work but writes fail: still one warning, still not offered.
-        let rig = Rig::new();
-        let startup = FailingWrites(FakeStartup::default());
-        let mut state = rig.state();
-        let mut warnings = Vec::new();
-        let view = apply_logged(&startup, &mut state, Path::new(EXE), false, &mut |m| warnings.push(m.to_string()));
-        assert_eq!(view, shown(false, false));
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert_eq!(state.setting(OFFERED).unwrap(), None);
-    }
-
-    /// Reads answer, writes fail.
-    struct FailingWrites(FakeStartup);
-
-    impl Startup for FailingWrites {
-        fn registered_path(&self) -> io::Result<Option<String>> {
-            self.0.registered_path()
-        }
-        fn disabled_by_user(&self) -> io::Result<bool> {
-            self.0.disabled_by_user()
-        }
-        fn register(&self, _exe: &str) -> io::Result<()> {
-            Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied"))
-        }
-        fn unregister(&self) -> io::Result<()> {
-            Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied"))
-        }
-        fn old_registration(&self) -> io::Result<Option<bool>> {
-            self.0.old_registration()
-        }
-        fn unregister_old(&self) -> io::Result<()> {
-            Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied"))
-        }
+        // Reads work but writes fail: still one warning, still not offered, and the next start tries again.
+        let mut rig = Rig::new();
+        rig.startup.fail_register.set(true);
+        assert_eq!(rig.start(EXE, false), shown(false, false));
+        assert_eq!(rig.warnings.len(), 1, "{:?}", rig.warnings);
+        assert_eq!(rig.state().setting(OFFERED).unwrap(), None);
+        rig.startup.fail_register.set(false);
+        assert_eq!(rig.start(EXE, false), shown(true, true));
     }
 
     #[test]
@@ -750,164 +640,6 @@ mod tests {
             assert_eq!(state.setting(OFFERED).unwrap(), None);
             assert_eq!(state.setting(NOTICE_DISMISSED).unwrap(), None);
         }
-    }
-
-    /// The fake with the old name's value present, enabled or disabled in Task Manager.
-    fn with_old(rig: &Rig, disabled: bool) {
-        *rig.startup.old.borrow_mut() = Some(disabled);
-    }
-
-    #[test]
-    fn an_old_enabled_value_moves_to_the_new_name() {
-        let mut rig = Rig::new();
-        // The data folder came along: the offer was made under the old name.
-        rig.state().set_setting(OFFERED, "1").unwrap();
-        with_old(&rig, false);
-        assert_eq!(rig.start(EXE, false), shown(true, true));
-        assert_eq!(
-            *rig.startup.calls.borrow(),
-            [Call::ReadOld, Call::UnregisterOld, Call::Read, Call::ReadDisabled, Call::Register(EXE.into())]
-        );
-        assert_eq!(*rig.startup.old.borrow(), None);
-        assert!(rig.warnings.is_empty(), "{:?}", rig.warnings);
-    }
-
-    #[test]
-    fn an_old_disabled_value_is_removed_and_stays_off() {
-        let mut rig = Rig::new();
-        rig.state().set_setting(OFFERED, "1").unwrap();
-        with_old(&rig, true);
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        assert_eq!(*rig.startup.calls.borrow(), [Call::ReadOld, Call::UnregisterOld, Call::Read, Call::ReadDisabled]);
-        assert_eq!(*rig.startup.old.borrow(), None);
-        // Off for good: the next start does not turn it on, even had the offer never been saved.
-        rig.state().set_setting(OFFERED, "1").unwrap();
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        assert_eq!(rig.registers(), 0);
-    }
-
-    #[test]
-    fn an_old_disabled_value_counts_as_the_offer() {
-        let mut rig = Rig::new();
-        with_old(&rig, true);
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        assert_eq!(rig.state().setting(OFFERED).unwrap().as_deref(), Some("1"));
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        assert_eq!(rig.registers(), 0);
-    }
-
-    #[test]
-    fn no_old_value_behaves_as_before() {
-        // First start, then a later one: the same calls as before the rename, after one look at the old name.
-        let mut rig = Rig::new();
-        assert_eq!(rig.start(EXE, false), shown(true, true));
-        assert_eq!(
-            *rig.startup.calls.borrow(),
-            [Call::ReadOld, Call::Read, Call::ReadDisabled, Call::Register(EXE.into())]
-        );
-        assert_eq!(rig.start(EXE, false), shown(true, true));
-        assert_eq!(rig.registers(), 1);
-        assert!(!rig.startup.calls.borrow().contains(&Call::UnregisterOld));
-    }
-
-    #[test]
-    fn both_values_present_the_old_one_goes_and_the_new_one_is_handled_as_before() {
-        for new_disabled in [false, true] {
-            let mut rig = Rig::new();
-            rig.state().set_setting(OFFERED, "1").unwrap();
-            with_old(&rig, false);
-            *rig.startup.value.borrow_mut() = Some(command_line(EXE));
-            rig.startup.disabled.set(new_disabled);
-            assert_eq!(rig.start(EXE, false), shown(!new_disabled, !new_disabled), "{new_disabled}");
-            assert_eq!(*rig.startup.calls.borrow(), [Call::ReadOld, Call::UnregisterOld, Call::Read, Call::ReadDisabled]);
-            assert_eq!(*rig.startup.old.borrow(), None);
-        }
-        // A new value that points elsewhere is repaired, as before.
-        let mut rig = Rig::new();
-        rig.state().set_setting(OFFERED, "1").unwrap();
-        with_old(&rig, false);
-        *rig.startup.value.borrow_mut() = Some(command_line(OLD));
-        assert_eq!(rig.start(EXE, false), shown(true, true));
-        assert_eq!(rig.startup.calls.borrow().last(), Some(&Call::Register(EXE.into())));
-    }
-
-    #[test]
-    fn an_old_value_that_cannot_be_removed_is_tried_again_next_start() {
-        let mut rig = Rig::new();
-        rig.state().set_setting(OFFERED, "1").unwrap();
-        with_old(&rig, false);
-        rig.startup.fail_old.set(true);
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        assert_eq!(rig.warnings.len(), 1, "{:?}", rig.warnings);
-        assert_eq!(rig.registers(), 0);
-        assert_eq!(*rig.startup.old.borrow(), Some(false));
-        // Removable at the next start: moved then.
-        rig.startup.fail_old.set(false);
-        assert_eq!(rig.start(EXE, false), shown(true, true));
-        assert_eq!(*rig.startup.old.borrow(), None);
-        assert_eq!(rig.registers(), 1);
-        assert_eq!(rig.warnings.len(), 1);
-    }
-
-    #[test]
-    fn an_old_enabled_value_survives_a_failed_write_of_the_new_one() {
-        let mut rig = Rig::new();
-        rig.state().set_setting(OFFERED, "1").unwrap();
-        with_old(&rig, false);
-        rig.startup.fail_register.set(true);
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        assert_eq!(*rig.startup.old.borrow(), None, "the old value is gone");
-        assert_eq!(rig.warnings.len(), 1, "{:?}", rig.warnings);
-        rig.startup.fail_register.set(false);
-        assert_eq!(rig.start(EXE, false), shown(true, true));
-        assert_eq!(*rig.startup.value.borrow(), Some(command_line(EXE)));
-        rig.set(false);
-        let before = rig.registers();
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        assert_eq!(rig.registers(), before);
-    }
-
-    #[test]
-    fn a_half_removed_old_enabled_value_is_still_carried_over() {
-        let mut rig = Rig::new();
-        rig.state().set_setting(OFFERED, "1").unwrap();
-        with_old(&rig, false);
-        rig.startup.half_old.set(true);
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        assert_eq!(*rig.startup.old.borrow(), None, "its Run entry is gone, its mark is not");
-        rig.startup.half_old.set(false);
-        assert_eq!(rig.start(EXE, false), shown(true, true));
-        assert_eq!(rig.startup.calls.borrow().last(), Some(&Call::Register(EXE.into())));
-    }
-
-    #[test]
-    fn a_half_removed_old_disabled_value_stays_off() {
-        let mut rig = Rig::new();
-        with_old(&rig, true);
-        rig.startup.half_old.set(true);
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        rig.startup.half_old.set(false);
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        assert_eq!(rig.start(EXE, false), shown(false, false));
-        assert_eq!(rig.registers(), 0, "a Disable in Task Manager is never undone");
-    }
-
-    #[test]
-    fn a_copy_that_is_not_placed_never_touches_the_old_value() {
-        let build = r"C:\Development\2xko-journal\target\release\journalko.exe";
-        for (exe, overridden) in [(build, false), (EXE, true)] {
-            let mut rig = Rig::new();
-            with_old(&rig, false);
-            assert_eq!(rig.start(exe, overridden), UNAVAILABLE);
-            assert!(rig.startup.calls.borrow().is_empty());
-            assert_eq!(*rig.startup.old.borrow(), Some(false));
-        }
-    }
-
-    #[test]
-    fn the_new_value_name_is_not_the_old_one() {
-        assert_eq!(APP_NAME, "JournalKO");
-        assert_eq!(OLD_APP_NAME, "Journal for 2XKO");
     }
 
     #[test]
