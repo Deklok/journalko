@@ -1,13 +1,16 @@
 //! Pure builders: one set's facts in, the history row and the set detail out.
 use super::board::{board, game_label, Scope};
 use super::words::{view_word, Lang, ViewWord};
-use super::{Board, Face, GameFacts, HistoryRow, LobbyKind, Names, Outcome, SetDetail, SetFacts, Tile, TileState};
+use super::{Board, Face, GameFacts, HistoryRow, LobbyKind, MatchUp, Names, Outcome, SetDetail, SetFacts, Tile, TileState};
 use crate::journal::SummaryState;
 use journal_core::api::DELETED;
 use journal_core::log::Slot;
 use journal_core::machine::series::Picks;
 use journal_core::roster::{Named, Roster};
 use journal_core::summary::{champ_key, GameRecord, Lobby, TeamRecord, JUGGERNAUT};
+
+/// From this many games on a set has match-ups. The one being played counts.
+const LONG_SET: usize = 12;
 
 pub(super) fn face(n: &Named, lang: Lang) -> Face {
     match n {
@@ -74,12 +77,12 @@ fn pick_faces(picks: &Picks, roster: &Roster, lang: Lang) -> Vec<Face> {
     picks.champions.iter().filter(|(slot, _)| played(slot)).map(|(_, id)| face(&roster.champion(id), lang)).collect()
 }
 
-pub(super) fn scored(set: &SetFacts) -> Vec<(&GameFacts, &GameRecord)> {
-    set.games
-        .iter()
-        .filter(|g| g.state == SummaryState::Recorded)
-        .filter_map(|g| g.record.as_ref().map(|r| (g, r)))
-        .collect()
+fn with_record(g: &GameFacts) -> Option<(&GameFacts, &GameRecord)> {
+    g.record.as_ref().filter(|_| g.state == SummaryState::Recorded).map(|r| (g, r))
+}
+
+pub(super) fn scored(games: &[GameFacts]) -> Vec<(&GameFacts, &GameRecord)> {
+    games.iter().filter_map(with_record).collect()
 }
 
 fn wins_losses(scope: &Scope) -> (u32, u32) {
@@ -88,7 +91,7 @@ fn wins_losses(scope: &Scope) -> (u32, u32) {
 }
 
 pub fn history_row(set: &SetFacts, names: &Names, roster: &Roster, lang: Lang) -> HistoryRow {
-    let scope = scored(set);
+    let scope = scored(&set.games);
     let score = (!scope.is_empty()).then(|| wins_losses(&scope));
     let (wins, losses) = score.unwrap_or_default();
     let outcome = Outcome::of(set.closed, wins, losses);
@@ -192,9 +195,40 @@ fn note_for(state: TileState, lang: Lang) -> Option<String> {
     Some(view_word(word, lang).into())
 }
 
+/// The position of each match-up's first game. A game without stats never starts one, as a board needs a game that
+/// counts, but one whose record no longer reads keeps its `swap`: the next game with stats starts it then.
+fn match_up_starts(games: &[GameFacts]) -> Vec<usize> {
+    let mut starts = vec![0];
+    let (mut any_before, mut changed) = (false, false);
+    for (i, game) in games.iter().enumerate() {
+        changed |= game.swap;
+        if with_record(game).is_some() {
+            if any_before && changed {
+                starts.push(i);
+            }
+            (any_before, changed) = (true, false);
+        }
+    }
+    starts
+}
+
+fn match_ups(games: &[GameFacts], marked: bool, names: &Names, lang: Lang) -> Vec<MatchUp> {
+    if games.len() < LONG_SET {
+        return Vec::new();
+    }
+    let starts = match_up_starts(games);
+    let ends = starts[1..].iter().copied().chain([games.len()]);
+    let of = |(&start, end): (&usize, usize)| MatchUp {
+        from: start as u32 + 1,
+        to: end as u32,
+        board: (starts.len() > 1).then(|| board(&scored(&games[start..end]), true, games.len(), marked, names, lang)),
+    };
+    starts.iter().zip(ends).map(of).collect()
+}
+
 pub fn set_detail(set: &SetFacts, names: &Names, roster: &Roster, lang: Lang) -> SetDetail {
     let tiles: Vec<Tile> = set.games.iter().map(|g| tile(g, roster, lang)).collect();
-    let (scope, marked) = (scored(set), !set.tourneys.is_empty());
+    let (scope, marked) = (scored(&set.games), !set.tourneys.is_empty());
     let mut boards: Vec<Option<Board>> = Vec::with_capacity(set.games.len() + 1);
     let mut notes: Vec<Option<String>> = Vec::with_capacity(set.games.len() + 1);
     if scope.is_empty() {
@@ -224,6 +258,7 @@ pub fn set_detail(set: &SetFacts, names: &Names, roster: &Roster, lang: Lang) ->
         tiles,
         boards,
         notes,
+        match_ups: match_ups(&set.games, marked, names, lang),
         tourneys: set.tourneys.clone(),
         merge_before: None,
         merge_after: None,
@@ -452,6 +487,87 @@ mod tests {
         assert_eq!(detail.tiles[0].label, "G1");
         assert_eq!(detail.tiles[0].state, TileState::Recorded);
         assert!(detail.tiles[0].rounds.is_some() && detail.tiles[0].won.is_some());
+    }
+
+    /// `games` solo games won by the player, with a team change at each number of `swaps`.
+    fn long_set(games: u32, swaps: &[u32]) -> SetFacts {
+        let game = || synth(true, solo(vec![champ("lux", 0, 1, 1, 1)]), rival(vec![champ("ahri", 0, 1, 1, 1)]));
+        open_set((1..=games).map(|idx| recorded(idx, swaps.contains(&idx), game())).collect())
+    }
+
+    fn match_ups_of(set: &SetFacts) -> Vec<MatchUp> {
+        set_detail(set, &names(), &Roster::bundled(), Lang::En).match_ups
+    }
+
+    fn spans(set: &SetFacts) -> Vec<(u32, u32)> {
+        match_ups_of(set).iter().map(|m| (m.from, m.to)).collect()
+    }
+
+    /// The game keeps its `swap` and has no stats.
+    fn without_stats(set: &mut SetFacts, idx: usize, state: SummaryState) {
+        let game = &mut set.games[idx - 1];
+        (game.state, game.record) = (state, None);
+    }
+
+    #[test]
+    fn long_cut_a_team_change_starts_a_match_up() {
+        assert_eq!(spans(&fixture_set("ed8451e9")), [(1, 3), (4, 22)]);
+        assert_eq!(spans(&long_set(12, &[2, 3, 12])), [(1, 1), (2, 2), (3, 11), (12, 12)]);
+    }
+
+    #[test]
+    fn long_cut_a_game_without_stats_stays_in_the_match_up_before_it() {
+        let mut set = long_set(12, &[5]);
+        without_stats(&mut set, 4, SummaryState::Pending);
+        assert_eq!(spans(&set), [(1, 4), (5, 12)]);
+        without_stats(&mut set, 5, SummaryState::Unreadable);
+        assert_eq!(spans(&set), [(1, 5), (6, 12)], "LONG-cut: the change the unread game carries goes to the next one");
+        let mut recorded_only = long_set(12, &[5]);
+        recorded_only.games[4].record = None;
+        assert_eq!(spans(&recorded_only), [(1, 5), (6, 12)], "LONG-cut: recorded, and its record is missing");
+    }
+
+    #[test]
+    fn long_cut_no_match_up_is_without_a_game_that_counts() {
+        let mut first_unread = long_set(13, &[2]);
+        without_stats(&mut first_unread, 1, SummaryState::LogOnly);
+        assert_eq!(spans(&first_unread), [(1, 13)]);
+        let mut last_unread = long_set(13, &[13]);
+        without_stats(&mut last_unread, 13, SummaryState::Unreadable);
+        assert_eq!(spans(&last_unread), [(1, 13)]);
+        let mut none = long_set(12, &[3]);
+        (1..=12).for_each(|idx| without_stats(&mut none, idx, SummaryState::LogOnly));
+        assert_eq!(match_ups_of(&none), [MatchUp { from: 1, to: 12, board: None }]);
+    }
+
+    #[test]
+    fn long_short_twelve_games_have_match_ups_the_one_being_played_counted_and_eleven_none() {
+        let short = long_set(11, &[5]);
+        assert_eq!(spans(&short), []);
+        let said = serde_json::to_string(&set_detail(&short, &names(), &Roster::bundled(), Lang::En)).unwrap();
+        assert!(!said.contains("matchUps"), "LONG-short: an answer about a short set is as it was");
+        let mut playing = long_set(11, &[5]);
+        playing.games.push(unrecorded(12, SummaryState::None, false, Picks::default()));
+        assert_eq!(spans(&playing), [(1, 4), (5, 12)], "LONG-short: twelve games");
+    }
+
+    #[test]
+    fn long_board_a_match_up_counts_its_own_games_only() {
+        let set = fixture_set("ed8451e9");
+        let boards: Vec<Board> = match_ups_of(&set).into_iter().map(|m| m.board.unwrap()).collect();
+        let whole = whole(&set);
+        assert_eq!(boards.iter().map(|b| b.score.0 + b.score.1).collect::<Vec<_>>(), [3, 19], "LONG-board: the games of each");
+        let sum = |of: fn(&Board) -> u32| boards.iter().map(of).sum::<u32>();
+        assert_eq!((sum(|b| b.score.0), sum(|b| b.score.1)), whole.score);
+        assert_eq!((sum(|b| b.rows[4].mine.parse().unwrap()), sum(|b| b.rows[4].theirs.parse().unwrap())),
+            (whole.rows[4].mine.parse().unwrap(), whole.rows[4].theirs.parse().unwrap()));
+        assert!(boards[1].meta.ends_with("19 games"), "{}", boards[1].meta);
+        assert!(boards.iter().all(|b| b.left.len() == 2 && b.right.len() == 2 && b.left.iter().chain(&b.right).all(|c| c.games.is_none())));
+    }
+
+    #[test]
+    fn long_one_a_long_set_without_a_change_is_one_match_up_and_has_no_board() {
+        assert_eq!(match_ups_of(&fixture_set("38be9dd0")), [MatchUp { from: 1, to: 16, board: None }]);
     }
 
     #[test]

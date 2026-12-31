@@ -1,6 +1,6 @@
 //! Times every view on a data folder, to check that every sort, filter or range change answers without a
 //! visible wait: `cargo run -p journal-store --release --example time_views -- <data folder>`.
-//! Each call runs 20 times; the worst time of each is printed. Read only. With `--cold` after the folder, every
+//! Each call runs 20 times; the median and the worst time of each are printed. Read only. With `--cold` after the folder, every
 //! call opens a fresh reader first (and the time includes the open), as each command of the app does.
 //! With `--mode <mode>` Characters and Rivals are timed on that mode's sets alone.
 
@@ -14,13 +14,15 @@ const RUNS: usize = 20;
 const DAY: i64 = 86_400_000;
 
 fn worst(label: &str, mut f: impl FnMut()) -> u128 {
-    let mut worst = 0;
-    for _ in 0..RUNS {
+    let mut times = [0; RUNS];
+    for time in &mut times {
         let started = Instant::now();
         f();
-        worst = worst.max(started.elapsed().as_micros());
+        *time = started.elapsed().as_micros();
     }
-    println!("{label:<40} worst {:>8.2} ms", worst as f64 / 1000.0);
+    times.sort_unstable();
+    let (median, worst) = (times[RUNS / 2], times[RUNS - 1]);
+    println!("{label:<40} median {:>8.2} ms, worst {:>8.2} ms", median as f64 / 1000.0, worst as f64 / 1000.0);
     worst
 }
 
@@ -65,6 +67,11 @@ fn time_account(path: &Path, cold: bool, account: &str, mode: Option<&str>) -> u
     let mut all = Vec::new();
     all.push(worst("history_page (no filter, 50)", || run(&mut |r| {
         r.history_page(None, 50, now, &HistoryFilter::default()).unwrap();
+    })));
+    let sets = reader.history_page(None, u32::MAX - 1, now, &HistoryFilter::default()).unwrap().rows;
+    let longest = sets.iter().max_by_key(|row| row.games).unwrap();
+    all.push(worst(&format!("set_detail (the longest, {} games)", longest.games), || run(&mut |r| {
+        r.set_detail(&longest.series_id).unwrap();
     })));
     all.push(worst("home", || run(&mut |r| {
         r.home(&window, None, now).unwrap();

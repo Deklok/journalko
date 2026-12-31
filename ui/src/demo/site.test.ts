@@ -44,7 +44,7 @@ const FILE = {
   shell: { player: YOU, sinceMs: NOW - 30 * HOUR, sets: 6, roster: [], series: BOTH },
   views: {
     history_page: { rows: ROWS, nextBefore: null, banner: null, rebuilding: false, total: null },
-    set_detail: { a: 'set a', b: 'set b', c: 'set c', e: { boards: [{ lobbyKind: 'tournament', meta: 'Tournament · 3 games' }, null], tourneys: [mark(3, 'Open')] } },
+    set_detail: { a: 'set a', b: 'set b', c: 'set c', e: { boards: [{ lobbyKind: 'tournament', meta: 'Tournament · 3 games' }, null], matchUps: [{ from: 1, to: 3, board: { lobbyKind: 'tournament', meta: 'Tournament · 3 games' } }, { from: 4, to: 4, board: null }], tourneys: [mark(3, 'Open')] } },
     home_view: { '': 'home', 'ahri+vi': 'home with ahri+vi' },
     team_list: { '': 'teams', 'ahri+vi': 'teams with ahri+vi' },
     characters_view: { '': { games: 'characters by games', recent: 'characters by recent' }, tournament: { recent: 'characters in tournaments' } },
@@ -269,7 +269,8 @@ describe('TRN-demo: tournament sets, from a start.gg that is connected', () => {
     expect([left.startgg, left.shell?.series, left.rev]).toEqual([null, undefined, before + 1]);
     expect(await modes()).toEqual(NONE);
     const set = (await ask('view/set_detail', { args: { seriesId: 'e' } })).body;
-    expect(set).toEqual({ boards: [{ lobbyKind: 'private', meta: 'Private · 3 games' }, null] });
+    const asPrivate = { lobbyKind: 'private', meta: 'Private · 3 games' };
+    expect(set).toEqual({ boards: [asPrivate, null], matchUps: [{ from: 1, to: 3, board: asPrivate }, { from: 4, to: 4, board: null }] });
     const row = (await ask('view/history_page', { args: {} })).body.rows[4];
     expect([row.lobby, row.lobbyKind, 'tourneys' in row]).toEqual(['Private', 'private', false]);
 

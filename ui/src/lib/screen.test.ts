@@ -43,8 +43,17 @@ describe('screen machine', () => {
     expect(step(set('a', 8), { t: 'scope', scope: 8, tiles: 3 })).toEqual(set('a', 3));
   });
 
-  it('set: negative scope is ignored', () => {
-    expect(step(set('a', 2), { t: 'scope', scope: -1, tiles: 5 })).toEqual(set('a', 2));
+  it('LONG-scope: a match-up is picked by its first game, and one past the tiles gives the whole set', () => {
+    for (const [scope, picked] of [[-1, -1], [-4, -4], [-5, -5], [-6, 0]]) {
+      expect(step(set('a', 2), { t: 'scope', scope, tiles: 5 }), `LONG-scope: ${scope} of 5 tiles`).toEqual(set('a', picked));
+    }
+  });
+
+  it('LONG-keys: next goes into the match-up’s first game, prev to the whole set', () => {
+    for (const from of [1, 4, 5]) {
+      expect(step(set('a', -from), { t: 'next', tiles: 5 }), 'LONG-keys: next').toEqual(set('a', from));
+      expect(step(set('a', -from), { t: 'prev' }), 'LONG-keys: prev').toEqual(set('a', 0));
+    }
   });
 
   it('set: next stops at the last tile', () => {

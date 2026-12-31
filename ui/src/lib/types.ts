@@ -182,6 +182,8 @@ export type SetDetail = {
   tiles: Tile[];
   boards: (Board | null)[];
   notes: (string | null)[];
+  // A long set's only: it holds every game, in order.
+  matchUps?: MatchUp[];
   tourneys?: SetTourney[];
   // The sets right before and after that Merge may join to this one.
   mergeBefore?: MergeOffer;
@@ -189,6 +191,10 @@ export type SetDetail = {
   // How many sets the game logged a merged set as; Split is offered with it.
   playedAs?: number;
 };
+
+// Mirrors MatchUp in crates/store/src/views/mod.rs: the games between two team changes. `from` and `to`: its first
+// and last game. `board` null: it is the set's only one, and its board is the whole set's.
+export type MatchUp = { from: number; to: number; board: Board | null };
 
 // Mirrors MergeOffer in crates/store/src/views/mod.rs. `score`: that set's wins and losses.
 export type MergeOffer = { seriesId: string; score: [number, number] };

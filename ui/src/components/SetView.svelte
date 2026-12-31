@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { matchUpAt, scopeIn } from '../lib/matchUps';
   import { phone } from '../lib/phone.svelte';
   import type { SetDetail } from '../lib/types';
   import Board from './Board.svelte';
+  import LongSet from './LongSet.svelte';
   import PhoneBoard from './PhoneBoard.svelte';
   import SetLine from './SetLine.svelte';
   import VersusHeader from './VersusHeader.svelte';
@@ -15,7 +17,7 @@
     hidden = '',
     under,
   }: {
-    set: Pick<SetDetail, 'tiles' | 'boards' | 'notes'>;
+    set: Pick<SetDetail, 'tiles' | 'boards' | 'notes' | 'matchUps'>;
     scope: number;
     onscope: (scope: number) => void;
     onrival?: (id: string) => void;
@@ -26,16 +28,22 @@
   } = $props();
 
   let tiles = $derived(set.tiles);
-  let board = $derived(set.boards[scope] ?? null);
-  let note = $derived(set.notes[scope] ?? null);
-  // Scope 0 borrows the faces of the last game; scope n those of game n.
-  let tile = $derived(scope === 0 ? tiles[tiles.length - 1] : tiles[scope - 1]);
+  let shown = $derived(scopeIn(set, scope));
+  let matchUp = $derived(matchUpAt(set, shown));
+  let board = $derived(matchUp?.board ?? set.boards[shown] ?? null);
+  let note = $derived(set.notes[shown] ?? null);
+  // Scope n borrows the faces of game n; the whole set and a match-up those of the last game.
+  let tile = $derived(shown > 0 ? tiles[shown - 1] : tiles[tiles.length - 1]);
   let fallback = $derived({ myFaces: tile?.myFaces ?? [], theirFaces: tile?.theirFaces ?? [] });
 </script>
 
-<VersusHeader {board} {fallback} {scope} {onrival} />
+<VersusHeader {board} {fallback} games={matchUp ?? (shown > 0 ? { from: shown, to: shown } : undefined)} {onrival} />
 {@render under?.()}
-<SetLine {tiles} {scope} {onscope} />
+{#if set.matchUps?.length}
+  <LongSet {tiles} notes={set.notes} matchUps={set.matchUps} scope={shown} {onscope} />
+{:else}
+  <SetLine {tiles} scope={shown} {onscope} />
+{/if}
 {#if board && phone.current}
   <PhoneBoard {board} {hidden} />
 {:else if board}

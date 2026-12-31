@@ -127,6 +127,7 @@ export const en = {
   setUnreadable: 'The set could not be read.',
   wholeSet: 'WHOLE SET',
   gameN: (n: number) => `GAME ${n}`,
+  gamesN: (from: number, to: number) => `GAMES ${from}-${to}`,
   wholeSmall: 'Whole',
   wholeBig: 'Set',
   tileNow: '● now',

@@ -14,7 +14,7 @@ export function tabsFor(has: Caps): Tab[] {
 // The tabs there are now: Tournaments comes and goes with the start.gg profile, and Training on the web.
 export const tabs = (): Tab[] => tabsFor(caps(WEB, training.there, tournaments.there));
 
-// `set` is the picked set, `scope` 0 its whole set and n its game n. `preset` is a filter another
+// `set` is the picked set, `scope` 0 its whole set, n its game n and -n the match-up that starts at game n. `preset` is a filter another
 // tab sent History; `n` counts presets, so the same filter sent twice still reaches it. `rival` is the
 // picked rival's player id; it survives tab switches and is only replaced by another `rival` event.
 // `tourney` is kept the same way: the picked series' key, `''` for all tournaments, and `bracket` which of
@@ -63,14 +63,17 @@ export function step(s: Screen, e: ScreenEvent): Screen {
   }
   const set = s.set;
   if (set === null) return s;
+  const pick = (scope: number): Screen => ({ ...s, set: { ...set, scope } });
   switch (e.t) {
     case 'scope':
-      // Above the last tile (a refresh with fewer games) lands on the last tile.
-      return e.scope >= 0 ? { ...s, set: { ...set, scope: Math.min(e.scope, e.tiles) } } : s;
+      // Past the last tile (a refresh with fewer games) a game lands on the last one, a match-up on the whole set.
+      if (e.scope < 0) return pick(-e.scope <= e.tiles ? e.scope : 0);
+      return pick(Math.min(e.scope, e.tiles));
     case 'next':
-      return set.scope < e.tiles ? { ...s, set: { ...set, scope: set.scope + 1 } } : s;
+      if (set.scope < 0) return pick(-set.scope);
+      return set.scope < e.tiles ? pick(set.scope + 1) : s;
     case 'prev':
-      return set.scope > 0 ? { ...s, set: { ...set, scope: set.scope - 1 } } : s;
+      return set.scope === 0 ? s : pick(Math.max(set.scope - 1, 0));
     case 'back':
     case 'gone':
       return { ...s, set: null };

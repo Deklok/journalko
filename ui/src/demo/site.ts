@@ -1,6 +1,7 @@
 // The demo's site, inside the page: answers what the real one would, from a file of made-up games (made by
 // `crates/store/examples/export_demo.rs`). Nothing is sent anywhere, and nothing is kept past a reload.
 import { language, t } from '../lib/i18n/lang.svelte';
+import { mapBoards } from '../lib/matchUps';
 import type { Board, BracketCard, CharacterDetail, CharactersView, HistoryPage, HomeView, LabSessionsPage, RivalDetail, RivalsView, SetDetail, SetTourney, ShellView, TeamRow, TournamentDetail, TournamentsView, TourneySort, TrainingView } from '../lib/types';
 import type { PublicProfile, PublicSet } from '../web/public';
 import { showNothing, type Choices, type Import, type Me } from '../web/server';
@@ -111,8 +112,8 @@ function marked(_key: string, set: any): any {
   if (!Array.isArray(set?.tourneys)) return set;
   const tourneys = set.tourneys.filter(isTheirs);
   if (tourneys.length > 0) return { ...set, tourneys };
-  const boards = set.boards?.map((board: Board | null) => board && { ...board, lobbyKind: 'private', meta: board.meta.replace(t().tournament, t().private) });
-  return { ...set, tourneys: undefined, boards, ...('lobbyKind' in set && { lobbyKind: 'private', lobby: t().private }) };
+  const asPrivate = (board: Board) => ({ ...board, lobbyKind: 'private', meta: board.meta.replace(t().tournament, t().private) });
+  return { ...set, tourneys: undefined, ...(set.boards && mapBoards(set, asPrivate)), ...('lobbyKind' in set && { lobbyKind: 'private', lobby: t().private }) };
 }
 
 function startgg(g: Games) {

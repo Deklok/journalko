@@ -4,6 +4,7 @@
   import { mergeSets, notThisOne, setDetail, onJournalChanged } from '../lib/api';
   import type { SetDetail as Detail, SetTourney } from '../lib/types';
   import { latest } from '../lib/latest';
+  import { scopeIn } from '../lib/matchUps';
   import Back from '../components/Back.svelte';
   import SetTourneys from '../components/SetTourneys.svelte';
   import SetView from '../components/SetView.svelte';
@@ -68,8 +69,9 @@
       const kept = tourneys.filter((one) => at(there, one) || removed.includes(one.bracketSet));
       tourneys = [...kept, ...there.filter((one) => !at(kept, one))];
       failed = false;
-      // Tells the app how many tiles there are, so Left and Right know where to stop.
-      onscope(scope, d.tiles.length);
+      // Tells the app how many tiles there are, so Left and Right know where to stop, and that a match-up is gone, so
+      // they start from the whole set shown in its place.
+      onscope(scopeIn(d, scope), d.tiles.length);
     } catch {
       if (wanted() && !detail) failed = true;
     }

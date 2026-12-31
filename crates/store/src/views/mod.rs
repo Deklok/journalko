@@ -309,6 +309,9 @@ pub struct SetDetail {
     pub boards: Vec<Option<Board>>,
     /// Same indexes: the message shown when the board is `None`.
     pub notes: Vec<Option<String>>,
+    /// Of a long set only; together they hold every game, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub match_ups: Vec<MatchUp>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tourneys: Vec<SetTourney>,
     /// The sets right before and after that Merge may join to this one (`merges::neighbour`).
@@ -319,6 +322,17 @@ pub struct SetDetail {
     /// How many sets the game logged a merged set as; Split is offered with it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub played_as: Option<u32>,
+}
+
+/// The games of a set between two team changes, on either side.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchUp {
+    /// Its first and last game, by the same numbers as `SetDetail::boards`.
+    pub from: u32,
+    pub to: u32,
+    /// `None` when it is the set's only one: its board is the whole set's.
+    pub board: Option<Board>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

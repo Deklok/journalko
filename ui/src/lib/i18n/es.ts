@@ -123,6 +123,7 @@ export const es: Words = {
   setUnreadable: 'No se pudo leer el set.',
   wholeSet: 'SET COMPLETO',
   gameN: (n) => `PARTIDA ${n}`,
+  gamesN: (from, to) => `PARTIDAS ${from}-${to}`,
   wholeSmall: 'Set',
   wholeBig: 'completo',
   tileNow: '● ahora',

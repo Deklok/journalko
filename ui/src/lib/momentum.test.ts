@@ -33,6 +33,28 @@ describe('momentum', () => {
   });
 });
 
+describe('LONG-chart: a long set fits its own range', () => {
+  const ys = (line: string) => {
+    const { mid, segs } = momentum(line, 100, 104, 5, undefined, true);
+    return [mid, ...segs.map((s) => s.y2)];
+  };
+  it('LONG-chart: the lowest and the highest lead are the bottom and the top', () => {
+    const ahead = ys('w'.repeat(10));
+    expect([ahead[0], ahead[10]], 'LONG-chart: never behind, even is the bottom').toEqual([99, 5]);
+    const behind = ys('l'.repeat(10));
+    expect([behind[0], behind[10]], 'LONG-chart: never ahead, even is the top').toEqual([5, 99]);
+    const both = ys('lwwww');
+    expect([both[0], both[1], both[5]]).toEqual([75.5, 99, 5]);
+  });
+  it('LONG-chart: a range is never less than two', () => {
+    expect(ys('w')).toEqual([99, 52]);
+    expect(ys('nnn')).toEqual([99, 99, 99, 99]);
+  });
+  it('LONG-chart: without it the range is the same above and below even', () => {
+    expect(momentum('w'.repeat(10), 100, 104, 5).mid).toBe(52);
+  });
+});
+
 describe('lineOf', () => {
   const tile = (won: boolean | null, state: Tile['state'] = 'recorded'): Tile => ({
     label: 'G',
@@ -45,6 +67,10 @@ describe('lineOf', () => {
   });
   it('reads each tile in order', () => {
     expect(lineOf([tile(true), tile(false), tile(null, 'pending'), tile(null, 'logonly'), tile(true)])).toBe('wlnnw');
+  });
+  it('leaves out the game being played', () => {
+    expect(lineOf([tile(true), tile(null, 'running')])).toBe('w');
+    expect(lineOf([tile(null, 'running'), tile(true)]), 'one that never ended has its place').toBe('nw');
   });
   it('is empty for no tiles', () => expect(lineOf([])).toBe(''));
 });

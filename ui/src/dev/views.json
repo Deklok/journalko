@@ -6649,7 +6649,14 @@
         "theirNames": [],
         "unscored": 3
       }
-    ]
+    ],
+    "total": {
+      "gamesLost": 27,
+      "gamesWon": 33,
+      "lost": 1,
+      "sets": 33,
+      "won": 4
+    }
   },
   "home": {
     "live": null,
@@ -11302,6 +11309,13 @@
         }
       ],
       "live": false,
+      "mergeAfter": {
+        "score": [
+          8,
+          8
+        ],
+        "seriesId": "38be9dd0-2b46-473e-b4e8-73b444d7ffea"
+      },
       "notes": [
         null,
         null,
@@ -17462,6 +17476,20 @@
         }
       ],
       "live": false,
+      "matchUps": [
+        {
+          "board": null,
+          "from": 1,
+          "to": 16
+        }
+      ],
+      "mergeBefore": {
+        "score": [
+          6,
+          5
+        ],
+        "seriesId": "04aa6bc5-12e1-4260-921d-0937ada68023"
+      },
       "notes": [
         null,
         null,
@@ -31508,6 +31536,648 @@
         }
       ],
       "live": false,
+      "matchUps": [
+        {
+          "board": {
+            "left": [
+              {
+                "cells": [
+                  {
+                    "best": true,
+                    "text": "9.7k"
+                  },
+                  {
+                    "best": true,
+                    "text": "337"
+                  },
+                  {
+                    "best": true,
+                    "text": "14"
+                  },
+                  {
+                    "best": false,
+                    "text": "21+"
+                  },
+                  {
+                    "best": false,
+                    "text": "2"
+                  },
+                  {
+                    "best": false,
+                    "text": "49"
+                  },
+                  {
+                    "best": true,
+                    "text": "6"
+                  },
+                  {
+                    "best": true,
+                    "text": "9:11"
+                  }
+                ],
+                "face": {
+                  "name": "Thresh",
+                  "slug": "thresh"
+                },
+                "games": null,
+                "player": null,
+                "special": [
+                  [
+                    "Hooks landed",
+                    "18"
+                  ],
+                  [
+                    "Lantern teleports",
+                    "11"
+                  ]
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "best": false,
+                    "text": "6.8k"
+                  },
+                  {
+                    "best": false,
+                    "text": "180"
+                  },
+                  {
+                    "best": false,
+                    "text": "6"
+                  },
+                  {
+                    "best": true,
+                    "text": "34+"
+                  },
+                  {
+                    "best": false,
+                    "text": "2"
+                  },
+                  {
+                    "best": true,
+                    "text": "78"
+                  },
+                  {
+                    "best": false,
+                    "text": "1"
+                  },
+                  {
+                    "best": false,
+                    "text": "7:30"
+                  }
+                ],
+                "face": {
+                  "name": "Lux",
+                  "slug": "lux"
+                },
+                "games": null,
+                "player": null,
+                "special": [
+                  [
+                    "Mini sparks",
+                    "4"
+                  ],
+                  [
+                    "Geysers landed",
+                    "9"
+                  ]
+                ]
+              }
+            ],
+            "lobbyKind": "private",
+            "me": [
+              {
+                "faces": [
+                  {
+                    "name": "Lux",
+                    "slug": "lux"
+                  },
+                  {
+                    "name": "Thresh",
+                    "slug": "thresh"
+                  }
+                ],
+                "fuse": "2X Assist",
+                "id": null,
+                "name": "Owner"
+              }
+            ],
+            "meta": "Private · 3 games",
+            "myTotalLabel": "TOTAL",
+            "right": [
+              {
+                "cells": [
+                  {
+                    "best": false,
+                    "text": "7.3k"
+                  },
+                  {
+                    "best": true,
+                    "text": "316"
+                  },
+                  {
+                    "best": false,
+                    "text": "4"
+                  },
+                  {
+                    "best": false,
+                    "text": "21+"
+                  },
+                  {
+                    "best": false,
+                    "text": "4"
+                  },
+                  {
+                    "best": false,
+                    "text": "69"
+                  },
+                  {
+                    "best": false,
+                    "text": "0"
+                  },
+                  {
+                    "best": false,
+                    "text": "8:33"
+                  }
+                ],
+                "face": {
+                  "name": "Akali",
+                  "slug": "akali"
+                },
+                "games": null,
+                "player": null,
+                "special": [
+                  [
+                    "Smokes used",
+                    "13"
+                  ],
+                  [
+                    "Smoke damage",
+                    "223"
+                  ],
+                  [
+                    "Wall jumps",
+                    "0"
+                  ],
+                  [
+                    "Kunai clean hits",
+                    "17"
+                  ],
+                  [
+                    "Kunai hits",
+                    "30"
+                  ],
+                  [
+                    "Kunai damage",
+                    "498"
+                  ],
+                  [
+                    "Follow-up damage",
+                    "48"
+                  ]
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "best": true,
+                    "text": "8.1k"
+                  },
+                  {
+                    "best": false,
+                    "text": "256"
+                  },
+                  {
+                    "best": true,
+                    "text": "6"
+                  },
+                  {
+                    "best": true,
+                    "text": "34+"
+                  },
+                  {
+                    "best": true,
+                    "text": "7"
+                  },
+                  {
+                    "best": true,
+                    "text": "107"
+                  },
+                  {
+                    "best": true,
+                    "text": "8"
+                  },
+                  {
+                    "best": true,
+                    "text": "8:41"
+                  }
+                ],
+                "face": {
+                  "name": "Senna",
+                  "slug": "senna"
+                },
+                "games": null,
+                "player": null,
+                "special": [
+                  [
+                    "Piercing Lights",
+                    "42"
+                  ],
+                  [
+                    "Wraiths raised",
+                    "11"
+                  ]
+                ]
+              }
+            ],
+            "rows": [
+              {
+                "label": "Damage",
+                "lead": "me",
+                "mine": "16.5k",
+                "theirs": "15.4k"
+              },
+              {
+                "label": "Hits",
+                "lead": "them",
+                "mine": "517",
+                "theirs": "572"
+              },
+              {
+                "label": "Punishes",
+                "lead": "me",
+                "mine": "20",
+                "theirs": "10"
+              },
+              {
+                "label": "Best combo",
+                "lead": "none",
+                "mine": "34+",
+                "theirs": "34+"
+              },
+              {
+                "label": "Throws",
+                "lead": "them",
+                "mine": "4",
+                "theirs": "11"
+              },
+              {
+                "label": "Blocks",
+                "lead": "them",
+                "mine": "127",
+                "theirs": "176"
+              },
+              {
+                "label": "Dyn. saves",
+                "lead": "them",
+                "mine": "7",
+                "theirs": "8"
+              },
+              {
+                "label": "Time active",
+                "lead": "them",
+                "mine": "16:41",
+                "theirs": "17:14"
+              }
+            ],
+            "score": [
+              3,
+              0
+            ],
+            "theirTotalLabel": "TOTAL",
+            "them": [
+              {
+                "faces": [
+                  {
+                    "name": "Akali",
+                    "slug": "akali"
+                  },
+                  {
+                    "name": "Senna",
+                    "slug": "senna"
+                  }
+                ],
+                "fuse": "Freestyle",
+                "id": "00000000-0000-5000-8000-000000000102",
+                "name": "ÑandúMágico de la Selva"
+              }
+            ]
+          },
+          "from": 1,
+          "to": 3
+        },
+        {
+          "board": {
+            "left": [
+              {
+                "cells": [
+                  {
+                    "best": true,
+                    "text": "39.0k"
+                  },
+                  {
+                    "best": true,
+                    "text": "1468"
+                  },
+                  {
+                    "best": true,
+                    "text": "93"
+                  },
+                  {
+                    "best": false,
+                    "text": "34+"
+                  },
+                  {
+                    "best": false,
+                    "text": "11"
+                  },
+                  {
+                    "best": false,
+                    "text": "268"
+                  },
+                  {
+                    "best": true,
+                    "text": "24"
+                  },
+                  {
+                    "best": true,
+                    "text": "43:18"
+                  }
+                ],
+                "face": {
+                  "name": "Thresh",
+                  "slug": "thresh"
+                },
+                "games": null,
+                "player": null,
+                "special": [
+                  [
+                    "Hooks landed",
+                    "69"
+                  ],
+                  [
+                    "Lantern teleports",
+                    "40"
+                  ]
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "best": false,
+                    "text": "34.4k"
+                  },
+                  {
+                    "best": false,
+                    "text": "1267"
+                  },
+                  {
+                    "best": false,
+                    "text": "50"
+                  },
+                  {
+                    "best": false,
+                    "text": "34+"
+                  },
+                  {
+                    "best": false,
+                    "text": "11"
+                  },
+                  {
+                    "best": true,
+                    "text": "320"
+                  },
+                  {
+                    "best": false,
+                    "text": "17"
+                  },
+                  {
+                    "best": false,
+                    "text": "40:41"
+                  }
+                ],
+                "face": {
+                  "name": "Lux",
+                  "slug": "lux"
+                },
+                "games": null,
+                "player": null,
+                "special": [
+                  [
+                    "Mini sparks",
+                    "7"
+                  ],
+                  [
+                    "Geysers landed",
+                    "44"
+                  ]
+                ]
+              }
+            ],
+            "lobbyKind": "private",
+            "me": [
+              {
+                "faces": [
+                  {
+                    "name": "Lux",
+                    "slug": "lux"
+                  },
+                  {
+                    "name": "Thresh",
+                    "slug": "thresh"
+                  }
+                ],
+                "fuse": "2X Assist",
+                "id": null,
+                "name": "Owner"
+              }
+            ],
+            "meta": "Private · 19 games",
+            "myTotalLabel": "TOTAL",
+            "right": [
+              {
+                "cells": [
+                  {
+                    "best": true,
+                    "text": "50.7k"
+                  },
+                  {
+                    "best": false,
+                    "text": "1161"
+                  },
+                  {
+                    "best": true,
+                    "text": "52"
+                  },
+                  {
+                    "best": false,
+                    "text": "21+"
+                  },
+                  {
+                    "best": false,
+                    "text": "23"
+                  },
+                  {
+                    "best": false,
+                    "text": "398"
+                  },
+                  {
+                    "best": false,
+                    "text": "14"
+                  },
+                  {
+                    "best": true,
+                    "text": "43:34"
+                  }
+                ],
+                "face": {
+                  "name": "Ekko",
+                  "slug": "ekko"
+                },
+                "games": null,
+                "player": null,
+                "special": [
+                  [
+                    "Slows applied",
+                    "34"
+                  ],
+                  [
+                    "Rewind hits",
+                    "35"
+                  ]
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "best": false,
+                    "text": "37.8k"
+                  },
+                  {
+                    "best": true,
+                    "text": "1325"
+                  },
+                  {
+                    "best": false,
+                    "text": "38"
+                  },
+                  {
+                    "best": true,
+                    "text": "34+"
+                  },
+                  {
+                    "best": true,
+                    "text": "30"
+                  },
+                  {
+                    "best": true,
+                    "text": "505"
+                  },
+                  {
+                    "best": true,
+                    "text": "26"
+                  },
+                  {
+                    "best": false,
+                    "text": "43:02"
+                  }
+                ],
+                "face": {
+                  "name": "Jinx",
+                  "slug": "jinx"
+                },
+                "games": null,
+                "player": null,
+                "special": [
+                  [
+                    "Bullet damage",
+                    "3359"
+                  ],
+                  [
+                    "Explosion hits",
+                    "500"
+                  ]
+                ]
+              }
+            ],
+            "rows": [
+              {
+                "label": "Damage",
+                "lead": "them",
+                "mine": "73.4k",
+                "theirs": "88.6k"
+              },
+              {
+                "label": "Hits",
+                "lead": "me",
+                "mine": "2735",
+                "theirs": "2486"
+              },
+              {
+                "label": "Punishes",
+                "lead": "me",
+                "mine": "143",
+                "theirs": "90"
+              },
+              {
+                "label": "Best combo",
+                "lead": "none",
+                "mine": "34+",
+                "theirs": "34+"
+              },
+              {
+                "label": "Throws",
+                "lead": "them",
+                "mine": "22",
+                "theirs": "53"
+              },
+              {
+                "label": "Blocks",
+                "lead": "them",
+                "mine": "588",
+                "theirs": "903"
+              },
+              {
+                "label": "Dyn. saves",
+                "lead": "me",
+                "mine": "41",
+                "theirs": "40"
+              },
+              {
+                "label": "Time active",
+                "lead": "them",
+                "mine": "83:59",
+                "theirs": "86:36"
+              }
+            ],
+            "score": [
+              6,
+              13
+            ],
+            "theirTotalLabel": "TOTAL",
+            "them": [
+              {
+                "faces": [
+                  {
+                    "name": "Ekko",
+                    "slug": "ekko"
+                  },
+                  {
+                    "name": "Jinx",
+                    "slug": "jinx"
+                  }
+                ],
+                "fuse": "Freestyle",
+                "id": "00000000-0000-5000-8000-000000000102",
+                "name": "ÑandúMágico de la Selva"
+              }
+            ]
+          },
+          "from": 4,
+          "to": 22
+        }
+      ],
       "notes": [
         null,
         null,

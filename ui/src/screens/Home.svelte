@@ -120,8 +120,8 @@
         <button class="open" onclick={() => onhistory({ seriesId: live?.seriesId })}><span>{t().openFullSet}</span></button>
       </div>
       <div class="live">
-        <VersusHeader {board} {fallback} scope={0} label={false} {onrival} />
-        <SetLine {tiles} scope={-1} onscope={() => {}} whole={false} />
+        <VersusHeader {board} {fallback} label={false} {onrival} />
+        <SetLine {tiles} scope={0} onscope={() => {}} whole={false} />
       </div>
     {/if}
 

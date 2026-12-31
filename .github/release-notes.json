@@ -1,4 +1,8 @@
 {
+  "1.7.2": {
+    "en": "Sets of 12 games or more now show every game, one row per match-up, with a bigger chart. Click a row's teams to see only its stats.",
+    "es": "Los sets de 12 partidas o más muestran todas, una fila por cada cambio de equipo. Haz clic en los equipos de una fila para ver sus stats."
+  },
   "1.7.1": {
     "en": "Fixed: games you played before opening JournalKO are no longer skipped while 2XKO is still open.",
     "es": "Arreglado: ya no se pierden las partidas que jugaste antes de abrir JournalKO, siempre que 2XKO siga abierto."

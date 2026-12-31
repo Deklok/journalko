@@ -1,7 +1,8 @@
 // Browser preview of the web build (`vite --mode web`): answers like the site, with the preview's
 // own journal. `&pcs=1` has a Windows app linked, `&lab=0` no training. The hash picks who is looking and what their import is doing: `#web=invite`,
 // `connect`, `new`, `private`, `updating`, `signed-out`, `unreachable`, or an import state such as `running`.
-import type { CharactersView, HistoryPage, HomeView } from '../lib/types';
+import { mapBoards } from '../lib/matchUps';
+import type { Board, CharactersView, HistoryPage, HomeView } from '../lib/types';
 import type { PublicProfile, PublicSet } from '../web/public';
 import type { Choices, Import, Me } from '../web/server';
 import * as mock from './mock';
@@ -81,14 +82,14 @@ async function publicPage(riotId: string): Promise<PublicProfile> {
 
 async function publicSet(riotId: string, id: string): Promise<PublicSet | null> {
   const set = await mock.setDetail(id);
-  const boards = set?.boards.map((board) => board && {
+  const shared = (board: Board) => ({
     ...board,
     me: board.me.map(({ fuse, faces }, i) => ({ ...(i === 0 && { name: riotId.split('#')[0] }), fuse, faces })),
     them: board.them.map(({ fuse, faces }) => ({ fuse, faces })),
     left: board.left.map(({ player: _, ...card }) => card),
     right: board.right.map(({ player: _, ...card }) => card),
   });
-  return set && { riotId, id, tiles: set.tiles, notes: set.notes, boards: boards! };
+  return set && { riotId, id, tiles: set.tiles, notes: set.notes, ...mapBoards(set, shared) };
 }
 
 async function shown(path: string, { text, riotId, set }: Record<string, string>): Promise<unknown> {

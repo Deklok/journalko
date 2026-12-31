@@ -2,7 +2,7 @@
 
 Which tab and which set the window shows. Code: `ui/src/lib/screen.ts`, one test per row in `ui/src/lib/screen.test.ts`.
 Written by hand (the generated tables under this folder come from `journal-core`; this one lives in the UI).
-Scope 0 is the whole set; scope `n` is game `n`. `tiles` is how many game tiles the set has.
+Scope 0 is the whole set; scope `n` is game `n`; scope `-n` is the match-up that starts at game `n` (a long set only: the screen finds it, and sends scope 0 when none starts there). `tiles` is how many game tiles the set has.
 `tabs()` is the list of tabs there are: `home`, `history`, `characters`, `training` and `rivals` in the app; on the web `profile` too, and `training` only while the journal has some. In both, `tournaments` comes after `history` while a start.gg profile is connected, also while its sets are still looked for. When the tab on screen goes, the screen goes to `home`, and so does a step back to it. The app starts on `home`, with no set, no preset, no rival, no tourney and no bracket. `rival` is the picked
 rival's player id (lower case); it stays through tab switches and `history`, and only a `rival` event replaces it. `tourney` stays the same way until another `tourney` event: the key of the picked series, or empty for all tournaments. `bracket` is which of its brackets are shown, main or side, or none for both. `preset` is a filter another tab sends to History
 (Home's "All N sets", a character's "All N"); its counter `n` goes up with every one, so the same filter sent twice
@@ -23,7 +23,10 @@ step is one press of the browser's Back (`ui/src/web/back.ts`); `undone` is the 
 | set `a` scope 0 | scope 3 of 5 tiles | scope 3 |
 | set `a` scope 0 | scope 6 of 5 tiles | scope 5 (the last tile) |
 | set `a` scope 8 | scope 8 of 3 tiles (a refresh with fewer games) | scope 3 |
-| set `a` scope 2 | scope -1 | unchanged |
+| set `a` scope 2 | scope -4 of 5 tiles | scope -4 |
+| set `a` scope 2 | scope -6 of 5 tiles | scope 0 |
+| set `a` scope -4 | next of 5 tiles | scope 4 |
+| set `a` scope -4 | prev | scope 0 |
 | set `a` scope 5 | next of 5 tiles | unchanged |
 | set `a` scope 2 | next of 5 tiles | scope 3 |
 | set `a` scope 0 | prev | unchanged |

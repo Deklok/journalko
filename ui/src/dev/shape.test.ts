@@ -8,7 +8,7 @@ import type { HistoryPage, HistoryRow } from '../lib/types';
 type Obj = Record<string, unknown>;
 type Collected = Record<string, Set<string>>;
 
-const STRUCTURES = ['row', 'detail', 'tile', 'board', 'player', 'card', 'cell', 'stat'] as const;
+const STRUCTURES = ['row', 'detail', 'tile', 'matchUp', 'board', 'player', 'card', 'cell', 'stat'] as const;
 
 function add(into: Collected, kind: string, o: Obj) {
   (into[kind] ??= new Set()).add(Object.keys(o).sort().join(','));
@@ -23,9 +23,13 @@ function collect(file: { history: { rows: Obj[] }; sets: Record<string, Obj> }):
     }
   };
   each(file.history.rows, 'row');
-  each(Object.values(file.sets), 'detail', (d) => {
+  // Merge is offered for the recorded sets alone: those keys come and go with the neighbours of a set.
+  const details = Object.values(file.sets).map(({ mergeBefore: _, mergeAfter: __, ...d }) => d);
+  each(details, 'detail', (d) => {
     each(d.tiles, 'tile');
-    each((d.boards as (Obj | null)[]).filter((b) => b !== null), 'board', (b) => {
+    each(d.matchUps, 'matchUp');
+    const boards = [...(d.boards as (Obj | null)[]), ...((d.matchUps ?? []) as Obj[]).map((m) => m.board as Obj | null)];
+    each(boards.filter((b) => b !== null), 'board', (b) => {
       each(b.me, 'player');
       each(b.them, 'player');
       each(b.rows, 'stat');

@@ -18,7 +18,8 @@ use super::text::{duration, pct, record, thousands, win_share};
 use super::build::scored;
 use super::{history_row, set_detail};
 use super::{
-    untagged, Board, Card, Cell, Face, HeaderPlayer, HistoryRow, Lead, LobbyKind, Names, Outcome, Reader, SetDetail, SetFacts, StatRow, Tile,
+    untagged, Board, Card, Cell, Face, GameFacts, HeaderPlayer, HistoryRow, Lead, LobbyKind, MatchUp, Names, Outcome, Reader,
+    SetDetail, SetFacts, StatRow, Tile,
 };
 use crate::db::{params, OptionalExtension};
 use crate::Result;
@@ -164,6 +165,16 @@ pub struct PublicSet {
     pub tiles: Vec<Tile>,
     pub boards: Vec<Option<PublicBoard>>,
     pub notes: Vec<Option<String>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub match_ups: Vec<PublicMatchUp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicMatchUp {
+    pub from: u32,
+    pub to: u32,
+    pub board: Option<PublicBoard>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -350,17 +361,25 @@ impl Reader {
     pub fn public_set(&self, choices: &Choices, who: &PublicNames, id: &str) -> Result<Option<PublicSet>> {
         let Some(set) = self.shared_set(choices, id)? else { return Ok(None) };
         let known = self.names_of(std::slice::from_ref(&set))?;
-        let SetDetail { series_id: _, account: _, started_at_ms, live: _, tiles, boards, notes, tourneys: _, merge_before: _, merge_after: _, played_as: _ } =
+        let SetDetail { series_id: _, account: _, started_at_ms, live: _, tiles, boards, notes, match_ups, tourneys: _, merge_before: _, merge_after: _, played_as: _ } =
             set_detail(&set, &who.over(&set, &known), &self.roster, self.lang);
-        let whole: Vec<&GameRecord> = scored(&set).into_iter().map(|(_, record)| record).collect();
+        // `games`: the board's own, no more and no fewer. Who shares is asked of the players in them.
+        let public = |board: Option<Board>, games: &[GameFacts]| {
+            let records: Vec<&GameRecord> = scored(games).into_iter().map(|(_, record)| record).collect();
+            board.map(|board| PublicBoard::of(board, &records, who))
+        };
         // The whole set's board, then one a game.
-        let scopes = std::iter::once(whole).chain(set.games.iter().map(|g| g.record.iter().collect()));
+        let scopes = std::iter::once(&set.games[..]).chain(set.games.chunks(1));
         Ok(Some(PublicSet {
             riot_id: who.own.clone(),
             id: started_at_ms.to_string(),
             tiles,
-            boards: boards.into_iter().zip(scopes).map(|(board, games)| board.map(|board| PublicBoard::of(board, &games, who))).collect(),
+            boards: boards.into_iter().zip(scopes).map(|(board, games)| public(board, games)).collect(),
             notes,
+            match_ups: match_ups
+                .into_iter()
+                .map(|MatchUp { from, to, board }| PublicMatchUp { from, to, board: public(board, &set.games[from as usize - 1..to as usize]) })
+                .collect(),
         }))
     }
 
@@ -499,7 +518,7 @@ mod tests {
     use crate::journal::Journal;
     use crate::views::{dispatch, ViewCtx};
     use crate::testdata::{duo, fresh, juggernaut, play_set, rec};
-    use journal_core::ids::LogTime;
+    use journal_core::ids::{LogTime, SeriesId};
     use journal_core::summary::GameRecord;
     use serde_json::{json, Value};
 
@@ -896,6 +915,52 @@ mod tests {
         assert!(shares["rows"].as_array().unwrap().iter().all(|row| row["theirs"].is_string()));
         assert_eq!(shares["rows"][1]["lead"], "none");
         assert_eq!(shares["rows"][3]["lead"], "me");
+    }
+
+    /// Twelve games against `foe-named`, who shares, with a second player who changes at the seventh: `first`, then `second`.
+    fn long_set(first: &str, second: &str) -> (tempfile::TempDir, Value) {
+        let (tmp, mut j) = fresh();
+        let game = |i: usize| {
+            let mut r = duo(&format!("match-{i}"), "series-long", "lux", true);
+            if i >= 6 {
+                r.them.champs[1].champ = crate::testdata::named("jinx");
+            }
+            between(r, &["own-id", "pal-id"], &["foe-NAMED", if i < 6 { first } else { second }])
+        };
+        let records: Vec<GameRecord> = (0..12).map(game).collect();
+        play_set(&mut j, "series-long", T, &records, true);
+        crate::record::refresh_stored(&mut j, &SeriesId("series-long".into())).unwrap();
+        let mut who = who();
+        who.sharing.extend([("pal-id".into(), "Pal#LAN".into()), ("foe-shares".into(), "Juno#LAN".into())]);
+        let shown = serde_json::to_value(reader(&tmp).public_set(&all(), &who, &T.to_string()).unwrap()).unwrap();
+        (tmp, shown)
+    }
+
+    #[test]
+    fn long_public_a_match_up_hides_whoever_does_not_share_in_it_and_no_one_else() {
+        for (first, second, hidden) in [("foe-hides", "foe-shares", 0), ("foe-shares", "foe-hides", 1)] {
+            let (_tmp, shown) = long_set(first, second);
+            let match_ups = shown["matchUps"].as_array().unwrap();
+            assert_eq!(match_ups.iter().map(|m| (m["from"].as_u64().unwrap(), m["to"].as_u64().unwrap())).collect::<Vec<_>>(), [(1, 6), (7, 12)]);
+            for (i, (m, champ)) in match_ups.iter().zip(["vi", "jinx"]).enumerate() {
+                let board = &m["board"];
+                let theirs = board["rows"].as_array().unwrap().iter().filter(|row| row["theirs"].is_string()).count();
+                let numbers = if i == hidden { 0 } else { 8 };
+                assert_eq!(cards(&board["right"]), [("akali", 8, 0), (champ, numbers, 0)], "LONG-public: match-up {i}, {second} second");
+                assert_eq!(theirs, numbers, "LONG-public: their total of match-up {i}");
+                assert_eq!(cards(&board["left"]), [("ekko", 8, 0), ("lux", 8, 0)]);
+            }
+            let said = shown.to_string().to_lowercase();
+            for id in ["own-id", "pal-id", "foe-named", "foe-hides", "foe-shares", "series-long", "match-"] {
+                assert!(!said.contains(id), "LONG-public: {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn long_public_a_set_too_short_for_match_ups_says_nothing_of_them() {
+        let (tmp, _j) = three_sets();
+        assert!(set(&reader(&tmp), &all(), T).get("matchUps").is_none());
     }
 
     #[test]

@@ -9,13 +9,14 @@
   let {
     board,
     fallback,
-    scope,
+    games,
     label = true,
     onrival,
   }: {
     board: Board | null;
     fallback: { myFaces: FaceT[]; theirFaces: FaceT[] };
-    scope: number;
+    // The first and last game shown; not given for the whole set.
+    games?: { from: number; to: number };
     // False on Home's live set: there is no board to switch, so no "WHOLE SET".
     label?: boolean;
     // Given: the opposing names with an id are links to that rival's page.
@@ -28,7 +29,7 @@
   let them: HeaderPlayer[] = $derived(
     board ? board.them : [{ name: '', id: null, fuse: null, faces: fallback.theirFaces }],
   );
-  let shown = $derived(scope === 0 ? t().wholeSet : t().gameN(scope));
+  let shown = $derived(!games ? t().wholeSet : games.from === games.to ? t().gameN(games.from) : t().gamesN(games.from, games.to));
 </script>
 
 <div class="vh">

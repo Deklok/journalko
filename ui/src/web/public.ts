@@ -1,6 +1,7 @@
 // What a shared profile answers. Mirrors crates/store/src/views/public.rs: a part that isn't shared isn't
 // there, and neither are the numbers of anyone who doesn't share.
-import type { Board, Card, Face, HeaderPlayer, HistoryRow, SetDetail, StatRow, Totals } from '../lib/types';
+import { mapBoards } from '../lib/matchUps';
+import type { Board, Card, Face, HeaderPlayer, HistoryRow, MatchUp, SetDetail, StatRow, Totals } from '../lib/types';
 
 export type PublicRow = Omit<HistoryRow, 'seriesId' | 'live' | 'theirIds' | 'duoPartner'> & { id: string; duoPartner?: string };
 export type PublicProfile = {
@@ -22,7 +23,8 @@ type PublicBoard = Omit<Board, 'me' | 'them' | 'left' | 'right' | 'rows'> & {
   right: Character[];
   rows: Row[];
 };
-export type PublicSet = Pick<SetDetail, 'tiles' | 'notes'> & { riotId: string; id: string; boards: (PublicBoard | null)[] };
+type PublicMatchUp = Omit<MatchUp, 'board'> & { board: PublicBoard | null };
+export type PublicSet = Pick<SetDetail, 'tiles' | 'notes'> & { riotId: string; id: string; boards: (PublicBoard | null)[]; matchUps?: PublicMatchUp[] };
 
 // `null`: nobody shares anything there.
 export type Answer<T> = T | { updating: true } | null;
@@ -42,7 +44,7 @@ export function rowOf({ id, ...row }: PublicRow): HistoryRow {
 const player = ({ name, ...p }: Player): HeaderPlayer => ({ name: name ?? '', id: null, ...p });
 const character = (c: Character): Card => ({ player: null, ...c });
 
-export function wholeSet(set: PublicSet): Pick<SetDetail, 'tiles' | 'boards' | 'notes'> {
+export function wholeSet(set: PublicSet): Pick<SetDetail, 'tiles' | 'boards' | 'notes' | 'matchUps'> {
   const board = (b: PublicBoard): Board => ({
     ...b,
     me: b.me.map(player),
@@ -51,5 +53,5 @@ export function wholeSet(set: PublicSet): Pick<SetDetail, 'tiles' | 'boards' | '
     right: b.right.map(character),
     rows: b.rows.map((row) => ({ mine: '', theirs: '', ...row })),
   });
-  return { ...set, boards: set.boards.map((b) => b && board(b)) };
+  return { ...set, ...mapBoards(set, board) };
 }

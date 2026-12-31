@@ -9,7 +9,11 @@ import SetView from '../components/SetView.svelte';
 import TeamCard from '../components/TeamCard.svelte';
 import artSource from '../components/TeamArt.svelte?raw';
 import VersusHeader from '../components/VersusHeader.svelte';
+import { matchUpAt, scopeIn } from '../lib/matchUps';
 import { phone } from '../lib/phone.svelte';
+import samples from '../dev/samples.json';
+import type { SetDetail } from '../lib/types';
+import setSource from '../screens/SetDetail.svelte?raw';
 import { checkedLabel, pollEveryMs, seenLabel } from './around';
 import Find from './Find.svelte';
 import ImportBox from './ImportBox.svelte';
@@ -628,8 +632,107 @@ describe('NAME-all: a shared set with players who don’t share', () => {
     for (const small of [false, true]) expect(view({ bo: true, cy: true, di: true }, small).text).not.toMatch(SAID);
   });
 
+  it('LONG-public-ui: the match-ups of a shared set are filled in like its boards, and an older answer has none', () => {
+    const board = { score: [2, 1], meta: '', lobbyKind: null, me: [{ fuse: null, faces: [] }], them: [], left: [{ cells: [], special: [] }], right: [], rows: [{ label: 'Hits', lead: 'none' }] };
+    const set = { riotId: 'Ana#LAN', id: '1', tiles: [], notes: [], boards: [board] } as unknown as PublicSet;
+    const filled = wholeSet(set).boards[0];
+    expect(filled).toMatchObject({ me: [{ name: '', id: null }], left: [{ player: null }], rows: [{ mine: '', theirs: '' }] });
+    expect(wholeSet({ ...set, matchUps: [{ from: 1, to: 3, board: set.boards[0] }, { from: 4, to: 12, board: null }] }).matchUps)
+      .toEqual([{ from: 1, to: 3, board: filled }, { from: 4, to: 12, board: null }]);
+    expect(wholeSet(set).matchUps).toBeUndefined();
+  });
+
   it('NAME-all: the page of a shared set says it', () => {
     expect(publicSetSource).toContain('hidden={t().web.statsHidden}');
+  });
+});
+
+describe('LONG: a set of 12 games or more', () => {
+  const sets = samples.sets as unknown as Record<string, SetDetail>;
+  // 22 games, with a team change at the fourth; 16 without one.
+  const [changed, same] = [sets.ed8451e9, sets.f4a02d68];
+  const page = (set: SetDetail, scope = 0) => render(SetView, { props: { set, scope, onscope: none } }).body.replace(/<!--.*?-->/g, '');
+  const rows = (body: string) => [...body.matchAll(/<div class="row .*?<div class="games.*?<\/div>/gs)].map((m) => m[0]);
+  const labels = (body: string) => [...body.matchAll(/<small[^>]*>(G\d+)<\/small>/g)].map((m) => m[1]);
+  const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `G${from + i}`);
+  const said = (body: string) => body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const header = (body: string) => [/class="scope[^>]*>([^<]*)/.exec(body)![1], ...[...body.matchAll(/<b class="[mt] [^>]*>(\d+)/g)].map((m) => Number(m[1]))];
+  const picked = (body: string) => [...body.matchAll(/<button[^>]*aria-pressed="true"[^>]*>(.*?)<\/button>/gs)].map((m) => said(m[1]).trim());
+
+  it('LONG-view: match-ups there give the rows, and a shorter set keeps its strip', () => {
+    const short = Object.values(sets).find((set) => !set.matchUps && set.tiles.length > 1)!;
+    expect([/<div class="long /.test(page(changed)), /<div class="wrap /.test(page(changed))], 'LONG-view: a long set').toEqual([true, false]);
+    expect([/<div class="long /.test(page(short)), /<div class="wrap /.test(page(short))], 'LONG-view: a short set').toEqual([false, true]);
+  });
+
+  it('LONG-rows: each match-up has its teams, its score and its games', () => {
+    const [first, second, ...more] = rows(page(changed));
+    expect(more).toEqual([]);
+    expect([labels(first), labels(second)]).toEqual([upTo(1, 3), upTo(4, 22)]);
+    expect([said(first), said(second)], 'LONG-rows: the score').toEqual([expect.stringMatching(/VS 1 - 2 /), expect.stringMatching(/VS 8 - 11 /)]);
+    const faces = (row: string) => [...row.matchAll(/faces\/([\w-]+)\.png/g)].map((m) => m[1]);
+    expect([faces(first), faces(second)]).toEqual([['sett', 'teemo', 'jinx', 'senna'], ['sett', 'teemo', 'thresh', 'lux']]);
+    expect(page(changed)).not.toContain('⇄');
+  });
+
+  it('LONG-rows: without a team change there is one block, and its button is the whole set', () => {
+    const [block, ...more] = rows(page(same));
+    expect(more).toEqual([]);
+    expect(labels(block)).toEqual(upTo(1, 16));
+    expect(block).not.toMatch(/faces\//);
+    expect(page(same).match(/WHOLE SET<\/button>/g)).toHaveLength(1);
+    expect(picked(page(same))).toEqual(['WHOLE SET']);
+  });
+
+  it('LONG-rows: a game without a score has a sign, and says why', () => {
+    const tiles = same.tiles.map((tile, i) => (i < 14 ? tile : { ...tile, state: i === 14 ? 'logonly' : 'running', won: null, rounds: null }) as typeof tile);
+    const notes = same.notes.map((note, i) => (i === 15 ? 'No stats.' : i === 16 ? 'Being played.' : note));
+    const body = page({ ...same, tiles, notes });
+    expect(body).toMatch(/aria-label="G15: No stats\."[^>]*>\s*<small[^>]*>G15<\/small><b[^>]*>–</);
+    expect(body).toMatch(/aria-label="G16: Being played\."[^>]*>\s*<small[^>]*>G16<\/small><b[^>]*>●</);
+    expect(body.match(/aria-label="G/g)).toHaveLength(2);
+  });
+
+  it('LONG-fuse: a row with the same characters as the one above, in any order, names both fuses', () => {
+    const [first, second] = changed.matchUps!;
+    const again = structuredClone(first.board!);
+    again.me[0].fuse = 'Juggernaut';
+    again.me[0].faces.reverse();
+    again.them[0].faces.reverse();
+    const fuses = (row: string) => [...row.matchAll(/<span class="fuse[ "].*?<\/span>/gs)].map((m) => said(m[0]).trim());
+    const drawn = rows(page({ ...changed, matchUps: [first, { ...second, board: again }] })).map(fuses);
+    expect(drawn, 'LONG-fuse').toEqual([[], ['Juggernaut', first.board!.them[0].fuse]]);
+    expect(rows(page(changed)).map(fuses)).toEqual([[], []]);
+  });
+
+  it('LONG-pick: a picked match-up has the header and the stats of its games', () => {
+    const body = page(changed, -4);
+    expect(header(body), 'LONG-pick: the header').toEqual(['GAMES 4-22', 8, 11]);
+    expect(said(body)).toContain('19 games');
+    for (const row of changed.matchUps![1].board!.rows) expect(said(body)).toContain(row.mine);
+    expect(picked(body)).toEqual([expect.stringMatching(/^VS 8 - 11$/)]);
+    expect(rows(body).map((row) => /^<div class="row [^"]*sel"/.test(row))).toEqual([false, true]);
+    const one = { ...changed, matchUps: [{ ...changed.matchUps![0], to: 1 }, { ...changed.matchUps![1], from: 2 }] };
+    expect(header(page(one, -1))[0]).toBe('GAME 1');
+    language.current = 'es';
+    expect(header(page(changed, -4))[0]).toBe('PARTIDAS 4-22');
+  });
+
+  it('LONG-pick: a game of a long set is picked as before', () => {
+    const body = page(changed, 5);
+    expect(header(body)).toEqual(['GAME 5', ...changed.boards[5]!.score]);
+    expect(picked(body)).toEqual([`G5 ${changed.tiles[4].rounds}`]);
+  });
+
+  it('LONG-gone: a match-up that is gone gives way to the whole set, on the page and for the arrows', () => {
+    const body = page(changed, -5);
+    expect(header(body), 'LONG-gone: the header').toEqual(['WHOLE SET', 9, 13]);
+    expect(picked(body)).toEqual(['WHOLE SET']);
+    // One match-up left: it is the whole set.
+    expect(header(page(same, -1))[0]).toBe('WHOLE SET');
+    expect([-1, -4, -5, 0, 7].map((scope) => scopeIn(changed, scope)), 'LONG-gone: the scope').toEqual([-1, -4, 0, 0, 7]);
+    expect([scopeIn(same, -1), scopeIn({}, -1), matchUpAt(changed, 0)]).toEqual([0, 0, undefined]);
+    expect(setSource, 'LONG-gone: the page tells the app').toContain('onscope(scopeIn(d, scope), d.tiles.length)');
   });
 });
 
@@ -651,7 +754,7 @@ describe('TRN: a set from a tournament', () => {
     expect(wide).toContain('Tournament');
     expect(rows({ row: row([], { lobby: 'Casual', lobbyKind: 'casual', tourneys: undefined }), compact: false })).not.toContain(trophy);
     expect(words(HistoryRow, { row: row([tuco]), showMine: false, onopen: none, compact: true, dated: true })).toMatch(/Cup · /);
-    expect(render(VersusHeader, { props: { board: { score: [2, 1], meta: 'Tournament · 3 games', lobbyKind: 'tournament', me: [], them: [] }, fallback: { myFaces: [], theirFaces: [] }, scope: 0 } as never }).body).toContain(trophy);
+    expect(render(VersusHeader, { props: { board: { score: [2, 1], meta: 'Tournament · 3 games', lobbyKind: 'tournament', me: [], them: [] }, fallback: { myFaces: [], theirFaces: [] } } as never }).body).toContain(trophy);
   });
 
   it('TRN-list: under its title a row says the round; in turns also whose, and neither chart nor time', () => {
